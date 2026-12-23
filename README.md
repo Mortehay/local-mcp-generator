@@ -24,6 +24,8 @@ Time per version on the RTX 3060, measured 2026-12-23. Only one model family fit
 | Music, 60–90 s | 21–36 s | 55–75 s |
 | Music, 240 s | 78 s | not measured |
 
+A job with transparent backgrounds makes all its versions first, then removes the backgrounds. The removal model pushes the image model off the card, so that swap now happens once per job instead of once per version. For example, 4 transparent versions took 37 s in all. The next image job then waits about 60 s for the image model to load again.
+
 `asset_mirror` makes the next version of an image as a left-right flip, for example to turn a figure that faces right into one that faces left. It takes about a second and doesn't use the graphics card. The web page has a Mirror button for the same thing.
 
 The other tools are `service_status`, `job_get`, `job_list`, `job_cancel`, `asset_list`, `asset_get` and `asset_review`.

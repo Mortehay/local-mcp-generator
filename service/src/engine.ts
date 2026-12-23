@@ -12,6 +12,7 @@ export type ModelGroup = "image" | "sound" | "music";
 /** Shared GPU-side plumbing for all job runners. */
 export class Engine {
   private loadedGroup?: ModelGroup;
+  private imageModelOut = false;
   private licences?: Record<string, { licence: string; source?: string }>;
   readonly hashes: ModelHashes;
 
@@ -19,15 +20,21 @@ export class Engine {
     this.hashes = new ModelHashes(config.modelsDir, path.join(config.dataDir, "cache", "model-hashes.json"));
   }
 
-  /** The model family on the card now, if known. */
+  /** The model family ready on the card now, if known. */
   get currentGroup(): ModelGroup | undefined {
-    return this.loadedGroup;
+    return this.imageModelOut ? undefined : this.loadedGroup;
+  }
+
+  /** Background removal has pushed the image model off the card. */
+  imageModelDisplaced(): void {
+    this.imageModelOut = true;
   }
 
   /** Unloads models when the next job needs a different family. */
   async useGroup(group: ModelGroup): Promise<void> {
     if (this.loadedGroup && this.loadedGroup !== group) await this.comfy.free();
     this.loadedGroup = group;
+    this.imageModelOut = false;
   }
 
   /** Queues a graph and waits; on out-of-memory frees all models and retries once. */

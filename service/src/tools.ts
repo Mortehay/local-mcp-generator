@@ -53,7 +53,7 @@ export function createMcpServer(forge: Forge): McpServer {
     description:
       "Queue image generation with FLUX.2 klein 4B. Returns a job id at once; poll job_get. Each result becomes a new version " +
       "(name@v001, v002, …); old versions are never overwritten. Kinds: " + IMAGE_KINDS.join(", ") + ". " +
-      "Typical time: about 10 s per 1024×1024 image once the model is loaded, about 60 s more when another kind of job ran before it.",
+      "Typical time: about 10 s per 1024×1024 image once the model is loaded, about 60 s more when another kind of job or a transparent job ran before it. A transparent job makes all its versions first and removes backgrounds at the end, so ask for several versions in one job rather than separate jobs.",
     inputSchema: ImageRequest,
   }, async (args) => guard("generate_image", async () => {
     const job = await forge.submitImage(args);

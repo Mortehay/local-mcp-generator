@@ -7,7 +7,7 @@ import type { JobContext } from "./jobs.js";
 import type { AssetRecord, Library } from "./library.js";
 import { Name, ReferenceId } from "./names.js";
 import type { References } from "./references.js";
-import { addReferences, fill, loadWorkflow } from "./workflows.js";
+import { addReferences, fill, loadWorkflow, type Graph } from "./workflows.js";
 
 export const IMAGE_KINDS = ["character", "creature", "prop", "vehicle", "icon", "background", "story-panel", "portrait"] as const;
 const FIGURE_KINDS = new Set(["character", "creature"]);
@@ -86,65 +86,90 @@ export function imageRunner(engine: Engine, library: Library, refs: References) 
     for (const ref of loadedRefs) uploaded.push(await engine.comfy.upload(`forge-ref-${ref.sha256.slice(0, 16)}.png`, ref.data));
 
     await engine.useGroup("image");
-    for (let i = 0; i < r.count; i++) {
-      const label = await ctx.step(`version ${i + 1}`, async (signal) => {
-        const started = Date.now();
-        const itemSeed = seed + i;
-        await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
-        const graph = fill(structuredClone(base.graph), {
-          "prompt.text": fullPrompt,
-          "noise.noise_seed": itemSeed,
-          "sigmas.width": r.width, "sigmas.height": r.height,
-          "latent.width": r.width, "latent.height": r.height,
-          "save.filename_prefix": `forge/${ctx.job.id}/${i}`,
-        });
-        if (fragment) addReferences(graph, fragment.graph, uploaded);
-        const { promptId, files } = await engine.run(graph, ctx.job.id, signal);
-        const out = files[0];
-        if (!out) throw new Error("ComfyUI finished but returned no image.");
-        const original = await engine.take(out, promptId);
+    const original = (i: number) => path.join(ctx.workDir, `${i}-original.png`);
+    const sentGraph = (i: number) => path.join(ctx.workDir, `${i}-workflow.json`);
 
-        await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
-        const { version, dir } = await library.newVersion("image", r.name);
-        const written = ["original.png", "final.webp", "workflow.json"];
-        await fs.writeFile(path.join(dir, "original.png"), original);
-        await sharp(original).webp({ quality: 90 }).toFile(path.join(dir, "final.webp"));
-        await fs.writeFile(path.join(dir, "workflow.json"), JSON.stringify(graph, null, 2));
-
-        const models = await engine.models(graph);
-        const workflowFiles = [base, ...(fragment ? [fragment] : [])];
-        if (rmbg) {
-          await ctx.setState("processing", `removing background ${i + 1} of ${r.count}`);
-          const name = await engine.comfy.upload(`forge-${ctx.job.id}-${i}.png`, original);
-          const g = fill(structuredClone(rmbg.graph), { "load.image": name, "save.filename_prefix": `forge/${ctx.job.id}/${i}-rmbg` });
-          const res = await engine.run(g, ctx.job.id, signal);
-          const cut = res.files[0];
-          if (!cut) throw new Error("Background removal returned no image.");
-          await fs.writeFile(path.join(dir, "transparent.png"), await cleanCutout(await engine.take(cut, res.promptId)));
-          await fs.writeFile(path.join(dir, "workflow-rmbg.json"), JSON.stringify(g, null, 2));
-          written.push("transparent.png", "workflow-rmbg.json");
-          models.push(...(await engine.models(g)));
-          workflowFiles.push(rmbg);
-        }
-
-        const record: AssetRecord = {
-          name: r.name, type: "image", kind: r.kind, version, status: "new", note: "",
-          prompt: fullPrompt, avoid: r.avoid, seed: itemSeed,
-          size: { width: r.width, height: r.height },
-          references: loadedRefs.map((x) => ({ id: x.id, sha256: x.sha256 })),
-          models,
-          workflow: { files: workflowFiles.map((w) => ({ file: w.file, sha256: w.sha256 })), sent: "workflow.json" },
-          comfyui: comfyVersions,
-          jobId: ctx.job.id,
-          files: [...written, "record.json"],
-          createdAt: new Date().toISOString(),
-          secondsTaken: Math.round((Date.now() - started) / 100) / 10,
-        };
-        await library.writeRecord(dir, record);
-        return `${r.name}@${version}`;
+    // Leaves the picture and the graph sent in the work folder; returns the seconds it took.
+    const generate = (i: number) => ctx.step(`generate ${i + 1}`, async (signal) => {
+      const started = Date.now();
+      await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
+      const graph = fill(structuredClone(base.graph), {
+        "prompt.text": fullPrompt,
+        "noise.noise_seed": seed + i,
+        "sigmas.width": r.width, "sigmas.height": r.height,
+        "latent.width": r.width, "latent.height": r.height,
+        "save.filename_prefix": `forge/${ctx.job.id}/${i}`,
       });
+      if (fragment) addReferences(graph, fragment.graph, uploaded);
+      const { promptId, files } = await engine.run(graph, ctx.job.id, signal);
+      const out = files[0];
+      if (!out) throw new Error("ComfyUI finished but returned no image.");
+      await fs.writeFile(original(i), await engine.take(out, promptId));
+      await fs.writeFile(sentGraph(i), JSON.stringify(graph, null, 2));
+      return (Date.now() - started) / 1000;
+    });
+
+    const finish = (i: number, generateSeconds: number) => ctx.step(`version ${i + 1}`, async (signal) => {
+      const started = Date.now();
+      const png = await fs.readFile(original(i));
+      const graph = JSON.parse(await fs.readFile(sentGraph(i), "utf8")) as Graph;
+      await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
+      let cutout: { png: Buffer; graph: Graph } | undefined;
+      if (rmbg) {
+        await ctx.setState("processing", `removing background ${i + 1} of ${r.count}`);
+        const name = await engine.comfy.upload(`forge-${ctx.job.id}-${i}.png`, png);
+        const g = fill(structuredClone(rmbg.graph), { "load.image": name, "save.filename_prefix": `forge/${ctx.job.id}/${i}-rmbg` });
+        const res = await engine.run(g, ctx.job.id, signal);
+        engine.imageModelDisplaced();
+        const cut = res.files[0];
+        if (!cut) throw new Error("Background removal returned no image.");
+        cutout = { png: await cleanCutout(await engine.take(cut, res.promptId)), graph: g };
+      }
+
+      const { version, dir } = await library.newVersion("image", r.name);
+      const written = ["original.png", "final.webp", "workflow.json"];
+      await fs.writeFile(path.join(dir, "original.png"), png);
+      await sharp(png).webp({ quality: 90 }).toFile(path.join(dir, "final.webp"));
+      await fs.writeFile(path.join(dir, "workflow.json"), JSON.stringify(graph, null, 2));
+      const models = await engine.models(graph);
+      const workflowFiles = [base, ...(fragment ? [fragment] : [])];
+      if (cutout && rmbg) {
+        await fs.writeFile(path.join(dir, "transparent.png"), cutout.png);
+        await fs.writeFile(path.join(dir, "workflow-rmbg.json"), JSON.stringify(cutout.graph, null, 2));
+        written.push("transparent.png", "workflow-rmbg.json");
+        models.push(...(await engine.models(cutout.graph)));
+        workflowFiles.push(rmbg);
+      }
+
+      const record: AssetRecord = {
+        name: r.name, type: "image", kind: r.kind, version, status: "new", note: "",
+        prompt: fullPrompt, avoid: r.avoid, seed: seed + i,
+        size: { width: r.width, height: r.height },
+        references: loadedRefs.map((x) => ({ id: x.id, sha256: x.sha256 })),
+        models,
+        workflow: { files: workflowFiles.map((w) => ({ file: w.file, sha256: w.sha256 })), sent: "workflow.json" },
+        comfyui: comfyVersions,
+        jobId: ctx.job.id,
+        files: [...written, "record.json"],
+        createdAt: new Date().toISOString(),
+        secondsTaken: Math.round(generateSeconds * 10 + (Date.now() - started) / 100) / 10,
+      };
+      await library.writeRecord(dir, record);
+      return `${r.name}@${version}`;
+    });
+    const keep = async (i: number, label: string) => {
       await ctx.addVersion(label);
       await ctx.progress(i + 1, `finished ${i + 1} of ${r.count}`);
+    };
+
+    // Background removal pushes the image model off the card, so a transparent job makes
+    // every picture first and removes the backgrounds afterwards: one model swap, not one per version.
+    if (rmbg) {
+      const seconds: number[] = [];
+      for (let i = 0; i < r.count; i++) seconds.push(await generate(i));
+      for (let i = 0; i < r.count; i++) await keep(i, await finish(i, seconds[i]!));
+    } else {
+      for (let i = 0; i < r.count; i++) await keep(i, await finish(i, await generate(i)));
     }
   };
 }

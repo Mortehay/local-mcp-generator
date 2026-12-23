@@ -14,11 +14,17 @@ export function workSeconds(job: Pick<Job, "type" | "request">): number {
   const r = job.request as { count?: number; transparent?: boolean; places?: unknown[]; seconds?: number };
   const count = r.count ?? 1;
   switch (job.type) {
-    case "image": return count * (10 + (r.transparent ? 3 : 0));
+    // Background removal loads its own model once, then about a second per picture.
+    case "image": return count * 10 + (r.transparent ? 5 + count : 0);
     case "map": return count * (20 + 6 * (r.places?.length ?? 0));
     case "sound": return count * 2;
     case "music": return count * (8 + 0.3 * (r.seconds ?? 60));
   }
+}
+
+/** Background removal pushes the image model off the card, so the next job loads its models again. */
+function groupAfter(job: Pick<Job, "type" | "request">): ModelGroup | undefined {
+  return job.type === "image" && (job.request as { transparent?: boolean }).transparent ? undefined : groupOf(job.type);
 }
 
 export interface QueueEstimate {
@@ -41,11 +47,11 @@ export function estimate(
   const index = waiting.findIndex((j) => j.id === target.id);
   if (index < 0) return undefined;
   let t = running ? runLeft(running) : 0;
-  let group = running ? groupOf(running.type) : loaded;
+  let group = running ? groupAfter(running) : loaded;
   const cost = (j: Job) => {
     const g = groupOf(j.type);
     const load = g === group ? 0 : LOAD_SECONDS[g];
-    group = g;
+    group = groupAfter(j);
     return load + workSeconds(j);
   };
   for (const j of waiting.slice(0, index)) t += cost(j);

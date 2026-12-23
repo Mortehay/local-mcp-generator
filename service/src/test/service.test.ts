@@ -322,6 +322,20 @@ describe("jobs", () => {
     expect(a.data.record.models.some((m: any) => m.file.includes("birefnet"))).toBe(true);
     await c.close();
   });
+
+  it("make every picture of a transparent job before removing any background", async () => {
+    const c = await connect();
+    const id = (await call(c, "generate_image", image("batch", { transparent: true, count: 3, seed: 7 }))).data.jobId;
+    const j = await waitJob(c, id);
+    expect(j.state).toBe("done");
+    expect(j.versions.map((v: any) => v.version)).toEqual(["v001", "v002", "v003"]);
+    const prefixes = comfy.prompts.map((p) => JSON.stringify(p).match(/"forge\/[^/"]+\/([^"]+)"/)?.[1]);
+    expect(prefixes).toEqual(["0", "1", "2", "0-rmbg", "1-rmbg", "2-rmbg"]);
+    const rec = (await call(c, "asset_get", { name: "batch", version: "v002" })).data.record;
+    expect(rec.seed).toBe(8);
+    expect(rec.files).toContain("transparent.png");
+    await c.close();
+  });
 });
 
 describe("queue estimates", () => {
@@ -338,6 +352,14 @@ describe("queue estimates", () => {
     expect(estimate(img, undefined, waiting, "image")).toMatchObject({ position: 2, estimatedStartSeconds: 61, estimatedFinishSeconds: 131 });
     expect(estimate(map, undefined, waiting, "image")).toMatchObject({ position: 3, estimatedStartSeconds: 131, estimatedFinishSeconds: 163 });
     expect(estimate(job("x", "sound"), undefined, waiting, "image")).toBeUndefined();
+  });
+
+  it("count a model load after a transparent job, whose background removal pushes the image model out", () => {
+    const cutouts = job("c", "image", { count: 4, transparent: true });
+    const img = job("i", "image");
+    // 4 pictures 40 + removal 5 + 4. Then the image model loads again: 60 + 10.
+    expect(estimate(cutouts, undefined, [cutouts, img], "image")).toMatchObject({ estimatedFinishSeconds: 49 });
+    expect(estimate(img, undefined, [cutouts, img], "image")).toMatchObject({ estimatedStartSeconds: 49, estimatedFinishSeconds: 119 });
   });
 });
 
