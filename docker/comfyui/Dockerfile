@@ -28,6 +28,11 @@ RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked \
  && uv pip freeze > /opt/ComfyUI/.forge-pip-freeze.txt \
  && uv --version > /opt/ComfyUI/.forge-uv-version
 
+# Triton, used by some PyTorch ops, compiles a small C module on first use.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+
 RUN chown -R forge:forge /opt/ComfyUI
 USER forge
 WORKDIR /opt/ComfyUI
@@ -39,6 +44,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=4)"
 
 # Listens on all interfaces inside the container; compose publishes it to 127.0.0.1 only.
-CMD ["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--disable-auto-launch", \
+# --offline turns off paid cloud nodes and the web page's internet access.
+CMD ["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--disable-auto-launch", "--offline", \
      "--output-directory", "/data/output", "--input-directory", "/data/input", \
      "--user-directory", "/data/user", "--temp-directory", "/data/temp"]

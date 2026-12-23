@@ -16,7 +16,8 @@ import json, sys
 s = json.loads(sys.argv[1])
 print("  info comfyui", s["system"].get("comfyui_version"), "python", s["system"]["python_version"].split()[0], "torch", s["system"].get("pytorch_version"))
 for d in s["devices"]:
-    print(f"  info {d[\"name\"]}: {d[\"vram_free\"]/2**30:.1f} of {d[\"vram_total\"]/2**30:.1f} GiB free")
+    free, total = d["vram_free"] / 2**30, d["vram_total"] / 2**30
+    print("  info", d["name"] + ":", f"{free:.1f} of {total:.1f} GiB free")
 ' "$stats"
   grep -q "RTX 3060" <<<"$stats" && ok "sees the RTX 3060" || bad "the RTX 3060 is not in system_stats"
 else

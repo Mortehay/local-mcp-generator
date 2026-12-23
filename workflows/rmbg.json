@@ -1,0 +1,28 @@
+{
+  "load": {
+    "class_type": "LoadImage",
+    "_meta": { "title": "fill: image (an uploaded file name)" },
+    "inputs": { "image": "" }
+  },
+  "model": {
+    "class_type": "LoadBackgroundRemovalModel",
+    "inputs": { "bg_removal_name": "birefnet.safetensors" }
+  },
+  "remove": {
+    "class_type": "RemoveBackground",
+    "inputs": { "image": ["load", 0], "bg_removal_model": ["model", 0], "resolution": 1024 }
+  },
+  "invert": {
+    "class_type": "InvertMask",
+    "inputs": { "mask": ["remove", 0] }
+  },
+  "join": {
+    "class_type": "JoinImageWithAlpha",
+    "inputs": { "image": ["load", 0], "alpha": ["invert", 0] }
+  },
+  "save": {
+    "class_type": "SaveImage",
+    "_meta": { "title": "fill: filename_prefix" },
+    "inputs": { "filename_prefix": "forge/rmbg", "images": ["join", 0] }
+  }
+}
