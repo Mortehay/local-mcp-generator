@@ -81,9 +81,22 @@ Lesson: size comparisons with animals ("dog-sized", "horse-sized") bring in that
 | v007 | a "4"-like mark on the head |
 | v008 | a faint ghost leg behind |
 
-`teo` also has small flaws:
+`teo` v001 also has small flaws:
 - he holds two wrenches;
 - the runes on the wrench look slightly like letters.
+
+**Fixed by rewording**, in v002–v005, seed 7700. All four hold one wrench, with clean cutouts. The new request:
+- prompt: "a young car mechanic with messy brown hair and brass goggles, leather apron, holding a single large wrench in his right hand, left hand empty and relaxed, the wrench engraved with glowing cyan abstract rune lines, standing ready, facing right";
+- avoid: "second wrench, two wrenches, tools in both hands, letters, writing".
+
+| Version | Result |
+|---|---|
+| **v002** | best, approved: turned to the right, one wrench, runes are boxed symbols rather than letters |
+| v003 | looks left; the runes read like "77" |
+| v004 | looks slightly left; grey T-shirt instead of the blue shirt |
+| v005 | looks left; the runes look like a line of small writing |
+
+"Facing right" is still weak: only one in four follows it.
 
 ### Five music tracks contain no singing: not checked
 
