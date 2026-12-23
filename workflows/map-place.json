@@ -1,0 +1,178 @@
+{
+  "unet": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "flux-2-klein-4b-fp8.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "clip": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen_3_4b.safetensors",
+      "type": "flux2",
+      "device": "default"
+    }
+  },
+  "vae": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    }
+  },
+  "prompt": {
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "fill: text"
+    },
+    "inputs": {
+      "text": "",
+      "clip": [
+        "clip",
+        0
+      ]
+    }
+  },
+  "negative": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "prompt",
+        0
+      ]
+    }
+  },
+  "guider": {
+    "class_type": "CFGGuider",
+    "inputs": {
+      "model": [
+        "unet",
+        0
+      ],
+      "positive": [
+        "prompt",
+        0
+      ],
+      "negative": [
+        "negative",
+        0
+      ],
+      "cfg": 1.0
+    }
+  },
+  "sampler": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "euler"
+    }
+  },
+  "sigmas": {
+    "class_type": "Flux2Scheduler",
+    "_meta": {
+      "title": "fill: width, height"
+    },
+    "inputs": {
+      "steps": 4,
+      "width": 1024,
+      "height": 1024
+    }
+  },
+  "load": {
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "fill: image (crop around the place; the circle to repaint is transparent)"
+    },
+    "inputs": {
+      "image": ""
+    }
+  },
+  "encode": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "load",
+        0
+      ],
+      "vae": [
+        "vae",
+        0
+      ]
+    }
+  },
+  "masked": {
+    "class_type": "SetLatentNoiseMask",
+    "_meta": {
+      "title": "only the transparent circle is regenerated"
+    },
+    "inputs": {
+      "samples": [
+        "encode",
+        0
+      ],
+      "mask": [
+        "load",
+        1
+      ]
+    }
+  },
+  "noise": {
+    "class_type": "RandomNoise",
+    "_meta": {
+      "title": "fill: noise_seed"
+    },
+    "inputs": {
+      "noise_seed": 0
+    }
+  },
+  "sample": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "noise",
+        0
+      ],
+      "guider": [
+        "guider",
+        0
+      ],
+      "sampler": [
+        "sampler",
+        0
+      ],
+      "sigmas": [
+        "sigmas",
+        0
+      ],
+      "latent_image": [
+        "masked",
+        0
+      ]
+    }
+  },
+  "decode": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "sample",
+        0
+      ],
+      "vae": [
+        "vae",
+        0
+      ]
+    }
+  },
+  "save": {
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "fill: filename_prefix"
+    },
+    "inputs": {
+      "filename_prefix": "forge/map-place",
+      "images": [
+        "decode",
+        0
+      ]
+    }
+  }
+}

@@ -49,10 +49,7 @@ export const MapRequest = z.object({
 export type MapRequest = z.infer<typeof MapRequest>;
 export type Layout = Pick<MapRequest, "width" | "height" | "areas" | "places" | "paths">;
 
-/**
- * Clearly different colours with the names used in the prompt. Areas take the first ones, places the next,
- * so the prompt can say which marker is which. No browns or black: those are the path lines.
- */
+/** Clearly different area colours, with the names used in the prompt. No browns or black: those are the path lines. */
 const COLOURS: [string, string][] = [
   ["red", "#d33a2c"], ["blue", "#2f63d6"], ["green", "#2f9e44"], ["purple", "#8e44c9"],
   ["orange", "#ef8a17"], ["cyan", "#22c3e6"], ["yellow", "#f2d000"], ["magenta", "#e01fd0"],
@@ -61,7 +58,12 @@ const COLOURS: [string, string][] = [
 ];
 const colourOf = (i: number) => COLOURS[i % COLOURS.length]!;
 const GUIDE_BG = "#e8dcc0";
-const MARKER_HALF = 0.018;
+/** Side of the square cut out around a place, as a share of the map width. */
+const CROP = 0.25;
+/** Radius of the circle repainted with the place, as a share of the width; inside the 5% tolerance ring. */
+const PAINT_R = 0.04;
+/** The cut-out is enlarged to this size for painting, so the place gets enough pixels. */
+const PLACE_SIZE = 768;
 
 function where(x: number, y: number): string {
   const col = x < 0.34 ? "left" : x > 0.66 ? "right" : "";
@@ -87,18 +89,28 @@ const KIND_TEXT: Record<(typeof MAP_KINDS)[number], string> = {
 export async function buildMapPrompt(engine: Engine, r: MapRequest): Promise<string> {
   const lines = [
     `Turn this layout sketch into a finished ${KIND_TEXT[r.kind]}: ${r.prompt.trim().replace(/[.\s]+$/, "")}.`,
-    "Keep the composition exactly as in the sketch: every coloured shape, square and line stays in the same place with the same size.",
+    "Keep the composition exactly as in the sketch: every coloured shape and line stays in the same place with the same size.",
   ];
   r.areas.forEach((a, i) => { const [x, y] = centre(a); lines.push(`The ${colourOf(i)[0]} area ${where(x, y)} becomes ${a.description}.`); });
-  r.places.forEach((p, i) => lines.push(`The small ${colourOf(r.areas.length + i)[0]} square ${where(p.x, p.y)} becomes ${p.description}, drawn right on that square.`));
   for (const p of r.paths) {
     const a = p.points[0]!, b = p.points.at(-1)!;
     lines.push(`The dark line from ${where(a[0], a[1]).replace(/^(in|on|at) the /, "the ")} to ${where(b[0], b[1]).replace(/^(in|on|at) the /, "the ")} becomes ${p.description}.`);
   }
-  lines.push("The plain background becomes natural terrain that fits the map. No flat sketch colours or squares remain visible.");
+  lines.push("The plain background becomes natural terrain that fits the map. No flat sketch colours remain visible. No buildings or landmarks other than those described.");
   // Maps have their own style file: the image style's rune glow turns into letter-like marks on maps.
   if (r.useHouseStyle) lines.push((await engine.houseStyle()).maps.replace(/[.\s]+$/, "") + ".");
   lines.push("No text, no letters, no labels, no numbers, no legend, no compass, no frame.");
+  return lines.join(" ");
+}
+
+/** Prompt for painting one place into its circle on the finished map. */
+export async function buildPlacePrompt(engine: Engine, r: MapRequest, place: MapRequest["places"][number]): Promise<string> {
+  const lines = [
+    `A detail of a hand-drawn ${KIND_TEXT[r.kind]}: ${place.description.trim().replace(/[.\s]+$/, "")}, seen from above, small, sitting naturally in the surrounding terrain.`,
+    "Match the surrounding colours, ink lines and lighting.",
+  ];
+  if (r.useHouseStyle) lines.push((await engine.houseStyle()).maps.replace(/[.\s]+$/, "") + ".");
+  lines.push("No text, no letters, no labels, no numbers.");
   return lines.join(" ");
 }
 
@@ -122,21 +134,17 @@ function shapes(l: Layout, mode: "guide" | "overlay"): string {
       : `<polyline points="${pts(p.points, w, h)}" fill="none" stroke="#000" stroke-width="${lw + 4}" stroke-opacity="0.6"/>` +
         `<polyline points="${pts(p.points, w, h)}" fill="none" stroke="#fff" stroke-width="${lw}" stroke-dasharray="${lw * 3} ${lw * 2}"/>`);
   }
-  l.places.forEach((p, i) => {
+  if (mode === "overlay") for (const p of l.places) {
     const cx = px(p.x, w), cy = px(p.y, h);
-    const half = w * MARKER_HALF;
-    if (mode === "guide") out.push(`<rect x="${(p.x * w - half).toFixed(1)}" y="${(p.y * h - half).toFixed(1)}" width="${(half * 2).toFixed(1)}" height="${(half * 2).toFixed(1)}" fill="${colourOf(l.areas.length + i)[1]}"/>`);
-    else {
-      // The ring is the 5%-of-width tolerance the game allows for a place.
-      out.push(`<circle cx="${cx}" cy="${cy}" r="${(w * 0.05).toFixed(1)}" fill="none" stroke="#000" stroke-width="${lw + 3}" stroke-opacity="0.6"/>`,
+    // The ring is the 5%-of-width tolerance the game allows for a place.
+    out.push(`<circle cx="${cx}" cy="${cy}" r="${(w * 0.05).toFixed(1)}" fill="none" stroke="#000" stroke-width="${lw + 3}" stroke-opacity="0.6"/>`,
         `<circle cx="${cx}" cy="${cy}" r="${(w * 0.05).toFixed(1)}" fill="none" stroke="#ff0" stroke-width="${lw}"/>`,
-        `<circle cx="${cx}" cy="${cy}" r="${lw * 1.2}" fill="#ff0" stroke="#000" stroke-width="2"/>`);
-    }
-  });
+      `<circle cx="${cx}" cy="${cy}" r="${lw * 1.2}" fill="#ff0" stroke="#000" stroke-width="2"/>`);
+  }
   return out.join("");
 }
 
-/** Plain picture of the layout: coloured areas, dark lines for paths, a coloured square for each place. */
+/** Plain picture of the areas and paths. Places are painted in afterwards, one by one. */
 export function guidePng(l: Layout): Promise<Buffer> {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${l.width}" height="${l.height}"><rect width="100%" height="100%" fill="${GUIDE_BG}"/>${shapes(l, "guide")}</svg>`;
   return sharp(Buffer.from(svg)).png().toBuffer();
@@ -149,6 +157,36 @@ export async function overlayPng(art: Buffer, l: Layout): Promise<Buffer> {
   return sharp(base).composite([{ input: Buffer.from(svg) }]).png().toBuffer();
 }
 
+const circleSvg = (size: number, cx: number, cy: number, r: number, blur = 0) =>
+  Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">` +
+    (blur ? `<defs><filter id="b"><feGaussianBlur stdDeviation="${blur.toFixed(1)}"/></filter></defs>` : "") +
+    `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="#fff"${blur ? ' filter="url(#b)"' : ""}/></svg>`);
+
+/** Where a place's cut-out sits on the map, and where the place is inside it. */
+export function placeCrop(l: Layout, p: { x: number; y: number }) {
+  const side = Math.min(l.width, l.height, Math.round(l.width * CROP));
+  const left = Math.min(Math.max(0, Math.round(p.x * l.width - side / 2)), l.width - side);
+  const top = Math.min(Math.max(0, Math.round(p.y * l.height - side / 2)), l.height - side);
+  return { side, left, top, cx: p.x * l.width - left, cy: p.y * l.height - top, r: l.width * PAINT_R };
+}
+
+/** The cut-out to send to ComfyUI: enlarged, with the circle to repaint made transparent. */
+export async function placeInput(art: Buffer, l: Layout, p: { x: number; y: number }): Promise<Buffer> {
+  const c = placeCrop(l, p);
+  const k = PLACE_SIZE / c.side;
+  const crop = await sharp(art).extract({ left: c.left, top: c.top, width: c.side, height: c.side }).resize(PLACE_SIZE, PLACE_SIZE).ensureAlpha().png().toBuffer();
+  return sharp(crop).composite([{ input: circleSvg(PLACE_SIZE, c.cx * k, c.cy * k, c.r * k), blend: "dest-out" }]).png().toBuffer();
+}
+
+/** Pastes the painted circle back onto the map with a soft edge; everything outside the circle stays as it was. */
+export async function pastePlace(art: Buffer, painted: Buffer, l: Layout, p: { x: number; y: number }): Promise<Buffer> {
+  const c = placeCrop(l, p);
+  const blur = c.r * 0.12;
+  const patch = await sharp(await sharp(painted).resize(c.side, c.side).removeAlpha().ensureAlpha().png().toBuffer())
+    .composite([{ input: circleSvg(c.side, c.cx, c.cy, c.r - blur * 2, blur), blend: "dest-in" }]).png().toBuffer();
+  return sharp(art).composite([{ input: patch, left: c.left, top: c.top }]).png().toBuffer();
+}
+
 export function mapRunner(engine: Engine, library: Library) {
   return async (ctx: JobContext): Promise<void> => {
     const r = MapRequest.parse(ctx.job.request);
@@ -156,6 +194,8 @@ export function mapRunner(engine: Engine, library: Library) {
     const fullPrompt = await buildMapPrompt(engine, r);
     const base = await loadWorkflow(engine.config.workflowsDir, "image.json");
     const fragment = await loadWorkflow(engine.config.workflowsDir, "image-reference.json");
+    const placeWf = await loadWorkflow(engine.config.workflowsDir, "map-place.json");
+    const placePrompts = await Promise.all(r.places.map((p) => buildPlacePrompt(engine, r, p)));
     const comfyVersions = await engine.comfyVersions();
 
     await ctx.setState("running", "drawing the guide");
@@ -179,11 +219,34 @@ export function mapRunner(engine: Engine, library: Library) {
       const { promptId, files } = await engine.run(graph, ctx.job.id, ctx.signal);
       const out = files[0];
       if (!out) throw new Error("ComfyUI finished but returned no image.");
-      const original = await engine.take(out, promptId);
+      const layoutPass = await sharp(await engine.take(out, promptId)).resize(r.width, r.height, { fit: "fill" }).png().toBuffer();
+
+      let original: Buffer = layoutPass;
+      const placeRuns: { id: string; seed: number; prompt: string; graph: unknown }[] = [];
+      for (const [k, place] of r.places.entries()) {
+        await ctx.setState("running", `version ${i + 1} of ${r.count}: painting ${place.id} (${k + 1} of ${r.places.length})`);
+        const placeSeed = (seed + 7919 * (k + 1)) % MAX_SEED;
+        const name = await engine.comfy.upload(`forge-${ctx.job.id}-${i}-${k}.png`, await placeInput(original, layout, place));
+        const g = fill(structuredClone(placeWf.graph), {
+          "prompt.text": placePrompts[k], "noise.noise_seed": placeSeed,
+          "sigmas.width": PLACE_SIZE, "sigmas.height": PLACE_SIZE,
+          "load.image": name, "save.filename_prefix": `forge/${ctx.job.id}/${i}-${k}`,
+        });
+        const res = await engine.run(g, ctx.job.id, ctx.signal);
+        const painted = res.files[0];
+        if (!painted) throw new Error(`ComfyUI returned no image while painting ${place.id}.`);
+        original = await pastePlace(original, await engine.take(painted, res.promptId), layout, place);
+        placeRuns.push({ id: place.id, seed: placeSeed, prompt: placePrompts[k]!, graph: g });
+      }
 
       await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
       const { version, dir } = await library.newVersion("map", r.name);
       const written = ["original.png", "final.webp", "guide.png", "overlay.png", "layout.json", "workflow.json"];
+      if (placeRuns.length) {
+        await fs.writeFile(path.join(dir, "layout-pass.png"), layoutPass);
+        await fs.writeFile(path.join(dir, "workflow-places.json"), JSON.stringify(placeRuns, null, 2));
+        written.push("layout-pass.png", "workflow-places.json");
+      }
       await fs.writeFile(path.join(dir, "original.png"), original);
       await sharp(original).webp({ quality: 90 }).toFile(path.join(dir, "final.webp"));
       await fs.writeFile(path.join(dir, "guide.png"), guide);
@@ -194,9 +257,10 @@ export function mapRunner(engine: Engine, library: Library) {
       const record: AssetRecord = {
         name: r.name, type: "map", kind: r.kind, version, status: "new", note: "",
         prompt: fullPrompt, seed, size: { width: r.width, height: r.height },
+        places: placeRuns.map(({ id, seed, prompt }) => ({ id, seed, prompt })),
         references: [{ id: "guide.png", sha256: guideHash }],
         models: await engine.models(graph),
-        workflow: { files: [base, fragment].map((w) => ({ file: w.file, sha256: w.sha256 })), sent: "workflow.json" },
+        workflow: { files: [base, fragment, ...(placeRuns.length ? [placeWf] : [])].map((w) => ({ file: w.file, sha256: w.sha256 })), sent: "workflow.json" },
         comfyui: comfyVersions,
         jobId: ctx.job.id,
         files: [...written, "record.json"],

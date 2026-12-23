@@ -34,6 +34,8 @@ export interface AssetRecord {
   size?: { width: number; height: number };
   seconds?: number;
   audio?: AudioInfo;
+  /** Maps: each place painted into its circle after the layout pass, with its own seed and prompt. */
+  places?: { id: string; seed: number; prompt: string }[];
   references: { id: string; sha256: string }[];
   models: ModelUse[];
   workflow: { files: { file: string; sha256: string }[]; sent: string };

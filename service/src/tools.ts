@@ -54,12 +54,12 @@ export function createMcpServer(forge: Forge): McpServer {
   server.registerTool("generate_map", {
     title: "Generate map",
     description:
-      "Queue a map with no writing on it. Positions run from 0 to 1 from the top-left corner. The service draws the layout " +
-      "as a guide picture (coloured areas, dark lines for paths, a coloured square for each place), uses it as a reference for FLUX.2 klein, " +
-      "and saves original.png, final.webp, guide.png, layout.json and overlay.png. The overlay draws the layout over the art, " +
-      "with a ring of 5% of the width around each place: check that each place's feature sits inside its ring. " +
-      "Sometimes a place's guide square is left as a flat coloured patch instead of being drawn: make a few versions (count 4) " +
-      "and keep the best. asset_get's preview is the overlay. Ellipse rx is a share of the width, ry a share of the height. The game draws names and markers itself.",
+      "Queue a map with no writing on it. Positions run from 0 to 1 from the top-left corner. Made in two passes with FLUX.2 klein: " +
+      "first the areas and paths, from a guide picture used as a reference; then each place is painted into a small circle at its " +
+      "position, so it cannot drift. Saves original.png, final.webp, guide.png, layout-pass.png, layout.json and overlay.png. " +
+      "The overlay draws the layout over the art with a ring of 5% of the width around each place; asset_get's preview is the overlay. " +
+      "Ellipse rx is a share of the width, ry a share of the height. The game draws names and markers itself. " +
+      "Takes about 20 s plus 6 s per place once the model is loaded.",
     inputSchema: MapRequest,
   }, async (args) => guard("generate_map", async () => {
     const job = await forge.submitMap(args);

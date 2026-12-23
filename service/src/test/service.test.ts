@@ -398,22 +398,29 @@ describe("maps", () => {
     const a = await call(c, "asset_get", { name: "world-map", version: "v001" });
     const r = a.data.record;
     expect(r.type).toBe("map");
-    expect(r.files).toEqual(expect.arrayContaining(["original.png", "final.webp", "guide.png", "overlay.png", "layout.json", "workflow.json", "record.json"]));
+    expect(r.files).toEqual(expect.arrayContaining(["original.png", "final.webp", "guide.png", "overlay.png", "layout.json", "workflow.json",
+      "layout-pass.png", "workflow-places.json", "record.json"]));
     expect(r.prompt).toContain("The red area at the top left becomes rocky hills with a glowing cave mouth.");
     expect(r.prompt).toContain("The blue area at the bottom right becomes black swamp.");
-    expect(r.prompt).toContain("The small green square in the centre becomes small stone workshop with a chimney, drawn right on that square.");
+    expect(r.prompt).not.toContain("workshop");
+    expect(r.places).toHaveLength(1);
+    expect(r.places[0].prompt).toContain("small stone workshop with a chimney, seen from above");
     expect(r.prompt).toContain("No text");
     expect(r.prompt).not.toContain("rune");
     expect(r.references[0].id).toBe("guide.png");
-    const sent = comfy.prompts.at(-1) as any;
-    expect(sent.ref1_load.inputs.image).toMatch(/^forge-guide-/);
-    expect(sent.guider.inputs.positive).toEqual(["ref1_positive", 0]);
+    expect(comfy.prompts).toHaveLength(2); // the layout pass, then one pass for the single place
+    const [layoutPass, placePass] = comfy.prompts as any[];
+    expect(layoutPass.ref1_load.inputs.image).toMatch(/^forge-guide-/);
+    expect(layoutPass.guider.inputs.positive).toEqual(["ref1_positive", 0]);
+    expect(placePass.masked.class_type).toBe("SetLatentNoiseMask");
+    expect(placePass.masked.inputs.mask).toEqual(["load", 1]);
+    expect(placePass.load.inputs.image).toMatch(/-0-0\.png$/);
 
     const get = async (f: string) => Buffer.from(await (await fetch(`${base()}/files/world-map/v001/${f}`, { headers: auth })).arrayBuffer());
     const guide = await sharp(await get("guide.png")).raw().toBuffer({ resolveWithObject: true });
     expect([guide.info.width, guide.info.height]).toEqual([768, 512]);
     const at = (x: number, y: number) => { const i = (Math.round(y * 512) * 768 + Math.round(x * 768)) * guide.info.channels; return [...guide.data.subarray(i, i + 3)]; };
-    expect(at(0.48, 0.52)).toEqual([0x2f, 0x9e, 0x44]); // place square, third colour after two areas
+    expect(at(0.42, 0.465)).toEqual([0x3b, 0x2a, 0x1a]); // on the path; places are not drawn in the guide
     expect(at(0.22, 0.18)).toEqual([0xd3, 0x3a, 0x2c]); // inside the red ellipse
     expect(at(0.95, 0.05)).toEqual([0xe8, 0xdc, 0xc0]); // plain background
     expect((await sharp(await get("overlay.png")).metadata()).width).toBe(768);
@@ -421,6 +428,22 @@ describe("maps", () => {
     expect(layout.places[0]).toMatchObject({ id: "forge", x: 0.48, y: 0.52 });
     expect(a.content.some((x) => x.type === "image")).toBe(true);
     await c.close();
+  });
+
+  it("repaint only a circle inside the 5% ring when painting a place", async () => {
+    const { placeInput, pastePlace } = await import("../map.js");
+    const l = { width: 768, height: 512, areas: [], paths: [], places: [{ id: "p", x: 0.5, y: 0.5, description: "x" }] };
+    const art = await sharp({ create: { width: 768, height: 512, channels: 3, background: { r: 10, g: 20, b: 30 } } }).png().toBuffer();
+    const input = await sharp(await placeInput(art, l, l.places[0]!)).raw().toBuffer({ resolveWithObject: true });
+    const alpha = (x: number, y: number) => input.data[(y * input.info.width + x) * 4 + 3];
+    expect(alpha(384, 384)).toBe(0); // the place's own spot is to be repainted
+    expect(alpha(5, 5)).toBe(255); // the rest is context
+    const white = await sharp({ create: { width: 768, height: 768, channels: 3, background: { r: 255, g: 255, b: 255 } } }).png().toBuffer();
+    const out = await sharp(await pastePlace(art, white, l, l.places[0]!)).removeAlpha().raw().toBuffer();
+    const px = (x: number, y: number) => out[(y * 768 + x) * 3];
+    expect(px(384, 256)).toBeGreaterThan(240); // painted at the place
+    expect(px(384 + Math.round(768 * 0.05), 256)).toBe(10); // nothing changes at the edge of the 5% ring
+    expect(px(10, 10)).toBe(10);
   });
 
   it("refuse layouts with repeated ids, positions outside 0-1, or nothing in them", async () => {
