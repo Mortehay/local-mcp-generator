@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,10 +10,7 @@ import { FakeComfy } from "./fake-comfy.js";
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const TOKEN = "t".repeat(20) + "0123456789abcdefghijklmnopqrstuvwxyz";
-const MODELS = [
-  "diffusion_models/flux-2-klein-4b-fp8.safetensors", "text_encoders/qwen_3_4b.safetensors",
-  "vae/flux2-vae.safetensors", "background_removal/birefnet.safetensors",
-];
+const MODELS = Object.keys(JSON.parse(readFileSync(path.join(REPO, "config/models.json"), "utf8")));
 
 let comfy: FakeComfy;
 let tmp: string;
@@ -69,7 +67,7 @@ beforeEach(async () => {
     await fs.mkdir(path.dirname(path.join(tmp, "models", m)), { recursive: true });
     await fs.writeFile(path.join(tmp, "models", m), m);
   }
-  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.maxActive = 0; comfy.prompts = [];
+  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.maxActive = 0; comfy.prompts = [];
   svc = await startService(env());
 });
 afterEach(async () => {
@@ -330,6 +328,53 @@ describe("review", () => {
     expect(r.data.status).toBe("approved");
     const list = await call(c, "asset_list", { status: "approved" });
     expect(list.data[0].name).toBe("judge");
+    await c.close();
+  });
+});
+
+describe("audio", () => {
+  it("makes a sound effect in game formats, with a waveform preview", async () => {
+    const c = await connect(true);
+    const id = (await call(c, "generate_sound", { name: "wrench-hit", prompt: "steel wrench hits brass", seconds: 0.8, seed: 5 })).data.jobId;
+    expect((await waitJob(c, id)).state).toBe("done");
+    const a = await call(c, "asset_get", { name: "wrench-hit", version: "v001" });
+    const r = a.data.record;
+    expect(r.type).toBe("sound");
+    expect(r.files).toEqual(expect.arrayContaining(["original.flac", "final.webm", "final.m4a", "waveform.png", "workflow.json", "record.json"]));
+    expect(r.files).not.toContain("loop-test.webm");
+    expect(r.seconds).toBeCloseTo(0.8, 1);
+    expect(r.audio).toMatchObject({ channels: 1, sampleRate: 48000, loop: false });
+    expect(r.audio.samplePeakDb).toBeLessThanOrEqual(-0.5);
+    expect(a.content.some((x) => x.type === "image")).toBe(true);
+    const sent = comfy.prompts.at(-1) as any;
+    expect(sent.latent.inputs.seconds).toBeGreaterThanOrEqual(1);
+    const webm = await fetch(`${base()}/files/wrench-hit/v001/final.webm`, { headers: auth });
+    expect(webm.headers.get("content-type")).toBe("audio/webm");
+    await c.close();
+  });
+
+  it("makes a looped instrumental track with a loop test file", async () => {
+    const c = await connect();
+    const id = (await call(c, "generate_music", { name: "forge-theme", prompt: "dark forge, anvils", seconds: 16, bpm: 120, loop: true, seed: 9 })).data.jobId;
+    expect((await waitJob(c, id, 30000)).state).toBe("done");
+    const r = (await call(c, "asset_get", { name: "forge-theme", version: "v001" })).data.record;
+    expect(r.kind).toBe("loop");
+    expect(r.files).toContain("loop-test.webm");
+    expect(r.seconds).toBeCloseTo(16, 2);
+    expect(r.audio).toMatchObject({ channels: 2, bpm: 120, key: "A minor", loop: true });
+    const sent = comfy.prompts.at(-1) as any;
+    expect(sent.prompt.inputs.tags).toBe("dark forge, anvils, instrumental");
+    expect(sent.prompt.inputs.lyrics).toBe("[Instrumental]");
+    await c.close();
+  });
+
+  it("fails plainly when the model returns too little to loop", async () => {
+    comfy.audioSeconds = 3;
+    const c = await connect();
+    const id = (await call(c, "generate_music", { name: "short-loop", prompt: "drums", seconds: 30, loop: true })).data.jobId;
+    const j = await waitJob(c, id, 30000);
+    expect(j.state).toBe("failed");
+    expect(j.error).toMatch(/too short to loop/);
     await c.close();
   });
 });

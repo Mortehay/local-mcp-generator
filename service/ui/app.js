@@ -127,6 +127,24 @@ $("#image-form").addEventListener("submit", async (e) => {
   }
 });
 
+for (const form of document.querySelectorAll(".audio-form")) {
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const out = form.querySelector(".result"); out.className = "result"; out.textContent = "Submitting…";
+    const body = { name: f.get("name"), prompt: f.get("prompt"), seconds: Number(f.get("seconds")), count: Number(f.get("count") || 1), loop: f.get("loop") === "on" };
+    for (const k of ["seed", "bpm"]) if (f.get(k)) body[k] = Number(f.get(k));
+    if (f.get("key")) body.key = f.get("key");
+    try {
+      const job = await json(`/api/jobs/${form.dataset.type}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      out.textContent = `Queued (seed ${job.request.seed}). Follow it in History.`;
+      show("history");
+    } catch (err) {
+      out.className = "result bad"; out.textContent = err.message;
+    }
+  });
+}
+
 $("#ref-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -155,9 +173,8 @@ async function loadJobs() {
       h("td", { title: r.prompt || "" }, r.name || ""),
       h("td", {}, h("span", { class: `state ${j.state}` }, j.state), j.error ? h("div", { class: "err" }, j.error) : null),
       h("td", {}, `${j.progress.done}/${j.progress.total}`, h("div", { class: "hint" }, j.progress.step)),
-      h("td", {}, h("div", { class: "thumbs" }, j.versions.map((v) => j.type === "image" || j.type === "map"
-        ? h("button", { onclick: () => openAsset(v.name, v.version), title: `${v.name}@${v.version}` }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`))
-        : h("button", { class: "link", onclick: () => openAsset(v.name, v.version) }, v.version)))),
+      h("td", {}, h("div", { class: "thumbs" }, j.versions.map((v) =>
+        h("button", { onclick: () => openAsset(v.name, v.version), title: `${v.name}@${v.version}` }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`))))),
       h("td", {}, active ? h("button", { class: "small secondary", onclick: async () => { await json(`/api/jobs/${j.id}/cancel`, { method: "POST" }).catch((e) => alert(e.message)); loadJobs(); } }, "Cancel") : null),
     );
   });
@@ -175,9 +192,8 @@ async function loadLibrary() {
   const cards = [];
   for (const a of assets) {
     for (const v of [...a.versions].reverse()) {
-      const visual = a.type === "image" || a.type === "map";
       cards.push(h("button", { class: "card", onclick: () => openAsset(a.name, v.version) },
-        h("div", { class: "pic" }, visual ? img(`/api/assets/${a.name}/${v.version}/preview`, `${a.name}@${v.version}`) : h("span", { class: "wave" }, `♪ ${a.type}`)),
+        h("div", { class: "pic" }, img(`/api/assets/${a.name}/${v.version}/preview`, `${a.name}@${v.version}`)),
         h("div", { class: "meta" }, h("strong", {}, `${a.name}@${v.version}`), `${a.kind} · `, h("span", { class: `badge ${v.status}` }, v.status), h("div", { class: "hint" }, when(v.createdAt))),
       ));
     }
@@ -200,10 +216,19 @@ async function openAsset(name, version) {
   let media;
   if (visual) media = img(filePath(name, version, r.files.includes("transparent.png") ? "transparent.png" : "original.png"), `${name}@${version}`);
   else {
-    media = h("audio", { controls: true, preload: "none" });
-    const playable = ["final.ogg", "final.mp3", "original.flac", "original.wav"].find((f) => r.files.includes(f));
-    if (playable) blobUrl(filePath(name, version, playable)).then((u) => { media.src = u; });
+    const player = (file, label) => {
+      const el = h("audio", { controls: true, preload: "none" });
+      blobUrl(filePath(name, version, file)).then((u) => { el.src = u; });
+      return h("div", { class: "player" }, h("div", { class: "hint" }, label), el);
+    };
+    media = h("div", {},
+      img(`/api/assets/${name}/${version}/preview`, `${name}@${version} waveform`),
+      player("final.webm", "Game file (final.webm)"),
+      r.files.includes("loop-test.webm") ? player("loop-test.webm", "Loop played three times: listen for a click or bump at the joins") : null,
+      player("original.flac", "Untouched model output (original.flac)"),
+    );
   }
+  const a = r.audio;
   const note = h("textarea", { rows: 2, placeholder: "Note (optional)" }, r.note || "");
   const review = async (status) => {
     try {
@@ -223,6 +248,12 @@ async function openAsset(name, version) {
           h("dt", {}, "Seed"), h("dd", {}, String(r.seed)),
           r.size ? [h("dt", {}, "Size"), h("dd", {}, `${r.size.width}×${r.size.height}`)] : null,
           r.seconds ? [h("dt", {}, "Length"), h("dd", {}, `${r.seconds} s`)] : null,
+          a ? [h("dt", {}, "Sound"), h("dd", {}, [
+            `${a.channels === 1 ? "mono" : "stereo"} ${a.sampleRate / 1000} kHz`,
+            a.loop ? "loop" : null, a.bpm ? `${a.bpm} bpm` : null, a.key,
+            a.lufs == null ? "too short for LUFS" : `${a.lufs} LUFS`, `true peak ${a.truePeakDb} dBTP`,
+          ].filter(Boolean).join(" · "))] : null,
+          a?.note ? [h("dt", {}, "Note"), h("dd", {}, a.note)] : null,
           r.references?.length ? [h("dt", {}, "References"), h("dd", {}, r.references.map((x) => x.id).join(", "))] : null,
           h("dt", {}, "Models"), h("dd", {}, r.models.map((m) => `${m.file.split("/").pop()} (${m.licence})`).join(", ")),
           h("dt", {}, "Made"), h("dd", {}, `${when(r.createdAt)} in ${r.secondsTaken} s`),

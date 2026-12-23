@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import type { Config } from "./config.js";
 import { type Forge, UserError } from "./forge.js";
+import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
@@ -18,7 +19,7 @@ import { createMcpServer } from "./tools.js";
 
 const MIME: Record<string, string> = {
   ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".json": "application/json",
-  ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".mp3": "audio/mpeg",
+  ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4",
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
 };
 
@@ -140,6 +141,12 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string): S
     if (a === "jobs" && b === "image" && req.method === "POST") {
       const job = await forge.submitImage(ImageRequest.parse(await json()));
       return send(res, 202, forge.jobView(job));
+    }
+    if (a === "jobs" && b === "sound" && req.method === "POST") {
+      return send(res, 202, forge.jobView(await forge.submitSound(SoundRequest.parse(await json()))));
+    }
+    if (a === "jobs" && b === "music" && req.method === "POST") {
+      return send(res, 202, forge.jobView(await forge.submitMusic(MusicRequest.parse(await json()))));
     }
     if (a === "jobs" && b && !c && req.method === "GET") return send(res, 200, forge.getJob(b));
     if (a === "jobs" && b && c === "cancel" && req.method === "POST") return send(res, 200, await forge.cancelJob(b));

@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 # Forge Assets service. `dev` runs pnpm, tests and type checks; `runtime` is what compose starts.
 FROM node:24-bookworm-slim AS dev
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
 RUN npm install -g pnpm@12.30.1 && npm cache clean --force
 WORKDIR /app
 

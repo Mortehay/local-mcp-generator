@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import type { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ComfyUnavailable } from "./comfy.js";
 import type { Engine } from "./engine.js";
 import { type ImageRequest, MAX_SEED } from "./image.js";
@@ -47,7 +48,7 @@ export class Forge {
     return {
       comfyui: comfy, disk, models,
       queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null },
-      available: ["image"],
+      available: ["image", "sound", "music"],
     };
   }
 
@@ -62,6 +63,21 @@ export class Forge {
     for (const id of req.references ?? []) await this.refs.load(id);
     const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
     return this.queue.submit("image", request, req.count);
+  }
+
+  async submitSound(req: SoundRequest): Promise<Job> {
+    return this.submitAudio("sound", req);
+  }
+
+  async submitMusic(req: MusicRequest): Promise<Job> {
+    return this.submitAudio("music", req);
+  }
+
+  private async submitAudio(type: "sound" | "music", req: SoundRequest | MusicRequest): Promise<Job> {
+    await this.requireComfy();
+    await this.library.assertNameFree(req.name, type);
+    const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    return this.queue.submit(type, request, req.count);
   }
 
   jobView(job: Job) {
@@ -111,6 +127,8 @@ export class Forge {
     if (record.type === "image" || record.type === "map") {
       const src = record.files.includes("transparent.png") ? "transparent.png" : "original.png";
       preview = await sharp(path.join(dir, src)).resize(768, 768, { fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+    } else if (record.files.includes("waveform.png")) {
+      preview = await sharp(path.join(dir, "waveform.png")).webp({ quality: 82 }).toBuffer();
     }
     return { record, links, preview };
   }

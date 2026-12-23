@@ -7,6 +7,8 @@ export class FakeComfy {
   port = 0;
   delayMs = 150;
   oomTimes = 0;
+  /** When set, audio jobs return this many seconds instead of what the graph asked for. */
+  audioSeconds?: number;
   active = 0;
   maxActive = 0;
   prompts: Record<string, unknown>[] = [];
@@ -39,7 +41,7 @@ export class FakeComfy {
       if (url.pathname === "/view") {
         const img = this.images.get(url.searchParams.get("filename")!);
         if (!img) return json({ error: "nope" }, 404);
-        res.writeHead(200, { "Content-Type": "image/png" });
+        res.writeHead(200, { "Content-Type": "application/octet-stream" });
         return res.end(img);
       }
       if (url.pathname === "/upload/image") {
@@ -72,6 +74,14 @@ export class FakeComfy {
       this.history[id] = { status: { status_str: "error", completed: false, messages: [["execution_error", { node_type: "KSampler", exception_type: "torch.OutOfMemoryError", exception_message: "CUDA out of memory" }]] }, outputs: {} };
       return;
     }
+    const audioSave = Object.values(prompt).find((n: any) => n.class_type === "SaveAudio") as any;
+    if (audioSave) {
+      const latent = Object.values(prompt).find((n: any) => /^Empty.*LatentAudio$/.test(n.class_type)) as any;
+      const filename = `${String(audioSave.inputs.filename_prefix).replace(/\//g, "_")}_00001_.flac`;
+      this.images.set(filename, toneWav(this.audioSeconds ?? Number(latent.inputs.seconds)));
+      this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs: { save: { audio: [{ filename, subfolder: "", type: "output" }] } } };
+      return;
+    }
     const save = Object.values(prompt).find((n: any) => n.class_type === "SaveImage") as any;
     const isCutout = Object.values(prompt).some((n: any) => n.class_type === "RemoveBackground");
     const seed = (Object.values(prompt).find((n: any) => n.class_type === "RandomNoise") as any)?.inputs.noise_seed ?? 0;
@@ -83,4 +93,24 @@ export class FakeComfy {
     this.images.set(filename, img);
     this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs: { save: { images: [{ filename, subfolder: "", type: "output" }] } } };
   }
+}
+
+/** Stereo 44.1 kHz WAV: 0.1 s silence, a 220 Hz tone with a little noise, 0.2 s silence. */
+export function toneWav(seconds: number, rate = 44_100): Buffer {
+  const n = Math.round(seconds * rate);
+  const pcm = Buffer.alloc(n * 4);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const on = t > 0.1 && t < seconds - 0.2;
+    const v = on ? 0.5 * Math.sin(2 * Math.PI * 220 * t) + 0.05 * (Math.random() * 2 - 1) : 0;
+    const s16 = Math.round(v * 32767);
+    pcm.writeInt16LE(s16, i * 4);
+    pcm.writeInt16LE(s16, i * 4 + 2);
+  }
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0); h.writeUInt32LE(36 + pcm.length, 4); h.write("WAVE", 8);
+  h.write("fmt ", 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(2, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 4, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(16, 34);
+  h.write("data", 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
 }

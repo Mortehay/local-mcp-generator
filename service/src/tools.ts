@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { type Forge, UserError } from "./forge.js";
+import { KEYS, MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { IMAGE_KINDS, ImageRequest } from "./image.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
@@ -46,6 +47,32 @@ export function createMcpServer(forge: Forge): McpServer {
     inputSchema: ImageRequest,
   }, async (args) => guard("generate_image", async () => {
     const job = await forge.submitImage(args);
+    return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
+  }));
+
+  server.registerTool("generate_sound", {
+    title: "Generate sound effect",
+    description:
+      "Queue a sound effect with Stable Audio 3 small-sfx. Returns a job id; poll job_get. Each version gets final.webm " +
+      "(Opus, for the game), final.m4a (AAC fallback for old Safari), original.flac (untouched master) and waveform.png. " +
+      "Mono, 48 kHz, peak at -1 dBFS, leading silence trimmed. With loop: true it is cut into a seamless loop and " +
+      "loop-test.webm plays it three times. Typical time: 5-15 s each. You cannot hear the result: ask the owner to listen.",
+    inputSchema: SoundRequest,
+  }, async (args) => guard("generate_sound", async () => {
+    const job = await forge.submitSound(args);
+    return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
+  }));
+
+  server.registerTool("generate_music", {
+    title: "Generate music",
+    description:
+      "Queue an instrumental music track with ACE-Step 1.5 (singing is turned off). Returns a job id; poll job_get. " +
+      "Files: final.webm (Opus stereo), final.m4a (AAC), original.flac, waveform.png; loops also get loop-test.webm. " +
+      "Loudness is set to about -16 LUFS with peaks below -1 dBTP. Loops are cut to whole bars of the given bpm. " +
+      "Keys: " + KEYS.join(", ") + ". Typical time: about 1 minute per 90 s track. You cannot hear the result: ask the owner to listen.",
+    inputSchema: MusicRequest,
+  }, async (args) => guard("generate_music", async () => {
+    const job = await forge.submitMusic(args);
     return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
   }));
 

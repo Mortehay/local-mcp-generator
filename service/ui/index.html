@@ -61,6 +61,39 @@
           <p id="image-result" class="result" role="status"></p>
         </form>
 
+        <form id="sound-form" class="form audio-form" data-type="sound">
+          <h2>New sound effect</h2>
+          <div class="row">
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="wrench-hit"></label>
+            <label>Length (s) <input name="seconds" type="number" min="0.2" max="30" step="0.1" value="1" required></label>
+            <label>Count <input name="count" type="number" min="1" max="8" value="1"></label>
+            <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
+          </div>
+          <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="2" placeholder="heavy steel wrench striking a hollow brass shell"></textarea></label>
+          <label class="check"><input name="loop" type="checkbox"> Seamless loop (ambience, engine hum)</label>
+          <button type="submit">Generate</button>
+          <p class="result" role="status"></p>
+        </form>
+
+        <form id="music-form" class="form audio-form" data-type="music">
+          <h2>New music</h2>
+          <div class="row">
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="forge-theme"></label>
+            <label>Length (s) <input name="seconds" type="number" min="10" max="240" value="90" required></label>
+            <label>BPM <input name="bpm" type="number" min="40" max="200" placeholder="90"></label>
+            <label>Key <select name="key"><option>C minor</option><option>C# minor</option><option>Db minor</option><option>D minor</option><option>D# minor</option><option>Eb minor</option><option>E minor</option><option>F minor</option><option>F# minor</option><option>Gb minor</option><option>G minor</option><option>G# minor</option><option>Ab minor</option><option selected>A minor</option><option>A# minor</option><option>Bb minor</option><option>B minor</option><option>C major</option><option>C# major</option><option>Db major</option><option>D major</option><option>D# major</option><option>Eb major</option><option>E major</option><option>F major</option><option>F# major</option><option>Gb major</option><option>G major</option><option>G# major</option><option>Ab major</option><option>A major</option><option>A# major</option><option>Bb major</option><option>B major</option></select></label>
+          </div>
+          <label>Style <textarea name="prompt" required minlength="3" maxlength="1000" rows="2" placeholder="dark industrial folk, anvil hits, low cello, slow"></textarea></label>
+          <div class="row">
+            <label>Count <input name="count" type="number" min="1" max="4" value="1"></label>
+            <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
+            <label class="check"><input name="loop" type="checkbox" checked> Seamless loop</label>
+          </div>
+          <p class="hint">Always instrumental. Loops are cut to whole bars.</p>
+          <button type="submit">Generate</button>
+          <p class="result" role="status"></p>
+        </form>
+
         <form id="ref-form" class="form">
           <h2>Upload a reference</h2>
           <div class="row">

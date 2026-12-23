@@ -6,6 +6,21 @@ export type AssetStatus = "new" | "approved" | "rejected";
 
 export interface ModelUse { file: string; sha256: string; licence: string; source?: string }
 
+export interface AudioInfo {
+  loop: boolean;
+  requestedSeconds: number;
+  generatedSeconds: number;
+  sampleRate: number;
+  channels: number;
+  bpm?: number;
+  key?: string;
+  /** Integrated loudness; null below 0.4 s, which is too short to measure. */
+  lufs: number | null;
+  truePeakDb: number;
+  samplePeakDb: number;
+  note?: string;
+}
+
 export interface AssetRecord {
   name: string;
   type: AssetType;
@@ -18,6 +33,7 @@ export interface AssetRecord {
   seed: number;
   size?: { width: number; height: number };
   seconds?: number;
+  audio?: AudioInfo;
   references: { id: string; sha256: string }[];
   models: ModelUse[];
   workflow: { files: { file: string; sha256: string }[]; sent: string };
