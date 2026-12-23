@@ -52,3 +52,25 @@ I also tried an automatic check for squares left in the art. It doesn't work: th
 ## Tests
 
 33 pass (`make svc-test`). The new map tests check that the guide has the right colours at the right positions, that the prompt names each shape, that the guide is sent as the reference, that all files are written, and that bad layouts are refused (repeated ids, positions outside 0–1, empty layout, bad ids).
+
+## Control model research (2026-12-23, nothing downloaded)
+
+FLUX.2 klein has no ControlNet. The FLUX.2 one ([alibaba-pai/FLUX.2-dev-Fun-Controlnet-Union](https://huggingface.co/alibaba-pai/FLUX.2-dev-Fun-Controlnet-Union)) is for FLUX.2 dev, which is non-commercial.
+
+The candidate that fits: **Z-Image Turbo** (6B, 8 steps) with **Z-Image-Turbo Fun ControlNet Union 2.1**.
+
+| File | Size | Licence | Source |
+|---|---|---|---|
+| `z_image_turbo_bf16.safetensors` | 12.31 GB | Apache-2.0 | [Comfy-Org/Z-Image-Turbo](https://huggingface.co/Comfy-Org/Z-Image-Turbo), repack of [Tongyi-MAI/Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) |
+| `ae.safetensors` (VAE) | 0.34 GB | Apache-2.0 (repo tag) | Comfy-Org/Z-Image-Turbo |
+| `qwen_3_4b.safetensors` (text encoder) | already here | Apache-2.0 | same file as ours, SHA-256 starts `6c671498` |
+| `Z-Image-Turbo-Fun-Controlnet-Union-2.1-2601-8steps.safetensors` | 6.71 GB | Apache-2.0 | [alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1](https://huggingface.co/alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1) |
+| `…-lite-2601-8steps.safetensors` (weaker control, smaller) | 2.02 GB | Apache-2.0 | same |
+
+- Download: about 19.4 GB (21.4 GB with the lite ControlNet as a fallback). 319 GB free on the SSD. None of the repos are gated.
+- Control types: Canny, HED, Depth, Pose, MLSD, Scribble (2601 models), Gray (2602). No segmentation, so the guide would be drawn as line art (area outlines and paths) and used as scribble or canny.
+- ComfyUI v0.49.0 already has the nodes (`ModelPatchLoader`, `ZImageFunControlnet` in `comfy_extras/nodes_model_patch.py`) and recognises the 2.x layout.
+- Memory (not tested): the bf16 model and the full ControlNet together are more than 12 GB. ComfyUI would load the model at fp8 (about 6 GB) and keep part of the ControlNet in system RAM, which is slower. The lite ControlNet fits on the card. The nvfp4 file needs a newer card than the RTX 3060.
+- What control does not solve: it holds shapes and lines, but it does not tell the model which place is which. Places would still be named by position in the prompt.
+
+A second option needs no download: two passes with FLUX.2 klein. First make the map from areas and paths (these already land reliably), then paint each place into a small masked circle at its position with only that place's description. Painting inside a mask means a place cannot end up outside its ring.
