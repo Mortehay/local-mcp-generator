@@ -7,7 +7,7 @@ import type { ModelUse } from "./library.js";
 import { safeJoin } from "./names.js";
 import { type Graph, modelFiles } from "./workflows.js";
 
-type ModelGroup = "image" | "sound" | "music";
+export type ModelGroup = "image" | "sound" | "music";
 
 /** Shared GPU-side plumbing for all job runners. */
 export class Engine {
@@ -17,6 +17,11 @@ export class Engine {
 
   constructor(readonly comfy: Comfy, readonly config: Config, private comfyOutputDir: string) {
     this.hashes = new ModelHashes(config.modelsDir, path.join(config.dataDir, "cache", "model-hashes.json"));
+  }
+
+  /** The model family on the card now, if known. */
+  get currentGroup(): ModelGroup | undefined {
+    return this.loadedGroup;
   }
 
   /** Unloads models when the next job needs a different family. */

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Adds FORGE_TOKEN (32 random bytes) and FORGE_HOST to .env if they are missing. Never prints the token.
+# Adds FORGE_TOKEN (32 random bytes), POSTGRES_PASSWORD and FORGE_HOST to .env if they are missing. Never prints secrets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 touch .env
@@ -13,6 +13,14 @@ else
   sed -i '/^FORGE_TOKEN=/d' .env
   printf 'FORGE_TOKEN=%s\n' "$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
   echo "FORGE_TOKEN written to .env (not shown). Copy it from there to the game computer."
+fi
+
+if grep -qE '^POSTGRES_PASSWORD=.{32,}' .env; then
+  echo "POSTGRES_PASSWORD is already set in .env; leaving it unchanged."
+else
+  sed -i '/^POSTGRES_PASSWORD=/d' .env
+  printf 'POSTGRES_PASSWORD=%s\n' "$(python3 -I -c 'import secrets; print(secrets.token_hex(24))')" >> .env
+  echo "POSTGRES_PASSWORD written to .env (not shown). Only the service uses it."
 fi
 
 if grep -qE '^FORGE_HOST=.+' .env; then

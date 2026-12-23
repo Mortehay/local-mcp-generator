@@ -7,7 +7,8 @@
 | **The asset library** | `data/forge/library/` | about 0.4 GB | You can't. Same request and seed gives the same file, but only with the same models and ComfyUI version, and your review decisions are lost. **Back this up.** |
 | **`.env`** | project root | tiny | Partly. `make token` makes a new token, and then the game computer needs the new one. The Hugging Face token has to be copied again from your account. |
 | The code, workflows and house style | the git repository | small | From git. Commit your changes, and push the repo to a private remote if you want a copy off this computer. |
-| The job queue | `data/forge/jobs/` | tiny | Only history. Safe to skip. |
+| Job history | `data/forge/jobs/` | tiny | Only history. Safe to skip. |
+| The queue database | `data/postgres/` | small | Not needed. Without it, jobs that were waiting or running are marked failed with a plain message; finished assets are unaffected. If you restore it, restore `.env` with it: the database only opens with the `POSTGRES_PASSWORD` it was created with. |
 | The models | `data/comfyui/models/` | about 26 GB | `make models`. It downloads the same files and checks each one's SHA-256. Stable Audio and T5Gemma need your Hugging Face account to have accepted their terms. |
 | ComfyUI's own output and temp files | `data/comfyui/output/`, `temp/`, `input/` | small | Not needed. The service copies everything it keeps into the library. |
 
@@ -41,7 +42,7 @@ rsync -a --info=progress2 data/comfyui/models/ /media/backup/forge-assets/models
 ## How to restore on a fresh disk
 
 1. Clone the repository and `cd` into it.
-2. Put `.env` back in the project root. Or run `make token` for a new token, then add `HF_TOKEN`, `FORGE_HOST` and `MCP_RECEIVERS` by hand.
+2. Put `.env` back in the project root. Or run `make token` for a new token and database password, then add `HF_TOKEN`, `FORGE_HOST` and `MCP_RECEIVERS` by hand. With a new database password, start with an empty `data/postgres/`.
 3. `make dirs`
 4. Restore the library:
    ```bash

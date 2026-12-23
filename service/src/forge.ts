@@ -3,8 +3,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import type { MusicRequest, SoundRequest } from "./audio-jobs.js";
+import { currentClient } from "./client.js";
 import { ComfyUnavailable } from "./comfy.js";
 import type { Engine } from "./engine.js";
+import { checkAgainSeconds, estimate } from "./estimate.js";
 import { type ImageRequest, MAX_SEED } from "./image.js";
 import type { Job, JobQueue, JobState } from "./jobs.js";
 import type { MapRequest } from "./map.js";
@@ -63,14 +65,14 @@ export class Forge {
     await this.library.assertNameFree(req.name, "image");
     for (const id of req.references ?? []) await this.refs.load(id);
     const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit("image", request, req.count);
+    return this.queue.submit("image", request, req.count, currentClient());
   }
 
   async submitMap(req: MapRequest): Promise<Job> {
     await this.requireComfy();
     await this.library.assertNameFree(req.name, "map");
     const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit("map", request, req.count);
+    return this.queue.submit("map", request, req.count, currentClient());
   }
 
   async submitSound(req: SoundRequest): Promise<Job> {
@@ -85,13 +87,16 @@ export class Forge {
     await this.requireComfy();
     await this.library.assertNameFree(req.name, type);
     const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit(type, request, req.count);
+    return this.queue.submit(type, request, req.count, currentClient());
   }
 
   jobView(job: Job) {
+    const q = estimate(job, this.queue.running(), this.queue.waiting(), this.engine.currentGroup);
     return {
       id: job.id, type: job.type, state: job.state, error: job.error,
+      client: job.client,
       progress: job.progress,
+      ...(q ? { queue: q, checkAgainInSeconds: checkAgainSeconds(q.estimatedFinishSeconds) } : {}),
       versions: job.versions.map((v) => {
         const [name, version] = v.split("@") as [string, string];
         return { name, version };

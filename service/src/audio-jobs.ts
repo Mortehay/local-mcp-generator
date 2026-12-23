@@ -127,58 +127,61 @@ function audioRunner(kind: Kind, engine: Engine, library: Library) {
     await engine.useGroup(kind);
 
     for (let i = 0; i < r.count; i++) {
-      const started = Date.now();
-      const seed = r.seed! + i;
-      await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
-      const values: Record<string, unknown> = kind === "sound"
-        ? { "prompt.text": prompt, "latent.seconds": genSeconds, "sample.seed": seed, "save.filename_prefix": `forge/${ctx.job.id}/${i}` }
-        : { "prompt.tags": prompt, "prompt.seed": seed, "prompt.bpm": bpm, "prompt.duration": genSeconds, "prompt.keyscale": key,
-            "latent.seconds": genSeconds, "sample.seed": seed, "save.filename_prefix": `forge/${ctx.job.id}/${i}` };
-      const graph = fill(structuredClone(wf.graph), values);
-      const { promptId, files } = await engine.run(graph, ctx.job.id, ctx.signal);
-      const out = files[0];
-      if (!out) throw new Error("ComfyUI finished but returned no audio.");
-      const original = await engine.take(out, promptId);
+      const label = await ctx.step(`version ${i + 1}`, async (signal) => {
+        const started = Date.now();
+        const seed = r.seed! + i;
+        await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
+        const values: Record<string, unknown> = kind === "sound"
+          ? { "prompt.text": prompt, "latent.seconds": genSeconds, "sample.seed": seed, "save.filename_prefix": `forge/${ctx.job.id}/${i}` }
+          : { "prompt.tags": prompt, "prompt.seed": seed, "prompt.bpm": bpm, "prompt.duration": genSeconds, "prompt.keyscale": key,
+              "latent.seconds": genSeconds, "sample.seed": seed, "save.filename_prefix": `forge/${ctx.job.id}/${i}` };
+        const graph = fill(structuredClone(wf.graph), values);
+        const { promptId, files } = await engine.run(graph, ctx.job.id, signal);
+        const out = files[0];
+        if (!out) throw new Error("ComfyUI finished but returned no audio.");
+        const original = await engine.take(out, promptId);
 
-      await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
-      const decoded = await decode(original, RATE, kind === "sound" ? SFX.channels : MUSIC.channels);
-      const { pcm, note } = kind === "sound" ? finishSound(decoded, r as SoundRequest) : await finishMusic(decoded, r as MusicRequest, bpm!);
-      const enc = kind === "sound" ? SFX : MUSIC;
+        await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
+        const decoded = await decode(original, RATE, kind === "sound" ? SFX.channels : MUSIC.channels);
+        const { pcm, note } = kind === "sound" ? finishSound(decoded, r as SoundRequest) : await finishMusic(decoded, r as MusicRequest, bpm!);
+        const enc = kind === "sound" ? SFX : MUSIC;
 
-      const { version, dir } = await library.newVersion(kind, r.name);
-      const written = ["original.flac", "final.webm", "final.m4a", "waveform.png", "workflow.json"];
-      await fs.writeFile(path.join(dir, "original.flac"), original);
-      const final = await encodeWithin(pcm, path.join(dir, "final.webm"), (p, f) => encodeOpus(p, f, enc.opusKbps));
-      const aac = await encodeWithin(pcm, path.join(dir, "final.m4a"), (p, f) => encodeAac(p, f, enc.aacKbps));
-      await fs.writeFile(path.join(dir, "waveform.png"), await waveformPng(pcm));
-      await fs.writeFile(path.join(dir, "workflow.json"), JSON.stringify(graph, null, 2));
-      if (r.loop) {
-        await encodeWithin(repeat(pcm, 3), path.join(dir, "loop-test.webm"), (p, f) => encodeOpus(p, f, enc.opusKbps));
-        written.push("loop-test.webm");
-      }
+        const { version, dir } = await library.newVersion(kind, r.name);
+        const written = ["original.flac", "final.webm", "final.m4a", "waveform.png", "workflow.json"];
+        await fs.writeFile(path.join(dir, "original.flac"), original);
+        const final = await encodeWithin(pcm, path.join(dir, "final.webm"), (p, f) => encodeOpus(p, f, enc.opusKbps));
+        const aac = await encodeWithin(pcm, path.join(dir, "final.m4a"), (p, f) => encodeAac(p, f, enc.aacKbps));
+        await fs.writeFile(path.join(dir, "waveform.png"), await waveformPng(pcm));
+        await fs.writeFile(path.join(dir, "workflow.json"), JSON.stringify(graph, null, 2));
+        if (r.loop) {
+          await encodeWithin(repeat(pcm, 3), path.join(dir, "loop-test.webm"), (p, f) => encodeOpus(p, f, enc.opusKbps));
+          written.push("loop-test.webm");
+        }
 
-      const record: AssetRecord = {
-        name: r.name, type: kind, kind: r.loop ? "loop" : kind === "sound" ? "one-shot" : "track",
-        version, status: "new", note: "",
-        prompt: kind === "music" ? `${prompt} | lyrics: [Instrumental] | ${bpm} bpm | ${key}` : prompt,
-        seed, seconds: Math.round(seconds(pcm) * 100) / 100,
-        audio: {
-          loop: r.loop, requestedSeconds: r.seconds, generatedSeconds: genSeconds,
-          sampleRate: RATE, channels: pcm.channels, bpm, key,
-          lufs: seconds(pcm) >= 0.4 ? round1(final.lufs) : null, truePeakDb: round1(Math.max(final.truePeakDb, aac.truePeakDb)), samplePeakDb: round1(final.samplePeakDb),
-          note,
-        },
-        references: [],
-        models: await engine.models(graph),
-        workflow: { files: [{ file: wf.file, sha256: wf.sha256 }], sent: "workflow.json" },
-        comfyui: comfyVersions,
-        jobId: ctx.job.id,
-        files: [...written, "record.json"],
-        createdAt: new Date().toISOString(),
-        secondsTaken: Math.round((Date.now() - started) / 100) / 10,
-      };
-      await library.writeRecord(dir, record);
-      await ctx.addVersion(`${r.name}@${version}`);
+        const record: AssetRecord = {
+          name: r.name, type: kind, kind: r.loop ? "loop" : kind === "sound" ? "one-shot" : "track",
+          version, status: "new", note: "",
+          prompt: kind === "music" ? `${prompt} | lyrics: [Instrumental] | ${bpm} bpm | ${key}` : prompt,
+          seed, seconds: Math.round(seconds(pcm) * 100) / 100,
+          audio: {
+            loop: r.loop, requestedSeconds: r.seconds, generatedSeconds: genSeconds,
+            sampleRate: RATE, channels: pcm.channels, bpm, key,
+            lufs: seconds(pcm) >= 0.4 ? round1(final.lufs) : null, truePeakDb: round1(Math.max(final.truePeakDb, aac.truePeakDb)), samplePeakDb: round1(final.samplePeakDb),
+            note,
+          },
+          references: [],
+          models: await engine.models(graph),
+          workflow: { files: [{ file: wf.file, sha256: wf.sha256 }], sent: "workflow.json" },
+          comfyui: comfyVersions,
+          jobId: ctx.job.id,
+          files: [...written, "record.json"],
+          createdAt: new Date().toISOString(),
+          secondsTaken: Math.round((Date.now() - started) / 100) / 10,
+        };
+        await library.writeRecord(dir, record);
+        return `${r.name}@${version}`;
+      });
+      await ctx.addVersion(label);
       await ctx.progress(i + 1, `finished ${i + 1} of ${r.count}`);
     }
   };

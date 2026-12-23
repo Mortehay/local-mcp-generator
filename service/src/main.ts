@@ -19,12 +19,15 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const engine = new Engine(comfy, config, path.resolve(env.COMFY_OUTPUT ?? "/comfy-output"));
   const library = new Library(config.dataDir);
   const refs = new References(config.dataDir, library);
-  const queue = new JobQueue(
-    path.join(config.dataDir, "jobs"),
-    { image: imageRunner(engine, library, refs), map: mapRunner(engine, library), sound: soundRunner(engine, library), music: musicRunner(engine, library) },
-    config.jobTimeoutMs,
-    () => comfy.interrupt(),
-  );
+  const queue = new JobQueue({
+    dir: path.join(config.dataDir, "jobs"),
+    workDir: path.join(config.dataDir, "work"),
+    databaseUrl: config.databaseUrl,
+    runners: { image: imageRunner(engine, library, refs), map: mapRunner(engine, library), sound: soundRunner(engine, library), music: musicRunner(engine, library) },
+    timeoutMs: config.jobTimeoutMs,
+    onInterrupt: () => comfy.interrupt(),
+    pollMs: config.queuePollMs,
+  });
   await queue.start();
   const forge = new Forge(engine, queue, library, refs);
   const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
@@ -39,9 +42,12 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   return {
     port, forge,
     async close() {
-      await new Promise((r) => server.close(r));
+      // Open connections (a web page polling, an MCP stream) would otherwise hold close() until Docker kills the process.
+      const closed = new Promise((r) => server.close(r));
       server.closeAllConnections();
+      await closed;
       await queue.stop();
+      log("stopped", {});
     },
   };
 }

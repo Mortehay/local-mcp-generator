@@ -181,6 +181,15 @@ $("#ref-form").addEventListener("submit", async (e) => {
 
 // ---- history ----
 let jobTimer;
+const roughly = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
+/** "2nd in line, …, starts in about 3 min" for waiting jobs; the step and time left for the running one. */
+function waitText(j) {
+  const q = j.queue;
+  if (!q) return "";
+  if (q.position == null) return `${j.progress.step} · about ${roughly(q.estimatedFinishSeconds)} left`;
+  const n = q.position, suffix = n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th";
+  return `${n}${suffix} in line, ${q.jobsAhead} ahead, starts in about ${roughly(q.estimatedStartSeconds)}`;
+}
 async function loadJobs() {
   clearTimeout(jobTimer);
   const state = $("#job-state").value;
@@ -190,11 +199,11 @@ async function loadJobs() {
     const r = j.request || {};
     const active = ["queued", "running", "processing"].includes(j.state);
     return h("tr", {},
-      h("td", {}, when(j.createdAt)),
+      h("td", {}, when(j.createdAt), j.client ? h("div", { class: "hint" }, j.client) : null),
       h("td", {}, j.type, r.kind ? ` · ${r.kind}` : ""),
       h("td", { title: r.prompt || "" }, r.name || ""),
       h("td", {}, h("span", { class: `state ${j.state}` }, j.state), j.error ? h("div", { class: "err" }, j.error) : null),
-      h("td", {}, `${j.progress.done}/${j.progress.total}`, h("div", { class: "hint" }, j.progress.step)),
+      h("td", {}, `${j.progress.done}/${j.progress.total}`, h("div", { class: "hint" }, waitText(j) || j.progress.step)),
       h("td", {}, h("div", { class: "thumbs" }, j.versions.map((v) =>
         h("button", { onclick: () => openAsset(v.name, v.version), title: `${v.name}@${v.version}` }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`))))),
       h("td", {}, active ? h("button", { class: "small secondary", onclick: async () => { await json(`/api/jobs/${j.id}/cancel`, { method: "POST" }).catch((e) => alert(e.message)); loadJobs(); } }, "Cancel") : null),

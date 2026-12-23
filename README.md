@@ -60,7 +60,19 @@ Run `make` on its own to list every command.
 | Run the automatic tests (no graphics card needed) | `make svc-test` |
 | Type-check | `make svc-typecheck` |
 
-**Start at boot.** Docker starts with the computer, and both containers use `restart: unless-stopped`. So they come back after a reboot or a crash. A container you stopped yourself with `make forge-stop` or `make comfy-stop` stays stopped until you start it again.
+**Start at boot.** Docker starts with the computer, and all three containers (ComfyUI, Postgres, the service) use `restart: unless-stopped`. So they come back after a reboot or a crash. A container you stopped yourself with `make forge-stop` or `make comfy-stop` stays stopped until you start it again.
+
+## The job queue
+
+Several computers can use the service at once. They share one graphics card through one queue:
+- **No waiting on an open connection.** The generate tools answer at once with a job id. Claude or the web page then checks with `job_get` until the job is done.
+- **One job at a time.** Only one job uses the card, so jobs can't run out of memory by competing.
+- **Fair between computers.** A computer's first waiting job goes ahead of another computer's second and third. Within the same turn, older jobs go first.
+- **Place in line and a rough wait.** `job_get` and the History tab show each waiting job's position, the jobs ahead, and estimates in seconds. The estimates include loading models when the kind of job changes, about 15–60 s. `job_get` also says how long to wait before checking again.
+- **Survives restarts.** A job that was running when the service or computer restarted continues where it stopped: at the unfinished version, or for maps, at the place being painted. Finished versions aren't made again.
+- **Time limit:** `JOB_TIMEOUT_MINUTES` in `.env`, 15 by default. It counts only while a job runs, not while it waits.
+
+The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an MIT library inside the service. It keeps its state in the Postgres container.
 
 ## Where things are
 
@@ -72,7 +84,9 @@ Run `make` on its own to list every command.
 | [docker/](docker/), [docker-compose.yml](docker-compose.yml) | Container definitions | yes |
 | `.env` | Token, addresses, Hugging Face token | **no**, secret |
 | `data/forge/library/` | Every asset version: `{type}/{name}/v001/…` | no |
-| `data/forge/jobs/` | The job queue, one file per job | no |
+| `data/forge/jobs/` | Every job's state, progress and versions, one file per job | no |
+| `data/postgres/` | The job queue's database: order, checkpoints, time limits | no |
+| `data/forge/work/` | In-between files of running map jobs; emptied when a job ends | no |
 | `data/comfyui/models/` | Models, about 26 GB, downloadable again | no |
 
 **House style.** Unless a request turns it off, the style texts are added to every prompt:
@@ -85,6 +99,7 @@ The service reads them at each job, so edits take effect without a restart.
 ## Safety
 
 - ComfyUI listens on `127.0.0.1:8188` only. Never open port 8188.
+- Postgres listens on `127.0.0.1:5432` only, with a random password from `.env`.
 - The service listens on `FORGE_HOST:8765`, a home-network address.
 - Every request needs the token from `.env`. The service won't start without a token of at least 32 bytes.
 - Requests are refused when they come from an address not in `MCP_RECEIVERS` or `WEB_RECEIVERS`, or carry a foreign `Origin`. Addresses in `WEB_RECEIVERS` get the web page but not MCP.

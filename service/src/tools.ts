@@ -4,6 +4,7 @@ import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { type Forge, UserError } from "./forge.js";
 import { KEYS, MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { IMAGE_KINDS, ImageRequest } from "./image.js";
+import type { Job } from "./jobs.js";
 import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
@@ -32,6 +33,14 @@ export function createMcpServer(forge: Forge): McpServer {
       "Download files from the links with the same Authorization header. Never approve assets on your own: only the owner decides.",
   });
 
+  const submitted = (job: Job) => {
+    const v = forge.jobView(job);
+    return text({
+      jobId: job.id, state: job.state, seed: job.request.seed, queue: v.queue,
+      next: `Call job_get with this jobId until it is done; checking about every ${v.checkAgainInSeconds ?? 5} s is enough.`,
+    });
+  };
+
   server.registerTool("service_status", {
     title: "Service status",
     description: "ComfyUI state, graphics card, free card memory and disk, which model files are present, and the job queue.",
@@ -44,11 +53,11 @@ export function createMcpServer(forge: Forge): McpServer {
     description:
       "Queue image generation with FLUX.2 klein 4B. Returns a job id at once; poll job_get. Each result becomes a new version " +
       "(name@v001, v002, …); old versions are never overwritten. Kinds: " + IMAGE_KINDS.join(", ") + ". " +
-      "Typical time: about 8 s per 1024×1024 image once the model is loaded, about 60 s for the first one.",
+      "Typical time: about 10 s per 1024×1024 image once the model is loaded, about 60 s more when another kind of job ran before it.",
     inputSchema: ImageRequest,
   }, async (args) => guard("generate_image", async () => {
     const job = await forge.submitImage(args);
-    return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
+    return [submitted(job)];
   }));
 
   server.registerTool("generate_map", {
@@ -63,7 +72,7 @@ export function createMcpServer(forge: Forge): McpServer {
     inputSchema: MapRequest,
   }, async (args) => guard("generate_map", async () => {
     const job = await forge.submitMap(args);
-    return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
+    return [submitted(job)];
   }));
 
   server.registerTool("generate_sound", {
@@ -76,7 +85,7 @@ export function createMcpServer(forge: Forge): McpServer {
     inputSchema: SoundRequest,
   }, async (args) => guard("generate_sound", async () => {
     const job = await forge.submitSound(args);
-    return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
+    return [submitted(job)];
   }));
 
   server.registerTool("generate_music", {
@@ -89,12 +98,15 @@ export function createMcpServer(forge: Forge): McpServer {
     inputSchema: MusicRequest,
   }, async (args) => guard("generate_music", async () => {
     const job = await forge.submitMusic(args);
-    return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
+    return [submitted(job)];
   }));
 
   server.registerTool("job_get", {
     title: "Get job",
-    description: "State (queued, running, processing, done, failed, cancelled), progress, error, and the versions made so far.",
+    description: "State (queued, running, processing, done, failed, cancelled), progress, error, and the versions made so far. " +
+      "Other computers share the one graphics card, so a job may wait its turn. While waiting, queue gives its position, the jobs ahead " +
+      "and rough estimates in seconds, including model loads; checkAgainInSeconds says how long to wait before asking again. " +
+      "A job running when the service restarted is resumed, not lost.",
     inputSchema: z.object({ jobId: z.uuid() }),
     annotations: { readOnlyHint: true },
   }, async ({ jobId }) => guard("job_get", async () => [text(forge.getJob(jobId))]));

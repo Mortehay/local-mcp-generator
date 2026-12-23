@@ -13,7 +13,7 @@ make forge-logs
 ## Tests
 
 ```bash
-make svc-test         # vitest against a fake ComfyUI; no graphics card needed
+make svc-test         # vitest against a fake ComfyUI and a throwaway Postgres container; no graphics card needed
 make svc-typecheck
 ```
 

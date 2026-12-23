@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { DBOS, Error as DBOSErrors } from "@dbos-inc/dbos-sdk";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { log } from "./log.js";
 import type { AssetType } from "./names.js";
@@ -16,15 +17,23 @@ export interface Job {
   progress: { done: number; total: number; step: string };
   versions: string[];
   error?: string;
+  /** The address that asked for the job; jobs are shared fairly between addresses. */
+  client?: string;
+  /** Lower runs sooner: how many unfinished jobs this client already had when it asked. */
+  priority?: number;
+  cancelRequested?: boolean;
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
 }
 
-/** What a runner gets to report progress, record versions and notice cancellation. */
+/** What a runner gets: checkpointed steps, progress reporting, and a folder for files between steps. */
 export interface JobContext {
   job: Job;
-  signal: AbortSignal;
+  /** Empty folder for this job's in-between files; removed when the job ends. */
+  workDir: string;
+  /** Runs `fn` once: after a restart a finished step returns its saved result instead of running again. */
+  step<T>(name: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
   setState(state: "running" | "processing", step: string): Promise<void>;
   progress(done: number, step: string): Promise<void>;
   addVersion(label: string): Promise<void>;
@@ -32,71 +41,87 @@ export interface JobContext {
 
 export type Runner = (ctx: JobContext) => Promise<void>;
 
-export class Cancelled extends Error {
-  constructor() { super("cancelled"); }
+export interface QueueOptions {
+  dir: string;
+  workDir: string;
+  databaseUrl: string;
+  runners: Partial<Record<AssetType, Runner>>;
+  timeoutMs: number;
+  onInterrupt: () => Promise<void>;
+  pollMs?: number;
 }
-class TimedOut extends Error {}
-class Stopping extends Error {}
-const RESTARTED = "The service restarted while this job was running. Versions listed here were finished before that; submit the job again for the rest.";
 
-/** A disk-backed FIFO queue that runs one job at a time. */
+const QUEUE = "forge-jobs";
+// Fixed, so jobs that were running before an update are resumed by the updated service.
+const APP_VERSION = "forge-jobs-1";
+const LOST = "The job queue lost track of this job (its database was reset). Versions listed here were finished; submit the job again for the rest.";
+
+// DBOS runs one registered workflow per process; it calls into whichever queue is started.
+let active: JobQueue | undefined;
+const never = () => new Promise<never>(() => {});
+
+/** A Postgres-backed queue (DBOS) that runs one job at a time, fairly between clients, and resumes after restarts. */
 export class JobQueue {
   private jobs = new Map<string, Job>();
-  private order: string[] = [];
-  private current?: { id: string; abort: AbortController };
-  private wake?: () => void;
-  private stopped = false;
-  private loop?: Promise<void>;
+  private stopping = new AbortController();
+  private currentId?: string;
+  private workflow?: (id: string) => Promise<void>;
 
-  constructor(
-    private dir: string,
-    private runners: Partial<Record<AssetType, Runner>>,
-    private timeoutMs: number,
-    private onInterrupt: () => Promise<void>,
-  ) {}
+  constructor(private o: QueueOptions) {}
 
-  /** Loads stored jobs: queued ones continue, ones that were running are marked failed. */
   async start(): Promise<void> {
-    await fs.mkdir(this.dir, { recursive: true });
-    const files = (await fs.readdir(this.dir)).filter((f) => f.endsWith(".json"));
-    const loaded: Job[] = [];
-    for (const f of files) {
-      try { loaded.push(JSON.parse(await fs.readFile(path.join(this.dir, f), "utf8"))); } catch { /* skip a torn file */ }
+    if (active) throw new Error("Only one job queue can run in a process.");
+    await fs.mkdir(this.o.dir, { recursive: true });
+    for (const f of (await fs.readdir(this.o.dir)).filter((x) => x.endsWith(".json"))) {
+      try {
+        const job: Job = JSON.parse(await fs.readFile(path.join(this.o.dir, f), "utf8"));
+        this.jobs.set(job.id, job);
+      } catch { /* skip a torn file */ }
     }
-    loaded.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    for (const job of loaded) {
-      if (job.state === "running" || job.state === "processing") {
-        job.state = "failed";
-        job.error = RESTARTED;
-        job.finishedAt = new Date().toISOString();
-        await this.save(job);
-      }
-      this.jobs.set(job.id, job);
-      if (job.state === "queued") this.order.push(job.id);
+    active = this;
+    DBOS.setConfig({ name: "forge-assets", systemDatabaseUrl: this.o.databaseUrl, applicationVersion: APP_VERSION, executorID: "forge", logLevel: "warn" });
+    this.workflow = DBOS.registerWorkflow(async (id: string) => active?.execute(id), { name: "forge-job" });
+    try {
+      await DBOS.launch();
+      await DBOS.registerQueue(QUEUE, { globalConcurrency: 1, workerConcurrency: 1, minPollingIntervalMs: this.o.pollMs ?? 500, onConflict: "always_update" });
+      await this.reconcile();
+    } catch (e) {
+      active = undefined;
+      await DBOS.shutdown({ deregister: true }).catch(() => {});
+      throw new Error(`The job queue's database can't be reached: ${e instanceof Error ? e.message : String(e)}`);
     }
-    this.loop = this.run();
   }
 
+  /** Brings job files in line with the queue database, for jobs that ended or vanished while the service was off. */
+  private async reconcile(): Promise<void> {
+    for (const job of this.jobs.values()) {
+      if (FINAL.includes(job.state)) continue;
+      const s = await DBOS.getWorkflowStatus(job.id);
+      if (!s) await this.finish(job, "failed", LOST);
+      else if (s.status === "CANCELLED") await this.finish(job, job.cancelRequested ? "cancelled" : "failed", job.cancelRequested ? undefined : this.timedOut());
+      else if (s.status === "SUCCESS" || s.status === "ERROR") await this.finish(job, "failed", job.error ?? LOST);
+      else if (job.state !== "queued") job.progress.step = "resuming after a restart";
+    }
+  }
+
+  /** Stops taking jobs. A running job is interrupted and left for the next start to resume. */
   async stop(): Promise<void> {
-    this.stopped = true;
-    if (this.current) {
-      this.current.abort.abort(new Stopping());
-      await this.onInterrupt();
-    }
-    this.wake?.();
-    await this.loop;
+    this.stopping.abort();
+    if (this.currentId) await this.o.onInterrupt();
+    await DBOS.shutdown({ deregister: true });
+    if (active === this) active = undefined;
   }
 
-  async submit(type: AssetType, request: Record<string, unknown>, total: number): Promise<Job> {
+  async submit(type: AssetType, request: Record<string, unknown>, total: number, client = "local"): Promise<Job> {
+    const priority = [...this.jobs.values()].filter((j) => j.client === client && !FINAL.includes(j.state)).length;
     const job: Job = {
-      id: randomUUID(), type, state: "queued", request,
+      id: randomUUID(), type, state: "queued", request, client, priority,
       progress: { done: 0, total, step: "waiting in the queue" }, versions: [],
       createdAt: new Date().toISOString(),
     };
     this.jobs.set(job.id, job);
     await this.save(job);
-    this.order.push(job.id);
-    this.wake?.();
+    await DBOS.startWorkflow(this.workflow!, { workflowID: job.id, queueName: QUEUE, timeoutMS: this.o.timeoutMs, enqueueOptions: { priority } })(job.id);
     return job;
   }
 
@@ -111,82 +136,94 @@ export class JobQueue {
       .slice(0, limit);
   }
 
+  /** Waiting jobs in the order the queue starts them: lower priority first, then oldest first. */
+  waiting(): Job[] {
+    return [...this.jobs.values()]
+      .filter((j) => j.state === "queued")
+      .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || a.createdAt.localeCompare(b.createdAt));
+  }
+
   queueLength(): number {
-    return this.order.length;
+    return this.waiting().length;
   }
 
   running(): Job | undefined {
-    return this.current ? this.jobs.get(this.current.id) : undefined;
+    return this.currentId ? this.jobs.get(this.currentId) : undefined;
   }
 
   async cancel(id: string): Promise<Job | undefined> {
     const job = this.jobs.get(id);
     if (!job || FINAL.includes(job.state)) return job;
-    if (job.state === "queued") {
-      this.order = this.order.filter((x) => x !== id);
+    job.cancelRequested = true;
+    await this.save(job);
+    await DBOS.cancelWorkflow(id);
+    if (this.currentId === id) {
+      await this.o.onInterrupt();
+      for (let i = 0; i < 600 && this.currentId === id; i++) await new Promise((r) => setTimeout(r, 100));
+    } else if (job.state === "queued") {
       await this.finish(job, "cancelled");
-    } else if (this.current?.id === id) {
-      this.current.abort.abort(new Cancelled());
-      await this.onInterrupt();
-      await this.idle(id);
     }
     return job;
   }
 
-  private async idle(id: string): Promise<void> {
-    for (let i = 0; i < 600 && this.current?.id === id; i++) await new Promise((r) => setTimeout(r, 100));
-  }
-
-  private async run(): Promise<void> {
-    while (!this.stopped) {
-      const id = this.order.shift();
-      if (!id) {
-        await new Promise<void>((r) => { this.wake = r; });
-        this.wake = undefined;
-        continue;
-      }
-      const job = this.jobs.get(id);
-      if (!job || job.state !== "queued") continue;
-      await this.execute(job);
-    }
-  }
-
-  private async execute(job: Job): Promise<void> {
-    const abort = new AbortController();
-    this.current = { id: job.id, abort };
-    const timer = setTimeout(() => {
-      abort.abort(new TimedOut());
-      void this.onInterrupt();
-    }, this.timeoutMs);
+  /** The workflow body. Throws only when the service is stopping, which leaves the job for the next start. */
+  private async execute(id: string): Promise<void> {
+    const job = this.jobs.get(id);
+    if (!job || FINAL.includes(job.state)) return;
+    this.currentId = id;
+    const resumed = job.state !== "queued";
     job.state = "running";
-    job.startedAt = new Date().toISOString();
-    job.progress.step = "starting";
+    job.startedAt ??= new Date().toISOString();
+    job.progress.step = resumed ? "resuming after a restart" : "starting";
     await this.save(job);
-    log("job.start", { id: job.id, type: job.type });
+    log("job.start", { id, type: job.type, resumed });
+
+    const workDir = path.join(this.o.workDir, id);
+    await fs.mkdir(workDir, { recursive: true });
+    let signal: AbortSignal | undefined;
     const ctx: JobContext = {
-      job, signal: abort.signal,
+      job, workDir,
+      step: (name, fn) => DBOS.runStep(async () => {
+        signal = AbortSignal.any([this.stopping.signal, DBOS.stepStatus?.cancelSignal ?? new AbortController().signal]);
+        try {
+          return await fn(signal);
+        } catch (e) {
+          if (this.stopping.signal.aborted) return never();
+          throw e;
+        }
+      }, { name }),
       setState: async (state, step) => { job.state = state; job.progress.step = step; await this.save(job); },
       progress: async (done, step) => { job.progress.done = done; job.progress.step = step; await this.save(job); },
-      addVersion: async (label) => { job.versions.push(label); await this.save(job); },
+      addVersion: async (label) => {
+        if (!job.versions.includes(label)) job.versions.push(label);
+        await this.save(job);
+      },
     };
     try {
-      const runner = this.runners[job.type];
+      const runner = this.o.runners[job.type];
       if (!runner) throw new Error(`Jobs of type ${job.type} are not available yet.`);
       await runner(ctx);
       await this.finish(job, "done");
     } catch (e) {
-      const reason = abort.signal.aborted ? abort.signal.reason : e;
-      if (reason instanceof Cancelled) await this.finish(job, "cancelled");
-      else if (reason instanceof Stopping) await this.finish(job, "failed", RESTARTED);
-      else if (reason instanceof TimedOut) await this.finish(job, "failed", `The job took longer than ${Math.round(this.timeoutMs / 60000)} minutes and was stopped. Try fewer or smaller results, or raise JOB_TIMEOUT_MINUTES.`);
+      if (this.stopping.signal.aborted) return never();
+      const stopped = signal?.aborted || e instanceof DBOSErrors.DBOSWorkflowCancelledError;
+      if (stopped && job.cancelRequested) await this.finish(job, "cancelled");
+      else if (stopped) await this.finish(job, "failed", this.timedOut());
       else await this.finish(job, "failed", explain(e));
     } finally {
-      clearTimeout(timer);
-      this.current = undefined;
+      if (!this.stopping.signal.aborted) {
+        this.currentId = undefined;
+        await fs.rm(workDir, { recursive: true, force: true });
+      }
     }
   }
 
+  private timedOut(): string {
+    return `The job took longer than ${Math.round(this.o.timeoutMs / 60000)} minutes and was stopped. Try fewer or smaller results, or raise JOB_TIMEOUT_MINUTES.`;
+  }
+
   private async finish(job: Job, state: JobState, error?: string): Promise<void> {
+    if (FINAL.includes(job.state)) return;
     job.state = state;
     job.finishedAt = new Date().toISOString();
     if (state === "done") job.progress.step = "done";
@@ -196,7 +233,7 @@ export class JobQueue {
   }
 
   private async save(job: Job): Promise<void> {
-    const file = path.join(this.dir, `${job.id}.json`);
+    const file = path.join(this.o.dir, `${job.id}.json`);
     await fs.writeFile(file + ".tmp", JSON.stringify(job, null, 2));
     await fs.rename(file + ".tmp", file);
   }

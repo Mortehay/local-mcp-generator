@@ -10,6 +10,8 @@ export interface Config {
   /** Addresses allowed the web page, its API and file downloads, but not /mcp. */
   webReceivers: string[];
   comfyUrl: string;
+  databaseUrl: string;
+  queuePollMs: number;
   dataDir: string;
   workflowsDir: string;
   configDir: string;
@@ -51,6 +53,9 @@ const EnvSchema = z.object({
   MCP_RECEIVERS: ipList.default([]),
   WEB_RECEIVERS: ipList.default([]),
   COMFY_URL: z.url().default("http://127.0.0.1:8188"),
+  FORGE_DATABASE_URL: z.string({ error: "FORGE_DATABASE_URL is missing: the job queue needs its Postgres database." })
+    .regex(/^postgres(ql)?:\/\/[^:]+:[^@]+@/, "FORGE_DATABASE_URL must be postgresql://user:password@host:port/database. Run `make token` for the password."),
+  FORGE_QUEUE_POLL_MS: z.coerce.number().int().min(50).max(10_000).default(500),
   FORGE_DATA: z.string().default("/data"),
   FORGE_WORKFLOWS: z.string().default("/app/workflows"),
   FORGE_CONFIG: z.string().default("/app/config"),
@@ -72,6 +77,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     receivers: e.MCP_RECEIVERS,
     webReceivers: e.WEB_RECEIVERS,
     comfyUrl: e.COMFY_URL.replace(/\/$/, ""),
+    databaseUrl: e.FORGE_DATABASE_URL,
+    queuePollMs: e.FORGE_QUEUE_POLL_MS,
     dataDir: path.resolve(e.FORGE_DATA),
     workflowsDir: path.resolve(e.FORGE_WORKFLOWS),
     configDir: path.resolve(e.FORGE_CONFIG),

@@ -8,6 +8,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import type { Config } from "./config.js";
+import { requestClient } from "./client.js";
 import { type Forge, UserError } from "./forge.js";
 import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
@@ -194,7 +195,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string): S
     if (!allowed(ip, url.pathname)) { res.writeHead(403).end(); return; }
     if (!validHost(req, res) || !validOrigin(req, res)) return;
     try {
-      await handle(req, res, url);
+      await requestClient.run(ip, () => handle(req, res, url));
     } catch (e) {
       const [status, message] = statusFor(e);
       if (status === 500) log("http.error", { path: url.pathname, error: e instanceof Error ? e.stack : String(e) });

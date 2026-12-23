@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -5,7 +6,11 @@ import path from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { requestClient } from "../client.js";
+import { estimate } from "../estimate.js";
 import { accessCheck } from "../http.js";
+import { ImageRequest } from "../image.js";
+import type { Job } from "../jobs.js";
 import { startService } from "../main.js";
 import { FakeComfy } from "./fake-comfy.js";
 
@@ -15,6 +20,7 @@ const MODELS = Object.keys(JSON.parse(readFileSync(path.join(REPO, "config/model
 
 let comfy: FakeComfy;
 let tmp: string;
+let database: string;
 let svc: Awaited<ReturnType<typeof startService>> | undefined;
 
 function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -23,6 +29,7 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     FORGE_DATA: path.join(tmp, "data"), FORGE_WORKFLOWS: path.join(REPO, "workflows"),
     FORGE_CONFIG: path.join(REPO, "config"), COMFY_MODELS: path.join(tmp, "models"),
     COMFY_OUTPUT: path.join(tmp, "comfy-output"), FORGE_UI: path.join(REPO, "service/ui"),
+    FORGE_DATABASE_URL: database, FORGE_QUEUE_POLL_MS: "50",
     ...extra,
   };
 }
@@ -64,6 +71,8 @@ afterAll(async () => { await comfy.stop(); });
 
 beforeEach(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), "forge-test-"));
+  // A fresh database per test; DBOS creates it on first use.
+  database = `${process.env.FORGE_TEST_DATABASE ?? "postgresql://test:test@127.0.0.1:5432"}/forge_${randomBytes(6).toString("hex")}`;
   for (const m of MODELS) {
     await fs.mkdir(path.dirname(path.join(tmp, "models", m)), { recursive: true });
     await fs.writeFile(path.join(tmp, "models", m), m);
@@ -207,20 +216,24 @@ describe("jobs", () => {
     await c.close();
   });
 
-  it("survive a restart: queued jobs continue, the running one is marked failed", async () => {
+  it("survive a restart: the running job resumes at its unfinished version, and queued jobs follow", async () => {
     comfy.delayMs = 400;
     let c = await connect();
-    const first = (await call(c, "generate_image", image("first"))).data.jobId;
+    const first = (await call(c, "generate_image", image("first", { count: 2 }))).data.jobId;
     const second = (await call(c, "generate_image", image("second"))).data.jobId;
-    for (let i = 0; i < 100 && (await call(c, "job_get", { jobId: first })).data.state === "queued"; i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 200 && (await call(c, "job_get", { jobId: first })).data.versions.length < 1; i++) await new Promise((r) => setTimeout(r, 20));
     await c.close();
     await svc!.close();
     svc = await startService(env());
     c = await connect();
-    const f = (await call(c, "job_get", { jobId: first })).data;
-    expect(f.state).toBe("failed");
-    expect(f.error).toMatch(/restarted/);
+    const f = await waitJob(c, first);
+    expect(f.state).toBe("done");
+    expect(f.versions).toEqual([{ name: "first", version: "v001" }, { name: "first", version: "v002" }]);
+    // Version 1 ran once; version 2 was cut off and ran again; nothing ran a third time.
+    expect(comfy.prompts.filter((p) => JSON.stringify(p).includes(`forge/${first}/0`)).length).toBe(1);
+    expect(comfy.prompts.filter((p) => JSON.stringify(p).includes(`forge/${first}/1`)).length).toBe(2);
     expect((await waitJob(c, second)).state).toBe("done");
+    expect(await fs.readdir(path.join(tmp, "data/library/images/first"))).toEqual(["v001", "v002"]);
     await c.close();
   });
 
@@ -230,6 +243,56 @@ describe("jobs", () => {
     await call(c, "generate_image", image("slow"));
     const queued = (await call(c, "generate_image", image("later"))).data.jobId;
     expect((await call(c, "job_cancel", { jobId: queued })).data.state).toBe("cancelled");
+    await c.close();
+  });
+
+  it("can be cancelled while running, and the next job starts", async () => {
+    comfy.delayMs = 1500;
+    const c = await connect();
+    const running = (await call(c, "generate_image", image("long"))).data.jobId;
+    const next = (await call(c, "generate_image", image("next"))).data.jobId;
+    for (let i = 0; i < 200 && (await call(c, "job_get", { jobId: running })).data.state === "queued"; i++) await new Promise((r) => setTimeout(r, 20));
+    expect((await call(c, "job_cancel", { jobId: running })).data.state).toBe("cancelled");
+    comfy.delayMs = 50;
+    expect((await waitJob(c, next)).state).toBe("done");
+    await c.close();
+  });
+
+  it("stop at the time limit with a plain message", async () => {
+    await svc!.close();
+    svc = await startService(env({ JOB_TIMEOUT_MINUTES: "0.01" }));
+    comfy.delayMs = 3000;
+    const c = await connect();
+    const id = (await call(c, "generate_image", image("too-slow"))).data.jobId;
+    const j = await waitJob(c, id, 10000);
+    expect(j.state).toBe("failed");
+    expect(j.error).toMatch(/took longer than/);
+    await c.close();
+  });
+
+  it("are shared fairly between computers and show their place in line", async () => {
+    comfy.delayMs = 300;
+    const forge = svc!.forge;
+    const ask = (client: string, name: string) => requestClient.run(client, () => forge.submitImage(ImageRequest.parse(image(name))));
+    const a1 = await ask("192.168.0.10", "a-one");
+    const a2 = await ask("192.168.0.10", "a-two");
+    const a3 = await ask("192.168.0.10", "a-three");
+    const b1 = await ask("192.168.0.20", "b-one");
+    const view = forge.getJob(b1.id);
+    expect(view.client).toBe("192.168.0.20");
+    expect(view.queue).toMatchObject({ jobsAhead: 1 });
+    expect((view.queue as { estimatedStartSeconds: number }).estimatedStartSeconds).toBeGreaterThan(0);
+    expect(view.checkAgainInSeconds).toBeGreaterThanOrEqual(3);
+
+    const c = await connect();
+    for (const j of [a1, a2, a3, b1]) await waitJob(c, j.id);
+    const started = [a1, a2, a3, b1].map((j) => ({ name: j.request.name, at: forge.getJob(j.id).startedAt! }));
+    expect(started.sort((x, y) => x.at.localeCompare(y.at)).map((x) => x.name)).toEqual(["a-one", "b-one", "a-two", "a-three"]);
+
+    const mine = (await call(c, "generate_image", image("mine"))).data;
+    expect(mine.next).toMatch(/every \d+ s/);
+    expect((await call(c, "job_get", { jobId: mine.jobId })).data.client).toBe("127.0.0.1");
+    await waitJob(c, mine.jobId);
     await c.close();
   });
 
@@ -258,6 +321,23 @@ describe("jobs", () => {
     expect([meta.width, meta.height, meta.channels]).toEqual([20 + 32, 30 + 32, 4]);
     expect(a.data.record.models.some((m: any) => m.file.includes("birefnet"))).toBe(true);
     await c.close();
+  });
+});
+
+describe("queue estimates", () => {
+  const job = (id: string, type: Job["type"], request: Record<string, unknown> = {}): Job =>
+    ({ id, type, state: "queued", request, progress: { done: 0, total: 1, step: "" }, versions: [], createdAt: new Date(0).toISOString() });
+
+  it("add a model load whenever the kind of model changes", () => {
+    const music = job("m", "music", { seconds: 60 });
+    const img = job("i", "image");
+    const map = job("p", "map", { places: [{}, {}] });
+    const waiting = [music, img, map];
+    // Music after images: load 35 + work 8 + 18. Then images again: load 60 + 10. A map uses the image model: no load.
+    expect(estimate(music, undefined, waiting, "image")).toMatchObject({ position: 1, jobsAhead: 0, estimatedStartSeconds: 0, estimatedFinishSeconds: 61 });
+    expect(estimate(img, undefined, waiting, "image")).toMatchObject({ position: 2, estimatedStartSeconds: 61, estimatedFinishSeconds: 131 });
+    expect(estimate(map, undefined, waiting, "image")).toMatchObject({ position: 3, estimatedStartSeconds: 131, estimatedFinishSeconds: 163 });
+    expect(estimate(job("x", "sound"), undefined, waiting, "image")).toBeUndefined();
   });
 });
 
@@ -491,6 +571,31 @@ describe("maps", () => {
     const layout = JSON.parse((await get("layout.json")).toString());
     expect(layout.places[0]).toMatchObject({ id: "forge", x: 0.48, y: 0.52 });
     expect(a.content.some((x) => x.type === "image")).toBe(true);
+    await c.close();
+  });
+
+  it("resume after a restart at the place that was being painted", async () => {
+    comfy.delayMs = 400;
+    const places = [
+      { id: "forge", x: 0.48, y: 0.52, description: "small stone workshop" },
+      { id: "camp", x: 0.3, y: 0.7, description: "campfire" },
+      { id: "tower", x: 0.7, y: 0.3, description: "watch tower" },
+    ];
+    let c = await connect();
+    const id = (await call(c, "generate_map", worldMap({ seed: 3, places }))).data.jobId;
+    for (let i = 0; i < 300 && !(await call(c, "job_get", { jobId: id })).data.progress.step.includes("painting camp"); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    await c.close();
+    await svc!.close();
+    svc = await startService(env());
+    c = await connect();
+    expect((await waitJob(c, id)).state).toBe("done");
+    const runs = (suffix: string) => comfy.prompts.filter((p) => JSON.stringify(p).includes(`"forge/${id}/${suffix}"`)).length;
+    expect([runs("0"), runs("0-0"), runs("0-1"), runs("0-2")]).toEqual([1, 1, 2, 1]);
+    const r = (await call(c, "asset_get", { name: "world-map", version: "v001" })).data.record;
+    expect(r.places.map((p: { id: string }) => p.id)).toEqual(["forge", "camp", "tower"]);
+    expect(await fs.readdir(path.join(tmp, "data/work"))).toEqual([]);
     await c.close();
   });
 

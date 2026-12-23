@@ -191,11 +191,14 @@ export function mapRunner(engine: Engine, library: Library) {
   return async (ctx: JobContext): Promise<void> => {
     const r = MapRequest.parse(ctx.job.request);
     const layout: Layout = { width: r.width, height: r.height, areas: r.areas, places: r.places, paths: r.paths };
-    const fullPrompt = await buildMapPrompt(engine, r);
     const base = await loadWorkflow(engine.config.workflowsDir, "image.json");
     const fragment = await loadWorkflow(engine.config.workflowsDir, "image-reference.json");
     const placeWf = await loadWorkflow(engine.config.workflowsDir, "map-place.json");
-    const placePrompts = await Promise.all(r.places.map((p) => buildPlacePrompt(engine, r, p)));
+    // The house style can change while a job waits; a resumed job keeps the prompts it started with.
+    const { fullPrompt, placePrompts } = await ctx.step("prepare", async () => ({
+      fullPrompt: await buildMapPrompt(engine, r),
+      placePrompts: await Promise.all(r.places.map((p) => buildPlacePrompt(engine, r, p))),
+    }));
     const comfyVersions = await engine.comfyVersions();
 
     await ctx.setState("running", "drawing the guide");
@@ -205,9 +208,9 @@ export function mapRunner(engine: Engine, library: Library) {
 
     await engine.useGroup("image");
     for (let i = 0; i < r.count; i++) {
-      const started = Date.now();
       const seed = r.seed! + i;
-      await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
+      // Each step leaves the map so far in the work folder: painted-0 is the layout pass, painted-k has k places.
+      const painted = (k: number) => path.join(ctx.workDir, `${i}-painted-${k}.png`);
       const graph = fill(structuredClone(base.graph), {
         "prompt.text": fullPrompt,
         "noise.noise_seed": seed,
@@ -216,59 +219,72 @@ export function mapRunner(engine: Engine, library: Library) {
         "save.filename_prefix": `forge/${ctx.job.id}/${i}`,
       });
       addReferences(graph, fragment.graph, [uploaded]);
-      const { promptId, files } = await engine.run(graph, ctx.job.id, ctx.signal);
-      const out = files[0];
-      if (!out) throw new Error("ComfyUI finished but returned no image.");
-      const layoutPass = await sharp(await engine.take(out, promptId)).resize(r.width, r.height, { fit: "fill" }).png().toBuffer();
 
-      let original: Buffer = layoutPass;
+      const started = await ctx.step(`version ${i + 1} layout`, async (signal) => {
+        const t = Date.now();
+        await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
+        const { promptId, files } = await engine.run(graph, ctx.job.id, signal);
+        const out = files[0];
+        if (!out) throw new Error("ComfyUI finished but returned no image.");
+        await sharp(await engine.take(out, promptId)).resize(r.width, r.height, { fit: "fill" }).png().toFile(painted(0));
+        return t;
+      });
+
       const placeRuns: { id: string; seed: number; prompt: string; graph: unknown }[] = [];
       for (const [k, place] of r.places.entries()) {
-        await ctx.setState("running", `version ${i + 1} of ${r.count}: painting ${place.id} (${k + 1} of ${r.places.length})`);
-        const placeSeed = (seed + 7919 * (k + 1)) % MAX_SEED;
-        const name = await engine.comfy.upload(`forge-${ctx.job.id}-${i}-${k}.png`, await placeInput(original, layout, place));
-        const g = fill(structuredClone(placeWf.graph), {
-          "prompt.text": placePrompts[k], "noise.noise_seed": placeSeed,
-          "sigmas.width": PLACE_SIZE, "sigmas.height": PLACE_SIZE,
-          "load.image": name, "save.filename_prefix": `forge/${ctx.job.id}/${i}-${k}`,
-        });
-        const res = await engine.run(g, ctx.job.id, ctx.signal);
-        const painted = res.files[0];
-        if (!painted) throw new Error(`ComfyUI returned no image while painting ${place.id}.`);
-        original = await pastePlace(original, await engine.take(painted, res.promptId), layout, place);
-        placeRuns.push({ id: place.id, seed: placeSeed, prompt: placePrompts[k]!, graph: g });
+        placeRuns.push(await ctx.step(`version ${i + 1} place ${place.id}`, async (signal) => {
+          await ctx.setState("running", `version ${i + 1} of ${r.count}: painting ${place.id} (${k + 1} of ${r.places.length})`);
+          const before = await fs.readFile(painted(k));
+          const placeSeed = (seed + 7919 * (k + 1)) % MAX_SEED;
+          const name = await engine.comfy.upload(`forge-${ctx.job.id}-${i}-${k}.png`, await placeInput(before, layout, place));
+          const g = fill(structuredClone(placeWf.graph), {
+            "prompt.text": placePrompts[k], "noise.noise_seed": placeSeed,
+            "sigmas.width": PLACE_SIZE, "sigmas.height": PLACE_SIZE,
+            "load.image": name, "save.filename_prefix": `forge/${ctx.job.id}/${i}-${k}`,
+          });
+          const res = await engine.run(g, ctx.job.id, signal);
+          const out = res.files[0];
+          if (!out) throw new Error(`ComfyUI returned no image while painting ${place.id}.`);
+          await fs.writeFile(painted(k + 1), await pastePlace(before, await engine.take(out, res.promptId), layout, place));
+          return { id: place.id, seed: placeSeed, prompt: placePrompts[k]!, graph: g as unknown };
+        }));
       }
 
-      await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
-      const { version, dir } = await library.newVersion("map", r.name);
-      const written = ["original.png", "final.webp", "guide.png", "overlay.png", "layout.json", "workflow.json"];
-      if (placeRuns.length) {
-        await fs.writeFile(path.join(dir, "layout-pass.png"), layoutPass);
-        await fs.writeFile(path.join(dir, "workflow-places.json"), JSON.stringify(placeRuns, null, 2));
-        written.push("layout-pass.png", "workflow-places.json");
-      }
-      await fs.writeFile(path.join(dir, "original.png"), original);
-      await sharp(original).webp({ quality: 90 }).toFile(path.join(dir, "final.webp"));
-      await fs.writeFile(path.join(dir, "guide.png"), guide);
-      await fs.writeFile(path.join(dir, "overlay.png"), await overlayPng(original, layout));
-      await fs.writeFile(path.join(dir, "layout.json"), JSON.stringify({ kind: r.kind, ...layout }, null, 2));
-      await fs.writeFile(path.join(dir, "workflow.json"), JSON.stringify(graph, null, 2));
+      const label = await ctx.step(`version ${i + 1} save`, async () => {
+        await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
+        const layoutPass = await fs.readFile(painted(0));
+        const original = await fs.readFile(painted(r.places.length));
+        const { version, dir } = await library.newVersion("map", r.name);
+        const written = ["original.png", "final.webp", "guide.png", "overlay.png", "layout.json", "workflow.json"];
+        if (placeRuns.length) {
+          await fs.writeFile(path.join(dir, "layout-pass.png"), layoutPass);
+          await fs.writeFile(path.join(dir, "workflow-places.json"), JSON.stringify(placeRuns, null, 2));
+          written.push("layout-pass.png", "workflow-places.json");
+        }
+        await fs.writeFile(path.join(dir, "original.png"), original);
+        await sharp(original).webp({ quality: 90 }).toFile(path.join(dir, "final.webp"));
+        await fs.writeFile(path.join(dir, "guide.png"), guide);
+        await fs.writeFile(path.join(dir, "overlay.png"), await overlayPng(original, layout));
+        await fs.writeFile(path.join(dir, "layout.json"), JSON.stringify({ kind: r.kind, ...layout }, null, 2));
+        await fs.writeFile(path.join(dir, "workflow.json"), JSON.stringify(graph, null, 2));
 
-      const record: AssetRecord = {
-        name: r.name, type: "map", kind: r.kind, version, status: "new", note: "",
-        prompt: fullPrompt, seed, size: { width: r.width, height: r.height },
-        places: placeRuns.map(({ id, seed, prompt }) => ({ id, seed, prompt })),
-        references: [{ id: "guide.png", sha256: guideHash }],
-        models: await engine.models(graph),
-        workflow: { files: [base, fragment, ...(placeRuns.length ? [placeWf] : [])].map((w) => ({ file: w.file, sha256: w.sha256 })), sent: "workflow.json" },
-        comfyui: comfyVersions,
-        jobId: ctx.job.id,
-        files: [...written, "record.json"],
-        createdAt: new Date().toISOString(),
-        secondsTaken: Math.round((Date.now() - started) / 100) / 10,
-      };
-      await library.writeRecord(dir, record);
-      await ctx.addVersion(`${r.name}@${version}`);
+        const record: AssetRecord = {
+          name: r.name, type: "map", kind: r.kind, version, status: "new", note: "",
+          prompt: fullPrompt, seed, size: { width: r.width, height: r.height },
+          places: placeRuns.map(({ id, seed, prompt }) => ({ id, seed, prompt })),
+          references: [{ id: "guide.png", sha256: guideHash }],
+          models: await engine.models(graph),
+          workflow: { files: [base, fragment, ...(placeRuns.length ? [placeWf] : [])].map((w) => ({ file: w.file, sha256: w.sha256 })), sent: "workflow.json" },
+          comfyui: comfyVersions,
+          jobId: ctx.job.id,
+          files: [...written, "record.json"],
+          createdAt: new Date().toISOString(),
+          secondsTaken: Math.round((Date.now() - started) / 100) / 10,
+        };
+        await library.writeRecord(dir, record);
+        return `${r.name}@${version}`;
+      });
+      await ctx.addVersion(label);
       await ctx.progress(i + 1, `finished ${i + 1} of ${r.count}`);
     }
   };

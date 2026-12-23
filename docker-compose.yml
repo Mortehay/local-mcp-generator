@@ -29,6 +29,29 @@ services:
               count: all
               capabilities: [gpu]
 
+  postgres:
+    image: postgres:17-alpine
+    container_name: forge-postgres
+    restart: unless-stopped
+    # Runs as you, so data/postgres belongs to you; initdb looks the user up in /etc/passwd.
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      POSTGRES_USER: forge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: forge
+      PGDATA: /var/lib/postgresql/data/pgdata
+    # Local only: the service reaches it over host networking.
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - /etc/passwd:/etc/passwd:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "forge", "-d", "forge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   forge:
     build:
       context: service
@@ -49,6 +72,7 @@ services:
       WEB_RECEIVERS: ${WEB_RECEIVERS:-}
       JOB_TIMEOUT_MINUTES: ${JOB_TIMEOUT_MINUTES:-15}
       COMFY_URL: http://127.0.0.1:8188
+      FORGE_DATABASE_URL: postgresql://forge:${POSTGRES_PASSWORD:-}@127.0.0.1:5432/forge_jobs
       FORGE_DATA: /data
       FORGE_WORKFLOWS: /app/workflows
       FORGE_CONFIG: /app/config
@@ -62,4 +86,6 @@ services:
       - ./data/comfyui/output:/comfy-output
     depends_on:
       comfyui:
+        condition: service_healthy
+      postgres:
         condition: service_healthy

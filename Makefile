@@ -8,8 +8,9 @@ export GID := $(shell id -g)
 
 COMPOSE := docker compose
 GROUPS ?=
-DATA_DIRS := data/comfyui/models data/comfyui/output data/comfyui/input data/comfyui/user data/comfyui/temp data/forge
+DATA_DIRS := data/postgres data/comfyui/models data/comfyui/output data/comfyui/input data/comfyui/user data/comfyui/temp data/forge
 # Runs pnpm, tests and type checks in a Node container; nothing is installed on the host.
+TEST_PG := forge-test-postgres
 DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo/service forge-assets/node-dev
 
 .PHONY: help dirs models models-image models-music models-sfx models-rmbg \
@@ -65,12 +66,13 @@ comfy-versions: ## Print the ComfyUI commit and PyTorch build inside the image
 	$(COMPOSE) exec comfyui sh -c 'echo "ComfyUI $$(cat .forge-commit)"; grep -E "^torch(vision|audio)?==" .forge-pip-freeze.txt'
 
 ## --- Forge Assets service ---
-token: ## Add FORGE_TOKEN and FORGE_HOST to .env if missing (the token is never printed)
+token: ## Add FORGE_TOKEN, POSTGRES_PASSWORD and FORGE_HOST to .env if missing (secrets are never printed)
 	scripts/make-token.sh
 forge-build: ## Build the service image
 	$(COMPOSE) build forge
-forge-up: dirs ## Start the service (and ComfyUI) in the background
+forge-up: dirs ## Start the service (and ComfyUI and Postgres) in the background
 	@grep -qE '^FORGE_TOKEN=.{43,}' .env || { echo "No FORGE_TOKEN in .env. Run: make token"; exit 1; }
+	@grep -qE '^POSTGRES_PASSWORD=.{32,}' .env || { echo "No POSTGRES_PASSWORD in .env. Run: make token"; exit 1; }
 	$(COMPOSE) up -d forge
 forge-stop: ## Stop the service (ComfyUI keeps running)
 	$(COMPOSE) stop forge
@@ -110,7 +112,11 @@ dev-image: ## Build the Node container used for development
 	docker build -q --target dev -t forge-assets/node-dev service >/dev/null
 svc-install: dev-image ## Install the service's packages (pnpm, in a container)
 	$(DEV) pnpm install --frozen-lockfile
-svc-test: dev-image ## Run the automatic tests against a fake ComfyUI (no graphics card needed)
-	$(DEV) pnpm test
+svc-test: dev-image ## Run the automatic tests against a fake ComfyUI and a throwaway Postgres (no graphics card needed)
+	@docker rm -f $(TEST_PG) >/dev/null 2>&1 || true
+	@docker run -d --rm --name $(TEST_PG) --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test postgres:17-alpine >/dev/null
+	@until docker exec $(TEST_PG) pg_isready -U test -h 127.0.0.1 >/dev/null 2>&1; do sleep 0.5; done
+	@docker run --rm -u $(UID):$(GID) -e HOME=/tmp --network container:$(TEST_PG) -e FORGE_TEST_DATABASE=postgresql://test:test@127.0.0.1:5432 \
+	  -v $(CURDIR):/repo -w /repo/service forge-assets/node-dev pnpm test; s=$$?; docker rm -f $(TEST_PG) >/dev/null; exit $$s
 svc-typecheck: dev-image ## Type-check the service
 	$(DEV) pnpm typecheck
