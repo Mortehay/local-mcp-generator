@@ -147,6 +147,9 @@ describe("names", () => {
       expect((await call(c, "asset_get", { name, version: "v001" })).isError, name).toBe(true);
       expect((await call(c, "asset_review", { name, version: "v001", status: "rejected" })).isError, name).toBe(true);
       expect((await call(c, "generate_image", image("ok", { references: [name] }))).isError, name).toBe(true);
+      expect((await call(c, "generate_map", worldMap({ name }))).isError, name).toBe(true);
+      expect((await call(c, "generate_sound", { name, prompt: "clang", seconds: 1 })).isError, name).toBe(true);
+      expect((await call(c, "generate_music", { name, prompt: "drums", seconds: 30 })).isError, name).toBe(true);
     }
     expect((await call(c, "asset_get", { name: "ok", version: "../v001" })).isError).toBe(true);
     await c.close();

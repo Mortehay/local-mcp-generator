@@ -6,7 +6,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODELS="$ROOT/data/comfyui/models"
 HF=https://huggingface.co
-BIREFNET_SRC=/home/markunn/ssd512/Projects/llama-cpp-only-cpu/models/models--ZhengPeng7--BiRefNet/snapshots/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/model.safetensors
+# Copied from a local cache when present, otherwise downloaded at the same commit.
+BIREFNET_REV=e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4
+BIREFNET_SRC=/home/markunn/ssd512/Projects/llama-cpp-only-cpu/models/models--ZhengPeng7--BiRefNet/snapshots/$BIREFNET_REV/model.safetensors
 BIREFNET_SHA=9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154
 
 if [[ -f "$ROOT/.env" ]]; then set -a; . "$ROOT/.env"; set +a; fi
@@ -63,9 +65,12 @@ if want sfx; then
 fi
 if want rmbg; then
   dest="$MODELS/background_removal/birefnet.safetensors"
-  if [[ ! -f $dest ]]; then
+  if [[ ! -f $dest && -f $BIREFNET_SRC ]]; then
     echo "copy background_removal/birefnet.safetensors"
     cp "$BIREFNET_SRC" "$dest"
+  elif [[ ! -f $dest ]]; then
+    echo "get  background_removal/birefnet.safetensors"
+    curl -fL -C - --retry 5 "${auth[@]}" -o "$dest" "$HF/ZhengPeng7/BiRefNet/resolve/$BIREFNET_REV/model.safetensors"
   fi
   verify "$dest" "$BIREFNET_SHA"
 fi

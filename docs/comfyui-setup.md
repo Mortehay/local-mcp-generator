@@ -44,7 +44,7 @@ You can run it again at any time.
 | `image` | FLUX.2 klein 4B fp8 + Qwen3 4B encoder + FLUX.2 VAE | Apache 2.0 | 12.45 GB |
 | `music` | ACE-Step 1.5 turbo, all-in-one | MIT | 10.03 GB |
 | `sfx` | Stable Audio 3 small-sfx + T5Gemma encoder | Stability Community (+ Gemma terms) | 3.46 GB |
-| `rmbg` | BiRefNet | MIT | 0 (copy) |
+| `rmbg` | BiRefNet | MIT | 0 (copy), or 0.44 GB |
 | | **Total** | | **25.94 GB** |
 
 ### Model pages on Hugging Face
@@ -67,7 +67,7 @@ Extra terms to accept: for `t5gemma_b_b_ul2`, Google's [Gemma terms](https://ai.
 
 Comfy-Org's ACE-Step repo is tagged Apache 2.0, while the original is MIT. MIT from the publisher is the one that governs.
 
-BiRefNet is copied from the file already on this computer. It's byte-identical to ComfyUI's own `birefnet.safetensors`, and the script checks its hash. The other project is only read from, never changed or linked to.
+BiRefNet is copied from the file already on this computer when it's there. It's byte-identical to ComfyUI's own `birefnet.safetensors`, and the script checks its hash. The other project is only read from, never changed or linked to. On a computer without that file, the script downloads the same file (0.44 GB) from ZhengPeng7/BiRefNet at a fixed commit, and checks the same hash.
 
 Not downloaded:
 - FLUX.2 klein 9B: its licence doesn't allow commercial use.

@@ -1,0 +1,56 @@
+# Backing up Forge Assets
+
+## What to back up
+
+| What | Where | Size now | How to get it back without a backup |
+|---|---|---|---|
+| **The asset library** | `data/forge/library/` | about 0.4 GB | You can't. Same request and seed gives the same file, but only with the same models and ComfyUI version, and your review decisions are lost. **Back this up.** |
+| **`.env`** | project root | tiny | Partly. `make token` makes a new token, and then the game computer needs the new one. The Hugging Face token has to be copied again from your account. |
+| The code, workflows and house style | the git repository | small | From git. Commit your changes, and push the repo to a private remote if you want a copy off this computer. |
+| The job queue | `data/forge/jobs/` | tiny | Only history. Safe to skip. |
+| The models | `data/comfyui/models/` | about 26 GB | `make models`. It downloads the same files and checks each one's SHA-256. Stable Audio and T5Gemma need your Hugging Face account to have accepted their terms. |
+| ComfyUI's own output and temp files | `data/comfyui/output/`, `temp/`, `input/` | small | Not needed. The service copies everything it keeps into the library. |
+
+`.env` holds secrets. Keep its backup somewhere private, like an encrypted drive or a password manager, not a shared folder or a cloud drive in plain text.
+
+## How to back up
+
+Library files are written only once, so a copy is safe while the service runs. A version still being written may be missing, or caught half-written. Run the backup when no job is running (check the History tab or `job_list`), or stop the service first with `make forge-stop`.
+
+**To an external drive**, mounted for example at `/media/backup`:
+
+```bash
+rsync -a --info=progress2 data/forge/library/ /media/backup/forge-assets/library/
+cp .env /media/backup/forge-assets/env.backup     # only if the drive is private
+```
+
+`rsync -a` copies only what's new on later runs. It never deletes a file in the backup, so an asset deleted here by mistake survives there.
+
+**As one archive**:
+
+```bash
+tar -czf ~/forge-library-$(date +%F).tar.gz -C data/forge library
+```
+
+Including the models is optional. They take 26 GB, but save a download when Hugging Face or a model page goes away:
+
+```bash
+rsync -a --info=progress2 data/comfyui/models/ /media/backup/forge-assets/models/
+```
+
+## How to restore on a fresh disk
+
+1. Clone the repository and `cd` into it.
+2. Put `.env` back in the project root. Or run `make token` for a new token, then add `HF_TOKEN`, `FORGE_HOST` and `MCP_RECEIVERS` by hand.
+3. `make dirs`
+4. Restore the library:
+   ```bash
+   rsync -a /media/backup/forge-assets/library/ data/forge/library/
+   ```
+5. Restore the models from the backup the same way, or download them with `make models`.
+6. Build and start: `make comfy-build forge-build forge-up`.
+7. Check: `make comfy-check`, then open the web page (`make forge-url`) and look at the Library tab.
+8. If the token changed, run the connect step again on the game computer; see [mcp-connect.md](mcp-connect.md).
+9. If the asset computer's address changed, update `FORGE_HOST` in `.env` and the firewall rule; see [mcp-connect.md](mcp-connect.md).
+
+Files restored by `rsync` or `tar` keep your user as their owner. If `make dirs` says part of `data/` isn't yours, fix it once with `sudo chown -R $(id -u):$(id -g) data`.

@@ -1,0 +1,116 @@
+# Forge Assets
+
+A local service that makes art and sound for *Forge & Fender: Dark Realm Car Service*. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
+
+Everything runs in Docker. Nothing is installed on the host apart from Docker and the NVIDIA container toolkit.
+
+## What it makes
+
+| Tool | Makes | Files in each version |
+|---|---|---|
+| `generate_image` | creatures, characters, props, backgrounds, UI | `original.png`, `final.webp`, optional `transparent.png` |
+| `generate_map` | world, region and hunt-path maps from a layout | `final.webp`, `overlay.png`, `guide.png`, `layout.json` |
+| `generate_sound` | sound effects, 0.2–30 s, optional loop | `final.webm` (Opus), `final.m4a` (AAC), `original.flac`, `waveform.png` |
+| `generate_music` | instrumental music, 10–240 s, optional loop | the same, plus `loop-test.webm` for loops |
+
+Time per version on the RTX 3060, measured 2026-12-23. Only one model family fits on the card at a time. So the first job after a different type waits for its models to load.
+
+| Type | Same type as the job before | After a different type |
+|---|---|---|
+| Image, with transparent cutout | 12 s | 76 s |
+| Map, 1 place | 26 s | 47–96 s |
+| Map, 6 places | 55 s | not measured |
+| Sound effect | 1–2 s | 13–21 s |
+| Music, 60–90 s | 21–36 s | 55–75 s |
+| Music, 240 s | 78 s | not measured |
+
+The other tools are `service_status`, `job_get`, `job_list`, `job_cancel`, `asset_list`, `asset_get` and `asset_review`.
+
+Every version keeps:
+- its prompt, seed and models, with file hashes;
+- the exact ComfyUI workflow it ran.
+
+The same request with the same seed gives the same result. A new version never replaces an old one.
+
+## Start here
+
+| Step | Guide |
+|---|---|
+| 1. Set up ComfyUI and download the models | [docs/comfyui-setup.md](docs/comfyui-setup.md) |
+| 2. Create the token and start the service | `make token`, then `make forge-up` |
+| 3. Connect the game computer | [docs/mcp-connect.md](docs/mcp-connect.md) |
+| 4. Back up | [docs/backup.md](docs/backup.md) |
+
+## Everyday commands
+
+Run `make` on its own to list every command.
+
+| Do | Command |
+|---|---|
+| Start everything | `make forge-up` |
+| See if it's running and healthy | `make comfy-ps` |
+| Check ComfyUI is local-only and sees the card | `make comfy-check` |
+| Web page and MCP addresses | `make forge-url` |
+| Service log, with each request's address and status | `make forge-logs` |
+| Restart the service, for example after editing `.env` | `make forge-restart` |
+| Free all video memory | `make comfy-restart` |
+| Rebuild after a code change | `make forge-build forge-up` |
+| Run the automatic tests (no graphics card needed) | `make svc-test` |
+| Type-check | `make svc-typecheck` |
+
+**Start at boot.** Docker starts with the computer, and both containers use `restart: unless-stopped`. So they come back after a reboot or a crash. A container you stopped yourself with `make forge-stop` or `make comfy-stop` stays stopped until you start it again.
+
+## Where things are
+
+| Path | What | In git |
+|---|---|---|
+| [service/](service/) | The service: TypeScript, Node 24 | yes |
+| [workflows/](workflows/) | ComfyUI workflows the service fills in | yes |
+| [config/](config/) | House style texts and the model list with licences | yes |
+| [docker/](docker/), [docker-compose.yml](docker-compose.yml) | Container definitions | yes |
+| `.env` | Token, addresses, Hugging Face token | **no**, secret |
+| `data/forge/library/` | Every asset version: `{type}/{name}/v001/…` | no |
+| `data/forge/jobs/` | The job queue, one file per job | no |
+| `data/comfyui/models/` | Models, about 26 GB, downloadable again | no |
+
+**House style.** Unless a request turns it off, the style texts are added to every prompt:
+- [config/house-style.txt](config/house-style.txt) for all images;
+- [config/house-style-figures.txt](config/house-style-figures.txt) for creatures and characters;
+- [config/house-style-maps.txt](config/house-style-maps.txt) for maps.
+
+The service reads them at each job, so edits take effect without a restart.
+
+## Safety
+
+- ComfyUI listens on `127.0.0.1:8188` only. Never open port 8188.
+- The service listens on `FORGE_HOST:8765`, a home-network address.
+- Every request needs the token from `.env`. The service won't start without a token of at least 32 bytes.
+- Requests are refused when they come from an address not in `MCP_RECEIVERS`, or carry a foreign `Origin`.
+- Names are checked, and every file path must stay inside the library.
+- The token is never logged.
+
+Traffic on the home network isn't encrypted. If you don't trust the network, use an SSH tunnel; see [docs/mcp-connect.md](docs/mcp-connect.md).
+
+## Licences
+
+| Model | Used for | Licence |
+|---|---|---|
+| FLUX.2 klein 4B fp8, Qwen3 4B encoder, FLUX.2 VAE | images, maps | Apache 2.0 |
+| BiRefNet | transparent backgrounds | MIT |
+| ACE-Step 1.5 turbo | music | MIT |
+| Stable Audio 3 small-sfx, T5Gemma encoder | sound effects | Stability AI Community Licence, Gemma terms |
+
+Sound effects carry obligations when the game ships:
+- show "Powered by Stability AI";
+- include a notice file;
+- register at stability.ai while yearly revenue is under USD 1M.
+
+Details: [docs/comfyui-setup.md](docs/comfyui-setup.md).
+
+## Results and history
+
+- [docs/stage1-results.md](docs/stage1-results.md): first files by hand, memory and time.
+- [docs/stage3-results.md](docs/stage3-results.md): sound and music.
+- [docs/stage4-results.md](docs/stage4-results.md): maps.
+- [docs/stage5-results.md](docs/stage5-results.md): final checks.
+- [.ai/specs/2026-12-23-asset-service-prompt.md](.ai/specs/2026-12-23-asset-service-prompt.md): the original specification.
