@@ -66,7 +66,20 @@ Audio was checked in stage 3:
 
 `teo` v001 is just as clean.
 
-**The flaw:** the model read "dog-sized" as "dog-like". The beetle has a dog's face and nose. Wording it as "a beetle as big as a dog" or "about one metre long" should avoid that; not tried yet.
+**The flaw:** the model read "dog-sized" as "dog-like". The beetle has a dog's face and nose.
+
+**Fixed by rewording**, in v005–v008, seed 5150. All four came out as plain beetles with clean cutouts. The new request:
+- prompt: "a large insect beetle about one metre long, six jointed insect legs, built from riveted brass plates and a car gear housing, two round headlight eyes glowing cyan, legs spread, standing, facing left";
+- avoid: "dog, mammal head, fur, snout, nose".
+
+Lesson: size comparisons with animals ("dog-sized", "horse-sized") bring in that animal's features. Give the size in metres.
+
+| Version | Result |
+|---|---|
+| v005 | faint see-through ghost legs behind the body |
+| **v006** | best, approved: clean, with mandibles and a long armoured shell |
+| v007 | a "4"-like mark on the head |
+| v008 | a faint ghost leg behind |
 
 `teo` also has small flaws:
 - he holds two wrenches;
