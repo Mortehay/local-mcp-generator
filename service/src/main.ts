@@ -7,6 +7,7 @@ import { Forge } from "./forge.js";
 import { createHttpServer } from "./http.js";
 import { musicRunner, soundRunner } from "./audio-jobs.js";
 import { imageRunner } from "./image.js";
+import { mapRunner } from "./map.js";
 import { JobQueue } from "./jobs.js";
 import { Library } from "./library.js";
 import { log } from "./log.js";
@@ -20,7 +21,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const refs = new References(config.dataDir, library);
   const queue = new JobQueue(
     path.join(config.dataDir, "jobs"),
-    { image: imageRunner(engine, library, refs), sound: soundRunner(engine, library), music: musicRunner(engine, library) },
+    { image: imageRunner(engine, library, refs), map: mapRunner(engine, library), sound: soundRunner(engine, library), music: musicRunner(engine, library) },
     config.jobTimeoutMs,
     () => comfy.interrupt(),
   );

@@ -66,6 +66,8 @@ table.jobs { width: 100%; border-collapse: collapse; background: var(--panel); b
 .card .pic { aspect-ratio: 1; display: grid; place-items: center; background: var(--bg) repeating-conic-gradient(#8881 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
 .card .pic img { max-width: 100%; max-height: 100%; }
 .player { margin-top: .5rem; }
+.mono { font-family: ui-monospace, monospace; font-size: .85em; }
+.views { display: flex; gap: .25rem; margin-bottom: .5rem; }
 .player audio { width: 100%; }
 .card .meta { padding: .5rem .6rem; font-size: .85rem; }
 .card .meta strong { display: block; font-size: .95rem; }

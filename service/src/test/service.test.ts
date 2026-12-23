@@ -378,3 +378,61 @@ describe("audio", () => {
     await c.close();
   });
 });
+
+const worldMap = (extra: Record<string, unknown> = {}) => ({
+  name: "world-map", kind: "world", prompt: "aged parchment map of a dark fantasy realm", width: 768, height: 512,
+  areas: [
+    { id: "clockwork-caves", shape: "ellipse", x: 0.22, y: 0.25, rx: 0.13, ry: 0.12, description: "rocky hills with a glowing cave mouth" },
+    { id: "mire", shape: "polygon", points: [[0.6, 0.6], [0.9, 0.6], [0.8, 0.9]], description: "black swamp" },
+  ],
+  places: [{ id: "forge", x: 0.48, y: 0.52, description: "small stone workshop with a chimney" }],
+  paths: [{ id: "forge-to-caves", points: [[0.48, 0.52], [0.36, 0.41], [0.24, 0.30]], description: "dirt road" }],
+  ...extra,
+});
+
+describe("maps", () => {
+  it("make art, guide, overlay and layout, with the guide sent as a reference", async () => {
+    const c = await connect(true);
+    const id = (await call(c, "generate_map", worldMap({ seed: 3 }))).data.jobId;
+    expect((await waitJob(c, id)).state).toBe("done");
+    const a = await call(c, "asset_get", { name: "world-map", version: "v001" });
+    const r = a.data.record;
+    expect(r.type).toBe("map");
+    expect(r.files).toEqual(expect.arrayContaining(["original.png", "final.webp", "guide.png", "overlay.png", "layout.json", "workflow.json", "record.json"]));
+    expect(r.prompt).toContain("The red area at the top left becomes rocky hills with a glowing cave mouth.");
+    expect(r.prompt).toContain("The blue area at the bottom right becomes black swamp.");
+    expect(r.prompt).toContain("The small green square in the centre becomes small stone workshop with a chimney, drawn right on that square.");
+    expect(r.prompt).toContain("No text");
+    expect(r.prompt).not.toContain("rune");
+    expect(r.references[0].id).toBe("guide.png");
+    const sent = comfy.prompts.at(-1) as any;
+    expect(sent.ref1_load.inputs.image).toMatch(/^forge-guide-/);
+    expect(sent.guider.inputs.positive).toEqual(["ref1_positive", 0]);
+
+    const get = async (f: string) => Buffer.from(await (await fetch(`${base()}/files/world-map/v001/${f}`, { headers: auth })).arrayBuffer());
+    const guide = await sharp(await get("guide.png")).raw().toBuffer({ resolveWithObject: true });
+    expect([guide.info.width, guide.info.height]).toEqual([768, 512]);
+    const at = (x: number, y: number) => { const i = (Math.round(y * 512) * 768 + Math.round(x * 768)) * guide.info.channels; return [...guide.data.subarray(i, i + 3)]; };
+    expect(at(0.48, 0.52)).toEqual([0x2f, 0x9e, 0x44]); // place square, third colour after two areas
+    expect(at(0.22, 0.18)).toEqual([0xd3, 0x3a, 0x2c]); // inside the red ellipse
+    expect(at(0.95, 0.05)).toEqual([0xe8, 0xdc, 0xc0]); // plain background
+    expect((await sharp(await get("overlay.png")).metadata()).width).toBe(768);
+    const layout = JSON.parse((await get("layout.json")).toString());
+    expect(layout.places[0]).toMatchObject({ id: "forge", x: 0.48, y: 0.52 });
+    expect(a.content.some((x) => x.type === "image")).toBe(true);
+    await c.close();
+  });
+
+  it("refuse layouts with repeated ids, positions outside 0-1, or nothing in them", async () => {
+    const c = await connect();
+    const bad = [
+      worldMap({ places: [{ id: "clockwork-caves", x: 0.5, y: 0.5, description: "a tower" }] }),
+      worldMap({ places: [{ id: "forge", x: 1.2, y: 0.5, description: "a tower" }] }),
+      worldMap({ areas: [], places: [], paths: [] }),
+      worldMap({ places: [{ id: "../etc", x: 0.5, y: 0.5, description: "a tower" }] }),
+    ];
+    for (const args of bad) expect((await call(c, "generate_map", args)).isError).toBe(true);
+    expect(comfy.prompts.length).toBe(0);
+    await c.close();
+  });
+});

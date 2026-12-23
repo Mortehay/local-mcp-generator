@@ -11,6 +11,7 @@ import type { Config } from "./config.js";
 import { type Forge, UserError } from "./forge.js";
 import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
+import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
 import { FILE_RE, NAME_RE, TYPE_DIRS, VERSION_RE, safeJoin } from "./names.js";
@@ -141,6 +142,9 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string): S
     if (a === "jobs" && b === "image" && req.method === "POST") {
       const job = await forge.submitImage(ImageRequest.parse(await json()));
       return send(res, 202, forge.jobView(job));
+    }
+    if (a === "jobs" && b === "map" && req.method === "POST") {
+      return send(res, 202, forge.jobView(await forge.submitMap(MapRequest.parse(await json()))));
     }
     if (a === "jobs" && b === "sound" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitSound(SoundRequest.parse(await json()))));

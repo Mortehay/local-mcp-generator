@@ -4,6 +4,7 @@ import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { type Forge, UserError } from "./forge.js";
 import { KEYS, MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { IMAGE_KINDS, ImageRequest } from "./image.js";
+import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
 import { ASSET_TYPES, Name, Version } from "./names.js";
@@ -47,6 +48,21 @@ export function createMcpServer(forge: Forge): McpServer {
     inputSchema: ImageRequest,
   }, async (args) => guard("generate_image", async () => {
     const job = await forge.submitImage(args);
+    return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
+  }));
+
+  server.registerTool("generate_map", {
+    title: "Generate map",
+    description:
+      "Queue a map with no writing on it. Positions run from 0 to 1 from the top-left corner. The service draws the layout " +
+      "as a guide picture (coloured areas, dark lines for paths, a coloured square for each place), uses it as a reference for FLUX.2 klein, " +
+      "and saves original.png, final.webp, guide.png, layout.json and overlay.png. The overlay draws the layout over the art, " +
+      "with a ring of 5% of the width around each place: check that each place's feature sits inside its ring. " +
+      "Sometimes a place's guide square is left as a flat coloured patch instead of being drawn: make a few versions (count 4) " +
+      "and keep the best. asset_get's preview is the overlay. Ellipse rx is a share of the width, ry a share of the height. The game draws names and markers itself.",
+    inputSchema: MapRequest,
+  }, async (args) => guard("generate_map", async () => {
+    const job = await forge.submitMap(args);
     return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
   }));
 

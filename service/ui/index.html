@@ -61,6 +61,67 @@
           <p id="image-result" class="result" role="status"></p>
         </form>
 
+        <form id="map-form" class="form">
+          <h2>New map</h2>
+          <div class="row">
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="world-map"></label>
+            <label>Kind <select name="kind"><option>world</option><option>region</option><option>hunt-path</option></select></label>
+            <label>Width <select name="width"><option>1024</option><option selected>1536</option><option>2048</option></select></label>
+            <label>Height <select name="height"><option selected>1024</option><option>1536</option><option>2048</option></select></label>
+          </div>
+          <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="2" placeholder="aged parchment map of a dark fantasy realm"></textarea></label>
+          <label>Layout (JSON: areas, places, paths; positions 0–1 from the top-left)
+            <textarea name="layout" rows="10" class="mono" spellcheck="false">{
+  "areas": [
+    {
+      "id": "clockwork-caves",
+      "shape": "ellipse",
+      "x": 0.22,
+      "y": 0.25,
+      "rx": 0.13,
+      "ry": 0.12,
+      "description": "rocky hills with a glowing cave mouth"
+    }
+  ],
+  "places": [
+    {
+      "id": "forge",
+      "x": 0.48,
+      "y": 0.52,
+      "description": "small stone workshop with a chimney"
+    }
+  ],
+  "paths": [
+    {
+      "id": "forge-to-caves",
+      "points": [
+        [
+          0.48,
+          0.52
+        ],
+        [
+          0.36,
+          0.41
+        ],
+        [
+          0.24,
+          0.3
+        ]
+      ],
+      "description": "dirt road"
+    }
+  ]
+}</textarea></label>
+          <div class="row">
+            <label>Count <input name="count" type="number" min="1" max="8" value="4"></label>
+            <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> House style</label>
+          </div>
+          <p class="hint">No writing is drawn: the game adds names and markers. Check the overlay: each place should sit inside its yellow ring.</p>
+          <button type="submit">Generate</button>
+          <p class="result" role="status"></p>
+        </form>
+
         <form id="sound-form" class="form audio-form" data-type="sound">
           <h2>New sound effect</h2>
           <div class="row">

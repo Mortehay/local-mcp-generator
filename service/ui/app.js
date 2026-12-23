@@ -127,6 +127,28 @@ $("#image-form").addEventListener("submit", async (e) => {
   }
 });
 
+$("#map-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target, f = new FormData(form);
+  const out = form.querySelector(".result"); out.className = "result"; out.textContent = "Submitting…";
+  try {
+    let layout;
+    try { layout = JSON.parse(f.get("layout")); } catch (err) { throw new Error(`Layout is not valid JSON: ${err.message}`); }
+    const body = {
+      name: f.get("name"), kind: f.get("kind"), prompt: f.get("prompt"),
+      width: Number(f.get("width")), height: Number(f.get("height")), count: Number(f.get("count") || 1),
+      useHouseStyle: f.get("useHouseStyle") === "on",
+      areas: layout.areas ?? [], places: layout.places ?? [], paths: layout.paths ?? [],
+    };
+    if (f.get("seed") !== "") body.seed = Number(f.get("seed"));
+    const job = await json("/api/jobs/map", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    out.textContent = `Queued (seed ${job.request.seed}). Follow it in History.`;
+    show("history");
+  } catch (err) {
+    out.className = "result bad"; out.textContent = err.message;
+  }
+});
+
 for (const form of document.querySelectorAll(".audio-form")) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -214,7 +236,15 @@ async function openAsset(name, version) {
   const r = data.record;
   const visual = r.type === "image" || r.type === "map";
   let media;
-  if (visual) media = img(filePath(name, version, r.files.includes("transparent.png") ? "transparent.png" : "original.png"), `${name}@${version}`);
+  if (r.type === "map") {
+    const holder = h("div", {});
+    const view = (file) => holder.replaceChildren(img(filePath(name, version, file), `${name}@${version} ${file}`));
+    media = h("div", {},
+      h("div", { class: "views" }, [["Art", "original.png"], ["Overlay", "overlay.png"], ["Guide", "guide.png"]].map(([label, file]) =>
+        h("button", { class: "small secondary", onclick: () => view(file) }, label))),
+      holder);
+    view("original.png");
+  } else if (visual) media = img(filePath(name, version, r.files.includes("transparent.png") ? "transparent.png" : "original.png"), `${name}@${version}`);
   else {
     const player = (file, label) => {
       const el = h("audio", { controls: true, preload: "none" });

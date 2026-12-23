@@ -72,8 +72,8 @@ export class Engine {
     return { version: s?.system.comfyui_version, pytorch: s?.system.pytorch_version };
   }
 
-  async houseStyle(): Promise<{ base: string; figures: string }> {
+  async houseStyle(): Promise<{ base: string; figures: string; maps: string }> {
     const read = (f: string) => fs.readFile(path.join(this.config.configDir, f), "utf8").then((t) => t.trim());
-    return { base: await read("house-style.txt"), figures: await read("house-style-figures.txt") };
+    return { base: await read("house-style.txt"), figures: await read("house-style-figures.txt"), maps: await read("house-style-maps.txt") };
   }
 }
