@@ -16,6 +16,7 @@ DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo
         comfy-build comfy-up comfy-down comfy-stop comfy-start comfy-restart \
         comfy-logs comfy-ps comfy-check comfy-shell comfy-versions \
         token forge-build forge-up forge-stop forge-restart forge-logs forge-url firewall-help \
+        firewall-allow firewall-remove firewall-status mcp-command \
         dev-image svc-install svc-test svc-typecheck
 
 help: ## List commands
@@ -80,10 +81,29 @@ forge-logs: ## Follow the service log (Ctrl+C to leave)
 forge-url: ## Print the web page and MCP addresses
 	@h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	echo "Web page: http://$$h:$$p/ui/"; echo "MCP:      http://$$h:$$p/mcp"
-firewall-help: ## Print the ufw commands that open the port to MCP_RECEIVERS only (run them yourself)
+firewall-help: ## Print the ufw commands that open the port to MCP_RECEIVERS only
 	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	for ip in $$(grep -E '^MCP_RECEIVERS=' .env | cut -d= -f2 | tr ',' ' '); do \
 	  echo "sudo ufw allow from $$ip to any port $$p proto tcp comment 'forge-assets'"; done
+firewall-allow: ## Open the service port to one computer: make firewall-allow IP=192.168.0.247 (asks for sudo)
+	@[ -n "$(IP)" ] || { echo "Say which computer: make firewall-allow IP=192.168.0.247"; exit 1; }
+	@python3 -I -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.is_private and not a.is_loopback else "IP must be a home-network address")' "$(IP)"
+	@grep -qE '^MCP_RECEIVERS=(.*,)?$(IP)(,.*)?$$' .env || echo "Note: $(IP) is not in MCP_RECEIVERS in .env, so the service will still refuse it. Add it there and run: make forge-restart"
+	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
+	sudo ufw allow from "$(IP)" to any port "$$p" proto tcp comment 'forge-assets' && \
+	sudo ufw status | grep -E "$$p|Status"
+firewall-remove: ## Close the service port for one computer: make firewall-remove IP=192.168.0.247 (asks for sudo)
+	@[ -n "$(IP)" ] || { echo "Say which computer: make firewall-remove IP=192.168.0.247"; exit 1; }
+	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
+	sudo ufw delete allow from "$(IP)" to any port "$$p" proto tcp
+firewall-status: ## Show the firewall rules for the service port (asks for sudo)
+	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
+	sudo ufw status | grep -E "$$p|Status"
+mcp-command: ## Print the `claude mcp add` command for the game computer (shows the token on screen)
+	@h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
+	t=$$(grep -E '^FORGE_TOKEN=' .env | cut -d= -f2); [ -n "$$t" ] || { echo "No FORGE_TOKEN in .env. Run: make token"; exit 1; }; \
+	echo "Run this on the game computer. It contains the token: don't paste it into chats, tickets or screenshots."; echo; \
+	echo "claude mcp add --transport http forge-assets http://$$h:$$p/mcp --header \"Authorization: Bearer $$t\""
 
 ## --- Development ---
 dev-image: ## Build the Node container used for development
