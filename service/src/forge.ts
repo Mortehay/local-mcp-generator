@@ -13,6 +13,7 @@ import type { MapRequest } from "./map.js";
 import type { AssetRecord, AssetStatus, Library } from "./library.js";
 import type { AssetType } from "./names.js";
 import type { References } from "./references.js";
+import { summarize } from "./usage.js";
 
 export class UserError extends Error {}
 
@@ -114,6 +115,28 @@ export class Forge {
 
   listJobs(state?: JobState, limit?: number) {
     return this.queue.list(state, limit).map((j) => this.jobView(j));
+  }
+
+  /** Jobs that waited or ran in the last `hours`, plus everything not finished, for the queue timeline. */
+  timeline(hours: number) {
+    const now = Date.now(), from = now - hours * 3_600_000;
+    const active = (j: Job) => !j.finishedAt || Date.parse(j.finishedAt) >= from;
+    const jobs = this.queue.list(undefined, Number.MAX_SAFE_INTEGER).filter(active).map((j) => {
+      const v = this.jobView(j);
+      const r = j.request as { name?: string; kind?: string; count?: number };
+      return {
+        id: v.id, type: v.type, state: v.state, client: v.client ?? "local", name: r.name, kind: r.kind, count: r.count ?? 1,
+        step: v.progress.step, done: v.progress.done, queue: v.queue, error: v.error,
+        createdAt: v.createdAt, startedAt: v.startedAt, finishedAt: v.finishedAt, versions: v.versions,
+      };
+    });
+    return { now: new Date(now).toISOString(), from: new Date(from).toISOString(), jobs };
+  }
+
+  /** Usage per model, per client and per day; `days` 0 means everything logged. */
+  async usage(days: number, tzOffsetMinutes: number) {
+    const since = days > 0 ? Date.now() - days * 86_400_000 : undefined;
+    return summarize(await this.engine.usage.all(), this.queue.list(undefined, Number.MAX_SAFE_INTEGER), since, tzOffsetMinutes);
   }
 
   async cancelJob(id: string) {

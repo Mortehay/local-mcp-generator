@@ -24,8 +24,10 @@
       <strong>Forge Assets</strong>
       <nav role="tablist">
         <button role="tab" data-tab="generate" aria-selected="true">Generate</button>
+        <button role="tab" data-tab="queue" aria-selected="false">Queue</button>
         <button role="tab" data-tab="history" aria-selected="false">History</button>
         <button role="tab" data-tab="library" aria-selected="false">Library</button>
+        <button role="tab" data-tab="usage" aria-selected="false">Usage</button>
       </nav>
       <span id="status" class="status" aria-live="polite"></span>
       <button id="signout" class="link">Sign out</button>
@@ -166,6 +168,26 @@
         </form>
       </section>
 
+      <section id="tab-queue" class="tab" hidden>
+        <div class="bar">
+          <h2>Queue</h2>
+          <select id="tl-hours" aria-label="Time shown">
+            <option value="0.25">last 15 minutes</option><option value="1" selected>last hour</option><option value="6">last 6 hours</option>
+            <option value="24">last 24 hours</option><option value="168">last 7 days</option>
+          </select>
+        </div>
+        <div class="panel">
+          <div id="tl-legend" class="legend"></div>
+          <div id="timeline" class="timeline"></div>
+          <p class="hint">One row per computer; jobs that overlap get extra rows. The Card row shows what the graphics card was doing. Hover a bar for details, click it to open its first result.</p>
+        </div>
+        <h2 class="sub">In line now</h2>
+        <table class="jobs">
+          <thead><tr><th>#</th><th>Computer</th><th>Type</th><th>Name</th><th>State</th><th>When</th></tr></thead>
+          <tbody id="inline"></tbody>
+        </table>
+      </section>
+
       <section id="tab-history" class="tab" hidden>
         <div class="bar">
           <h2>Jobs</h2>
@@ -189,7 +211,34 @@
         </div>
         <div id="grid" class="grid"></div>
       </section>
+      <section id="tab-usage" class="tab" hidden>
+        <div class="bar">
+          <h2>Usage</h2>
+          <select id="usage-days" aria-label="Period">
+            <option value="1">last 24 hours</option><option value="7" selected>last 7 days</option>
+            <option value="30">last 30 days</option><option value="0">everything logged</option>
+          </select>
+        </div>
+        <div id="usage-tiles" class="tiles"></div>
+        <div class="panel">
+          <h2>Card time per day</h2>
+          <div id="usage-legend" class="legend"></div>
+          <div id="usage-days-chart"></div>
+        </div>
+        <h2 class="sub">By model</h2>
+        <table class="jobs num"><thead><tr>
+          <th>Model</th><th>Runs</th><th>Card time</th><th title="Average run when the model was already on the card">Average run</th>
+          <th title="Runs that had to load a model onto the card first">Loads</th><th title="Average extra time of a run that had to load the model">Load time</th>
+          <th>Made</th><th>Failed</th>
+        </tr></thead><tbody id="usage-models"></tbody></table>
+        <h2 class="sub">By computer</h2>
+        <table class="jobs num"><thead><tr>
+          <th>Computer</th><th>Jobs</th><th>Done</th><th>Failed</th><th>Cancelled</th><th>Versions</th><th>Card time</th><th>Average wait</th><th>Longest wait</th>
+        </tr></thead><tbody id="usage-clients"></tbody></table>
+        <p id="usage-note" class="hint"></p>
+      </section>
     </main>
+    <div id="tip" class="tip" role="tooltip" hidden></div>
 
     <dialog id="detail">
       <form method="dialog" class="close"><button aria-label="Close">×</button></form>

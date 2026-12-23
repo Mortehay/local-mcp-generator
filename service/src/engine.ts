@@ -5,6 +5,7 @@ import type { Config } from "./config.js";
 import { ModelHashes } from "./hashes.js";
 import type { ModelUse } from "./library.js";
 import { safeJoin } from "./names.js";
+import { mainModel, runOutputs, UsageLog } from "./usage.js";
 import { type Graph, modelFiles } from "./workflows.js";
 
 export type ModelGroup = "image" | "sound" | "music";
@@ -13,11 +14,15 @@ export type ModelGroup = "image" | "sound" | "music";
 export class Engine {
   private loadedGroup?: ModelGroup;
   private imageModelOut = false;
+  /** Model files the last run used; a run needing any other file loads it first. */
+  private onCard = new Set<string>();
+  readonly usage: UsageLog;
   private licences?: Record<string, { licence: string; source?: string }>;
   readonly hashes: ModelHashes;
 
   constructor(readonly comfy: Comfy, readonly config: Config, private comfyOutputDir: string) {
     this.hashes = new ModelHashes(config.modelsDir, path.join(config.dataDir, "cache", "model-hashes.json"));
+    this.usage = new UsageLog(path.join(config.dataDir, "usage.jsonl"));
   }
 
   /** The model family ready on the card now, if known. */
@@ -32,20 +37,31 @@ export class Engine {
 
   /** Unloads models when the next job needs a different family. */
   async useGroup(group: ModelGroup): Promise<void> {
-    if (this.loadedGroup && this.loadedGroup !== group) await this.comfy.free();
+    if (this.loadedGroup && this.loadedGroup !== group) await this.free();
     this.loadedGroup = group;
     this.imageModelOut = false;
   }
 
   /** Queues a graph and waits; on out-of-memory frees all models and retries once. */
   async run(graph: Graph, jobId: string, signal: AbortSignal): Promise<{ promptId: string; files: OutputFile[] }> {
+    const models = modelFiles(graph);
     for (let attempt = 1; ; attempt++) {
+      const at = new Date();
+      const cold = models.some((f) => !this.onCard.has(f));
+      const logRun = (ok: boolean, outputs: OutputFile[] = []) => this.usage.add({
+        at: at.toISOString(), jobId, model: mainModel(models), files: models, seconds: Math.round((Date.now() - at.getTime()) / 100) / 10,
+        cold, ok, ...(ok ? runOutputs(graph, outputs) : {}),
+      });
       const promptId = await this.comfy.queue(graph, `forge-${jobId}`);
       try {
-        return { promptId, files: await this.comfy.wait(promptId, signal) };
+        const outputs = await this.comfy.wait(promptId, signal);
+        this.onCard = new Set(models);
+        await logRun(true, outputs);
+        return { promptId, files: outputs };
       } catch (e) {
+        await logRun(false);
         if (e instanceof ComfyJobError && e.outOfMemory) {
-          await this.comfy.free();
+          await this.free();
           if (attempt === 1) continue;
           throw new ComfyJobError(
             "Ran out of video memory even after unloading all models and retrying. Use a smaller width and height, fewer references, or a shorter length.",
@@ -57,6 +73,11 @@ export class Engine {
         if (signal.aborted) await this.comfy.interrupt();
       }
     }
+  }
+
+  private async free(): Promise<void> {
+    await this.comfy.free();
+    this.onCard.clear();
   }
 
   /** Downloads an output and deletes ComfyUI's copy, so files are not stored twice. */

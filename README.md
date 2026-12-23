@@ -74,6 +74,18 @@ Several computers can use the service at once. They share one graphics card thro
 - **Survives restarts.** A job that was running when the service or computer restarted continues where it stopped: at the unfinished version, or for maps, at the place being painted. Finished versions aren't made again.
 - **Time limit:** `JOB_TIMEOUT_MINUTES` in `.env`, 15 by default. It counts only while a job runs, not while it waits.
 
+The web page's **Queue** tab draws the queue as a live timeline:
+- one row per computer, plus a Card row showing what the graphics card was doing;
+- grey for waiting, color for running, dashed outlines for the estimated start and finish of jobs still to come;
+- below it, a table of what is running and waiting now.
+
+The **Usage** tab sums up the card's work for the last day, week, month or everything logged:
+- **Per model:** runs, card time, the average run, how often the model had to load and the time that cost, and what it made: images, seconds of audio, audio codes.
+- **Per computer:** jobs, results, card time and the time spent waiting.
+- **Per day:** card time, as a chart by model.
+
+Audio codes are the tokens ACE-Step's planner writes, 5 per second of music. The other models write no tokens, so the tab doesn't count tokens for them. Every ComfyUI run is logged to `data/forge/usage.jsonl`. Model runs before this log existed aren't counted.
+
 The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an MIT library inside the service. It keeps its state in the Postgres container.
 
 ## Where things are
@@ -88,7 +100,8 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | `data/forge/library/` | Every asset version: `{type}/{name}/v001/…` | no |
 | `data/forge/jobs/` | Every job's state, progress and versions, one file per job | no |
 | `data/postgres/` | The job queue's database: order, checkpoints, time limits | no |
-| `data/forge/work/` | In-between files of running map jobs; emptied when a job ends | no |
+| `data/forge/work/` | In-between files of running jobs; emptied when a job ends | no |
+| `data/forge/usage.jsonl` | One line per ComfyUI run, for the Usage tab | no |
 | `data/comfyui/models/` | Models, about 26 GB, downloadable again | no |
 
 **House style.** Unless a request turns it off, the style texts are added to every prompt:

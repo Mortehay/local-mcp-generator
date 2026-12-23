@@ -217,7 +217,8 @@ describe("jobs", () => {
   });
 
   it("survive a restart: the running job resumes at its unfinished version, and queued jobs follow", async () => {
-    comfy.delayMs = 400;
+    // Long enough that the restart always lands while version 2 is being generated.
+    comfy.delayMs = 1500;
     let c = await connect();
     const first = (await call(c, "generate_image", image("first", { count: 2 }))).data.jobId;
     const second = (await call(c, "generate_image", image("second"))).data.jobId;
@@ -360,6 +361,49 @@ describe("queue estimates", () => {
     // 4 pictures 40 + removal 5 + 4. Then the image model loads again: 60 + 10.
     expect(estimate(cutouts, undefined, [cutouts, img], "image")).toMatchObject({ estimatedFinishSeconds: 49 });
     expect(estimate(img, undefined, [cutouts, img], "image")).toMatchObject({ estimatedStartSeconds: 49, estimatedFinishSeconds: 119 });
+  });
+});
+
+describe("usage and timeline", () => {
+  it("log every model run with its time, loads and output, and summarize per model and computer", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("cut", { transparent: true, count: 2 }))).data.jobId);
+    const music = (await call(c, "generate_music", { name: "tune", prompt: "drums", seconds: 16, seed: 3 })).data.jobId;
+    await waitJob(c, music, 30000);
+    const sent = comfy.prompts.at(-1) as any;
+
+    const u = await (await fetch(`${base()}/api/usage?days=0&tz=0`, { headers: auth })).json();
+    const by = Object.fromEntries(u.models.map((m: any) => [m.model, m]));
+    // Pictures first, then cutouts: the image model loads once, background removal loads once.
+    expect(by["FLUX.2 klein 4B"]).toMatchObject({ runs: 2, loads: 1, images: 2, failed: 0 });
+    expect(by["BiRefNet"]).toMatchObject({ runs: 2, loads: 1, images: 2 });
+    expect(by["ACE-Step 1.5"]).toMatchObject({ runs: 1, loads: 1, audioSeconds: sent.latent.inputs.seconds, audioCodes: Math.ceil(sent.prompt.inputs.duration) * 5 });
+    expect(by["FLUX.2 klein 4B"].files).toContain("diffusion_models/flux-2-klein-4b-fp8.safetensors");
+    expect(u.totals).toMatchObject({ runs: 5, loads: 3, jobs: 2, versions: 3, failedRuns: 0 });
+    expect(u.clients).toEqual([expect.objectContaining({ client: "127.0.0.1", jobs: 2, done: 2, versions: 3 })]);
+    expect(u.days).toHaveLength(1);
+    expect(u.firstRunLogged).toBeTruthy();
+
+    const lines = (await fs.readFile(path.join(tmp, "data/usage.jsonl"), "utf8")).trim().split("\n");
+    expect(lines).toHaveLength(5);
+    await c.close();
+  });
+
+  it("show waiting, running and finished jobs on the timeline", async () => {
+    comfy.delayMs = 300;
+    const c = await connect();
+    const a = (await call(c, "generate_image", image("first"))).data.jobId;
+    const b = (await call(c, "generate_image", image("second"))).data.jobId;
+    const t = await (await fetch(`${base()}/api/timeline?hours=1`, { headers: auth })).json();
+    expect(Date.parse(t.now) - Date.parse(t.from)).toBe(3_600_000);
+    const second = t.jobs.find((j: any) => j.id === b);
+    expect(second).toMatchObject({ name: "second", type: "image", client: "127.0.0.1", count: 1 });
+    expect(second.queue.estimatedFinishSeconds).toBeGreaterThan(0);
+    await waitJob(c, a); await waitJob(c, b);
+    const done = await (await fetch(`${base()}/api/timeline?hours=abc`, { headers: auth })).json();
+    expect(done.jobs.map((j: any) => j.state)).toEqual(["done", "done"]);
+    expect(done.jobs.every((j: any) => j.startedAt && j.finishedAt)).toBe(true);
+    await c.close();
   });
 });
 

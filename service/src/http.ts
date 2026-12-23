@@ -68,6 +68,12 @@ function statusFor(e: unknown): [number, string] {
 }
 
 /** Which addresses may reach a path: MCP receivers everything, web receivers all but /mcp. */
+/** A number from a query string, kept within limits; the fallback when missing or not a number. */
+function clampNumber(raw: string | null, min: number, max: number, fallback: number): number {
+  const n = raw === null || raw === "" ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
 export function accessCheck(config: Pick<Config, "host" | "receivers" | "webReceivers">): (ip: string, pathname: string) => boolean {
   // This computer reaches its own LAN address from that same address.
   const mcpIps = new Set(["127.0.0.1", "::1", config.host, ...config.receivers]);
@@ -146,6 +152,12 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string): S
     if (a === "jobs" && !b && req.method === "GET") {
       const state = url.searchParams.get("state") ?? undefined;
       return send(res, 200, forge.listJobs(state as never, Number(url.searchParams.get("limit") ?? 50)));
+    }
+    if (a === "timeline" && !b && req.method === "GET") {
+      return send(res, 200, forge.timeline(clampNumber(url.searchParams.get("hours"), 0.25, 24 * 7, 1)));
+    }
+    if (a === "usage" && !b && req.method === "GET") {
+      return send(res, 200, await forge.usage(clampNumber(url.searchParams.get("days"), 0, 3650, 7), clampNumber(url.searchParams.get("tz"), -840, 840, 0)));
     }
     if (a === "jobs" && b === "image" && req.method === "POST") {
       const job = await forge.submitImage(ImageRequest.parse(await json()));
