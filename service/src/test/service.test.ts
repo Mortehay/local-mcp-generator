@@ -276,6 +276,49 @@ describe("versions", () => {
     await c.close();
   });
 
+  it("can be mirrored into a new version, leaving the source as it was", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("teo", { seed: 4, transparent: true }))).data.jobId);
+    await call(c, "asset_review", { name: "teo", version: "v001", status: "approved" });
+    const dir = path.join(tmp, "data/library/images/teo");
+    const lopsided = await sharp({ create: { width: 64, height: 32, channels: 3, background: "#000000" } })
+      .composite([{ input: { create: { width: 8, height: 32, channels: 3, background: "#ff0000" } }, left: 0, top: 0 }]).png().toBuffer();
+    await fs.writeFile(path.join(dir, "v001/original.png"), lopsided);
+    const before = await fs.readFile(path.join(dir, "v001/record.json"), "utf8");
+
+    const m = await call(c, "asset_mirror", { name: "teo", version: "v001" });
+    expect(m.isError).toBe(false);
+    expect(m.data).toMatchObject({ version: "v002", status: "new", mirroredFrom: "v001", seed: 4, secondsTaken: 0 });
+    expect(m.data.jobId).toBeUndefined();
+    expect(m.data.reviewedAt).toBeUndefined();
+    expect(m.data.files).toEqual(["original.png", "transparent.png", "final.webp", "workflow.json", "workflow-rmbg.json", "record.json"]);
+    for (const f of m.data.files) await fs.access(path.join(dir, "v002", f));
+
+    const pixel = async (f: string, x: number) => [...(await sharp(path.join(dir, f)).removeAlpha().raw().toBuffer()).subarray(x * 3, x * 3 + 3)];
+    expect(await pixel("v002/original.png", 63)).toEqual([255, 0, 0]);
+    expect(await pixel("v002/original.png", 0)).toEqual([0, 0, 0]);
+    expect(await fs.readFile(path.join(dir, "v001/original.png"))).toEqual(lopsided);
+    expect(await fs.readFile(path.join(dir, "v001/record.json"), "utf8")).toBe(before);
+
+    const web = await fetch(`${base()}/api/assets/teo/v002/mirror`, { method: "POST", headers: auth });
+    expect(web.status).toBe(200);
+    expect((await web.json()).version).toBe("v003");
+    await c.close();
+  });
+
+  it("can't mirror maps, audio or versions that don't exist", async () => {
+    await fs.mkdir(path.join(tmp, "data/library/sounds/clang/v001"), { recursive: true });
+    await fs.writeFile(path.join(tmp, "data/library/sounds/clang/v001/record.json"), JSON.stringify({ name: "clang", type: "sound", files: [] }));
+    const c = await connect();
+    const sound = await call(c, "asset_mirror", { name: "clang", version: "v001" });
+    expect(sound.isError).toBe(true);
+    expect(sound.data).toMatch(/Only images can be mirrored/);
+    expect(await fs.readdir(path.join(tmp, "data/library/sounds/clang"))).toEqual(["v001"]);
+    expect((await call(c, "asset_mirror", { name: "nothing", version: "v001" })).isError).toBe(true);
+    for (const name of ["../x", "A", ""]) expect((await call(c, "asset_mirror", { name, version: "v001" })).isError, name).toBe(true);
+    await c.close();
+  });
+
   it("keep a name to one asset type", async () => {
     await fs.mkdir(path.join(tmp, "data/library/sounds/clang/v001"), { recursive: true });
     const c = await connect();

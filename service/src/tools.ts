@@ -154,5 +154,14 @@ export function createMcpServer(forge: Forge): McpServer {
     }),
   }, async ({ name, version, status, note }) => guard("asset_review", async () => [text(await forge.review(name, version, status, note))]));
 
+  server.registerTool("asset_mirror", {
+    title: "Mirror an image",
+    description:
+      "Make the next version of an image as an exact left-right flip of an existing version, for example to turn a figure " +
+      "that faces right into one that faces left. Takes about a second and needs no graphics card. The source version is " +
+      "not changed. Things held in one hand move to the other hand. Maps and audio can't be mirrored.",
+    inputSchema: z.object({ name: Name, version: Version }),
+  }, async ({ name, version }) => guard("asset_mirror", async () => [text(await forge.mirror(name, version))]));
+
   return server;
 }

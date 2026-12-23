@@ -40,7 +40,10 @@ export interface AssetRecord {
   models: ModelUse[];
   workflow: { files: { file: string; sha256: string }[]; sent: string };
   comfyui: { version?: string; pytorch?: string };
-  jobId: string;
+  /** Absent for versions made without generating, such as mirrors. */
+  jobId?: string;
+  /** Mirrors: the version this one is a left-right flip of. */
+  mirroredFrom?: string;
   files: string[];
   createdAt: string;
   secondsTaken: number;

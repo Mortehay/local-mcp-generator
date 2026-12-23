@@ -174,6 +174,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string): S
         const body = z.object({ status: z.enum(["approved", "rejected"]), note: z.string().max(1000).optional() }).parse(await json());
         return send(res, 200, await forge.review(b, c, body.status, body.note));
       }
+      if (d === "mirror" && req.method === "POST") return send(res, 200, await forge.mirror(b, c));
     }
     return send(res, 404, "Not found.");
   };

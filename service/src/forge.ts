@@ -144,6 +144,31 @@ export class Forge {
   review(name: string, version: string, status: "approved" | "rejected", note?: string) {
     return this.library.review(name, version, status, note);
   }
+
+  /** Makes the next version of an image as a left-right flip of an existing one. The source stays as it is. */
+  async mirror(name: string, version: string): Promise<AssetRecord> {
+    const { record, dir: src } = await this.library.record(name, version);
+    if (record.type !== "image") throw new UserError(`Only images can be mirrored; "${name}" is a ${record.type}.`);
+    const { version: next, dir } = await this.library.newVersion(record.type, name);
+    const pictures = ["original.png", "transparent.png"].filter((f) => record.files.includes(f));
+    for (const f of pictures) await sharp(path.join(src, f)).flop().png().toFile(path.join(dir, f));
+    await sharp(path.join(dir, "original.png")).webp({ quality: 90 }).toFile(path.join(dir, "final.webp"));
+    const workflows = record.files.filter((f) => /^workflow.*\.json$/.test(f));
+    for (const f of workflows) await fs.copyFile(path.join(src, f), path.join(dir, f));
+    const { reviewedAt: _r, jobId: _j, ...rest } = record;
+    const mirrored: AssetRecord = {
+      ...rest,
+      version: next,
+      status: "new",
+      note: `Left-right mirror of ${version}. Not generated: the prompt, seed and workflows remake ${version} unmirrored.`,
+      mirroredFrom: version,
+      files: [...pictures, "final.webp", ...workflows, "record.json"],
+      createdAt: new Date().toISOString(),
+      secondsTaken: 0,
+    };
+    await this.library.writeRecord(dir, mirrored);
+    return mirrored;
+  }
 }
 
 function gib(bytes: number): number {

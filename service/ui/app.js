@@ -267,6 +267,13 @@ async function openAsset(name, version) {
       if (tab === "library") loadLibrary();
     } catch (e) { alert(e.message); }
   };
+  const mirror = async () => {
+    try {
+      const m = await json(`/api/assets/${name}/${version}/mirror`, { method: "POST" });
+      openAsset(name, m.version);
+      if (tab === "library") loadLibrary();
+    } catch (e) { alert(e.message); }
+  };
   body.replaceChildren(
     h("h2", {}, `${name}@${version} `, h("span", { class: `badge ${r.status}` }, r.status)),
     h("div", { class: "detail" },
@@ -286,7 +293,8 @@ async function openAsset(name, version) {
           a?.note ? [h("dt", {}, "Note"), h("dd", {}, a.note)] : null,
           r.references?.length ? [h("dt", {}, "References"), h("dd", {}, r.references.map((x) => x.id).join(", "))] : null,
           h("dt", {}, "Models"), h("dd", {}, r.models.map((m) => `${m.file.split("/").pop()} (${m.licence})`).join(", ")),
-          h("dt", {}, "Made"), h("dd", {}, `${when(r.createdAt)} in ${r.secondsTaken} s`),
+          r.mirroredFrom ? [h("dt", {}, "Mirrored from"), h("dd", {}, h("button", { class: "small secondary", onclick: () => openAsset(name, r.mirroredFrom) }, r.mirroredFrom))] : null,
+          h("dt", {}, "Made"), h("dd", {}, r.mirroredFrom ? when(r.createdAt) : `${when(r.createdAt)} in ${r.secondsTaken} s`),
           r.reviewedAt ? [h("dt", {}, "Reviewed"), h("dd", {}, when(r.reviewedAt))] : null,
         ),
         h("div", { class: "files" }, r.files.map((f) => h("button", { class: "small secondary", onclick: () => download(filePath(name, version, f), `${name}-${version}-${f}`) }, f))),
@@ -295,6 +303,7 @@ async function openAsset(name, version) {
           h("div", { class: "row" },
             h("button", { onclick: () => review("approved") }, "Approve"),
             h("button", { class: "secondary", onclick: () => review("rejected") }, "Reject"),
+            r.type === "image" ? h("button", { class: "secondary", title: "Make a new version flipped left to right", onclick: mirror }, "Mirror") : null,
           ),
         ),
       ),
