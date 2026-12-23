@@ -75,6 +75,34 @@ claude mcp add --transport http forge-assets http://192.168.0.217:8765/mcp \
   --header "Authorization: Bearer <FORGE_TOKEN>"
 ```
 
+**Option C: a `.mcp.json` file in the game's project.** Use this when you want the server set up for everyone who opens the game repository in Claude Code, or just want it in a file instead of a command.
+
+Create `.mcp.json` in the root of the game project on the game computer:
+
+```json
+{
+  "mcpServers": {
+    "forge-assets": {
+      "type": "http",
+      "url": "http://192.168.0.217:8765/mcp",
+      "headers": {
+        "Authorization": "Bearer ${FORGE_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+**The token is not in the file.** Claude Code replaces `${FORGE_TOKEN}` with the environment variable of the same name when it starts. So `.mcp.json` can be committed to the game's repository safely. Set the variable on the game computer, for example in `~/.bashrc` or `~/.zshrc`:
+
+```bash
+export FORGE_TOKEN='paste the value from FORGE_TOKEN= in .env on the asset computer'
+```
+
+Then open a new terminal, so the variable is loaded, and start Claude Code in the game project. Claude Code asks once whether to trust servers from a project's `.mcp.json`; answer yes for `forge-assets`.
+
+Never write the real token into `.mcp.json`. If you did, and committed it, change the token as described in step 1.
+
 What the parts mean:
 
 | Part | Meaning |
@@ -84,7 +112,15 @@ What the parts mean:
 | `http://192.168.0.217:8765/mcp` | `FORGE_HOST`, `FORGE_PORT` and the MCP path |
 | `--header "Authorization: Bearer …"` | Sends the token with every request |
 
-Add `--scope user` to make it available in all your projects on the game computer. Without it, it's added for the current project only.
+The same parts appear in `.mcp.json` as `type`, the `mcpServers` key, `url` and `headers`.
+
+Which option to use:
+
+| Option | Stored where | Shared with the game repository |
+|---|---|---|
+| A or B (`claude mcp add`) | your Claude Code settings on the game computer, current project only | no |
+| A or B with `--scope user` | your Claude Code settings, all projects | no |
+| C (`.mcp.json`) | the game project's root folder | yes, without the token |
 
 **Check it:**
 1. In Claude Code on the game computer, run `/mcp`. `forge-assets` should be listed as connected.
