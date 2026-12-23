@@ -35,7 +35,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   });
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : config.port;
-  log("listening", { url: `http://${config.host}:${port}`, receivers: config.receivers, comfy: config.comfyUrl });
+  log("listening", { url: `http://${config.host}:${port}`, receivers: config.receivers, webReceivers: config.webReceivers, comfy: config.comfyUrl });
   return {
     port, forge,
     async close() {

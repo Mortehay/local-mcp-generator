@@ -5,6 +5,7 @@ import path from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { accessCheck } from "../http.js";
 import { startService } from "../main.js";
 import { FakeComfy } from "./fake-comfy.js";
 
@@ -82,6 +83,23 @@ describe("configuration", () => {
     await expect(startService(env({ FORGE_TOKEN: "short" }))).rejects.toThrow(/32 random bytes/);
     await expect(startService(env({ FORGE_HOST: "8.8.8.8" }))).rejects.toThrow(/home-network/);
     await expect(startService(env({ MCP_RECEIVERS: "192.168.0.5,1.1.1.1" }))).rejects.toThrow(/not a home-network address: 1.1.1.1/);
+    await expect(startService(env({ WEB_RECEIVERS: "8.8.4.4" }))).rejects.toThrow(/WEB_RECEIVERS: not a home-network address: 8.8.4.4/);
+    await expect(startService(env({ WEB_RECEIVERS: "laptop" }))).rejects.toThrow(/not an IP address: laptop/);
+  });
+
+  it("lets web receivers use the page, API and files, but not MCP", () => {
+    const allowed = accessCheck({ host: "192.168.0.217", receivers: ["192.168.0.247"], webReceivers: ["192.168.0.30"] });
+    for (const p of ["/ui/", "/api/assets", "/files/teo/v002/transparent.png", "/references/x"]) {
+      expect(allowed("192.168.0.30", p), p).toBe(true);
+      expect(allowed("192.168.0.247", p), p).toBe(true);
+      expect(allowed("192.168.0.99", p), p).toBe(false);
+    }
+    for (const p of ["/mcp", "/mcp/"]) {
+      expect(allowed("192.168.0.30", p), p).toBe(false);
+      expect(allowed("192.168.0.247", p), p).toBe(true);
+      expect(allowed("127.0.0.1", p), p).toBe(true);
+      expect(allowed("192.168.0.217", p), p).toBe(true);
+    }
   });
 });
 

@@ -81,14 +81,14 @@ forge-logs: ## Follow the service log (Ctrl+C to leave)
 forge-url: ## Print the web page and MCP addresses
 	@h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	echo "Web page: http://$$h:$$p/ui/"; echo "MCP:      http://$$h:$$p/mcp"
-firewall-help: ## Print the ufw commands that open the port to MCP_RECEIVERS only
+firewall-help: ## Print the ufw commands that open the port to MCP_RECEIVERS and WEB_RECEIVERS only
 	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
-	for ip in $$(grep -E '^MCP_RECEIVERS=' .env | cut -d= -f2 | tr ',' ' '); do \
+	for ip in $$(grep -E '^(MCP|WEB)_RECEIVERS=' .env | cut -d= -f2 | tr ',' ' '); do \
 	  echo "sudo ufw allow from $$ip to any port $$p proto tcp comment 'forge-assets'"; done
 firewall-allow: ## Open the service port to one computer: make firewall-allow IP=192.168.0.247 (asks for sudo)
 	@[ -n "$(IP)" ] || { echo "Say which computer: make firewall-allow IP=192.168.0.247"; exit 1; }
 	@python3 -I -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.is_private and not a.is_loopback else "IP must be a home-network address")' "$(IP)"
-	@grep -qE '^MCP_RECEIVERS=(.*,)?$(IP)(,.*)?$$' .env || echo "Note: $(IP) is not in MCP_RECEIVERS in .env, so the service will still refuse it. Add it there and run: make forge-restart"
+	@grep -qE '^(MCP|WEB)_RECEIVERS=(.*,)?$(IP)(,.*)?$$' .env || echo "Note: $(IP) is not in MCP_RECEIVERS or WEB_RECEIVERS in .env, so the service will still refuse it. Add it to one and run: make forge-restart"
 	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	sudo ufw allow from "$(IP)" to any port "$$p" proto tcp comment 'forge-assets' && \
 	sudo ufw status | grep -E "$$p|Status"

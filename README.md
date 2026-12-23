@@ -87,7 +87,7 @@ The service reads them at each job, so edits take effect without a restart.
 - ComfyUI listens on `127.0.0.1:8188` only. Never open port 8188.
 - The service listens on `FORGE_HOST:8765`, a home-network address.
 - Every request needs the token from `.env`. The service won't start without a token of at least 32 bytes.
-- Requests are refused when they come from an address not in `MCP_RECEIVERS`, or carry a foreign `Origin`.
+- Requests are refused when they come from an address not in `MCP_RECEIVERS` or `WEB_RECEIVERS`, or carry a foreign `Origin`. Addresses in `WEB_RECEIVERS` get the web page but not MCP.
 - Names are checked, and every file path must stay inside the library.
 - The token is never logged.
 

@@ -66,9 +66,16 @@ function statusFor(e: unknown): [number, string] {
   return [500, "Internal error. See the service log."];
 }
 
-export function createHttpServer(config: Config, forge: Forge, uiDir: string): Server {
+/** Which addresses may reach a path: MCP receivers everything, web receivers all but /mcp. */
+export function accessCheck(config: Pick<Config, "host" | "receivers" | "webReceivers">): (ip: string, pathname: string) => boolean {
   // This computer reaches its own LAN address from that same address.
-  const allowedIps = new Set(["127.0.0.1", "::1", config.host, ...config.receivers]);
+  const mcpIps = new Set(["127.0.0.1", "::1", config.host, ...config.receivers]);
+  const webIps = new Set([...mcpIps, ...config.webReceivers]);
+  return (ip, pathname) => (pathname === "/mcp" || pathname.startsWith("/mcp/") ? mcpIps : webIps).has(ip);
+}
+
+export function createHttpServer(config: Config, forge: Forge, uiDir: string): Server {
+  const allowed = accessCheck(config);
   const hostnames = [config.host, "localhost", "127.0.0.1"];
   const validHost = hostHeaderValidation(hostnames);
   const validOrigin = originValidation(hostnames);
@@ -184,7 +191,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string): S
     const ip = (req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
     const url = new URL(req.url ?? "/", "http://forge.invalid");
     res.on("finish", () => log("http", { ip, method: req.method, path: url.pathname, status: res.statusCode, ms: Date.now() - started }));
-    if (!allowedIps.has(ip)) { res.writeHead(403).end(); return; }
+    if (!allowed(ip, url.pathname)) { res.writeHead(403).end(); return; }
     if (!validHost(req, res) || !validOrigin(req, res)) return;
     try {
       await handle(req, res, url);

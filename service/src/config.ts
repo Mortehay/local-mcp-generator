@@ -7,6 +7,8 @@ export interface Config {
   host: string;
   port: number;
   receivers: string[];
+  /** Addresses allowed the web page, its API and file downloads, but not /mcp. */
+  webReceivers: string[];
   comfyUrl: string;
   dataDir: string;
   workflowsDir: string;
@@ -47,6 +49,7 @@ const EnvSchema = z.object({
     .refine((h) => isIP(h) !== 0 && isPrivateAddress(h), "FORGE_HOST must be a loopback or home-network IP, never a public one."),
   FORGE_PORT: z.coerce.number().int().min(0).max(65535).default(8765),
   MCP_RECEIVERS: ipList.default([]),
+  WEB_RECEIVERS: ipList.default([]),
   COMFY_URL: z.url().default("http://127.0.0.1:8188"),
   FORGE_DATA: z.string().default("/data"),
   FORGE_WORKFLOWS: z.string().default("/app/workflows"),
@@ -67,6 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: e.FORGE_HOST,
     port: e.FORGE_PORT,
     receivers: e.MCP_RECEIVERS,
+    webReceivers: e.WEB_RECEIVERS,
     comfyUrl: e.COMFY_URL.replace(/\/$/, ""),
     dataDir: path.resolve(e.FORGE_DATA),
     workflowsDir: path.resolve(e.FORGE_WORKFLOWS),

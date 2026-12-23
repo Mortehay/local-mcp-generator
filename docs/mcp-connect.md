@@ -140,7 +140,24 @@ Run `make forge-logs` on the asset computer to see each request with its address
 
 ## 4. The web page
 
-Open `http://192.168.0.217:8765/ui/` on the asset computer or the game computer, and paste the token. `make forge-url` prints the address. The page has three tabs:
+Open `http://192.168.0.217:8765/ui/` on the asset computer or the game computer, and paste the token. `make forge-url` prints the address.
+
+**To open the page from another device,** such as a laptop or phone, without giving it MCP:
+1. Add its address to `WEB_RECEIVERS` in [.env](../.env), separated by commas: `WEB_RECEIVERS=192.168.0.30,192.168.0.31`.
+2. Run `make forge-restart`.
+3. Run `make firewall-allow IP=192.168.0.30`.
+4. Open the page on that device and paste the token.
+
+The two lists work like this:
+
+| List | Web page, its actions, file downloads and uploads | MCP (`/mcp`) |
+|---|---|---|
+| `MCP_RECEIVERS` | yes | yes |
+| `WEB_RECEIVERS` | yes | no, refused with `403` |
+
+Both still need the token. The page can do everything MCP can (generate, review, mirror), so only list devices you trust.
+
+Give each device a fixed address in your router. If its address changes, the service refuses it until you update the list. The page has three tabs:
 - **Generate:** a form for new images, plus reference uploads.
 - **History:** every job, from you or the assistant, with its state, errors and thumbnails.
 - **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject.
