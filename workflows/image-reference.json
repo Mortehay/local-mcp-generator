@@ -1,0 +1,25 @@
+{
+  "load": {
+    "class_type": "LoadImage",
+    "_meta": { "title": "fill: image (uploaded reference)" },
+    "inputs": { "image": "" }
+  },
+  "scale": {
+    "class_type": "ImageScaleToTotalPixels",
+    "inputs": { "image": ["load", 0], "upscale_method": "nearest-exact", "megapixels": 1.0, "resolution_steps": 1 }
+  },
+  "encode": {
+    "class_type": "VAEEncode",
+    "inputs": { "pixels": ["scale", 0], "vae": ["vae", 0] }
+  },
+  "positive": {
+    "class_type": "ReferenceLatent",
+    "_meta": { "title": "chained after the previous positive conditioning" },
+    "inputs": { "conditioning": "@positive", "latent": ["encode", 0] }
+  },
+  "negative": {
+    "class_type": "ReferenceLatent",
+    "_meta": { "title": "chained after the previous negative conditioning" },
+    "inputs": { "conditioning": "@negative", "latent": ["encode", 0] }
+  }
+}

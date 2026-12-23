@@ -1,0 +1,146 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import { z } from "zod";
+import type { Engine } from "./engine.js";
+import type { JobContext } from "./jobs.js";
+import type { AssetRecord, Library } from "./library.js";
+import { Name, ReferenceId } from "./names.js";
+import type { References } from "./references.js";
+import { addReferences, fill, loadWorkflow } from "./workflows.js";
+
+export const IMAGE_KINDS = ["character", "creature", "prop", "vehicle", "icon", "background", "story-panel", "portrait"] as const;
+const FIGURE_KINDS = new Set(["character", "creature"]);
+export const MAX_SEED = 2 ** 48;
+
+const side = z.number().int().min(256).max(2048).refine((n) => n % 16 === 0, "must be a multiple of 16");
+
+export const ImageRequest = z.object({
+  name: Name.describe("Asset name, lower-case with dashes, e.g. rivet-beetle"),
+  kind: z.enum(IMAGE_KINDS),
+  prompt: z.string().min(3).max(2000).describe("What to draw. The house style is added unless useHouseStyle is false."),
+  avoid: z.string().max(500).optional().describe("Things to leave out. Added to the prompt as 'Do not include: …'; this model ignores separate negative prompts."),
+  references: z.array(ReferenceId).max(4).optional()
+    .describe("Up to 4 reference images: names uploaded with PUT /references/{name}, or earlier images as name@v001"),
+  width: side.default(1024),
+  height: side.default(1024),
+  count: z.number().int().min(1).max(8).default(1).describe("Number of versions to make, each with seed, seed+1, …"),
+  seed: z.number().int().min(0).max(MAX_SEED).optional().describe("Omit to let the service choose and record one"),
+  transparent: z.boolean().default(false).describe("Also produce a PNG with the background removed, trimmed with 16 px of space"),
+  useHouseStyle: z.boolean().default(true),
+});
+export type ImageRequest = z.infer<typeof ImageRequest>;
+
+export async function buildImagePrompt(engine: Engine, r: ImageRequest): Promise<string> {
+  const parts = [r.prompt.trim().replace(/[.\s]+$/, "")];
+  if (r.useHouseStyle) {
+    const style = await engine.houseStyle();
+    if (FIGURE_KINDS.has(r.kind)) parts.push(style.figures);
+    parts.push(style.base);
+  }
+  if (r.avoid?.trim()) parts.push(`Do not include: ${r.avoid.trim()}`);
+  return parts.join(". ");
+}
+
+/** Snaps near-solid and near-clear alpha, trims to the subject and adds a margin. */
+export async function cleanCutout(rgba: Buffer, margin = 16): Promise<Buffer> {
+  const { data, info } = await sharp(rgba).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width, height } = info;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4 + 3;
+      const a = data[i]!;
+      data[i] = a < 8 ? 0 : a > 247 ? 255 : a;
+      if (data[i]! > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) throw new Error("Background removal left nothing: the subject could not be found.");
+  return sharp(data, { raw: { width, height, channels: 4 } })
+    .extract({ left: minX, top: minY, width: maxX - minX + 1, height: maxY - minY + 1 })
+    .extend({ top: margin, bottom: margin, left: margin, right: margin, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+}
+
+export function imageRunner(engine: Engine, library: Library, refs: References) {
+  return async (ctx: JobContext): Promise<void> => {
+    const r = ImageRequest.parse(ctx.job.request);
+    const seed = r.seed!;
+    const fullPrompt = await buildImagePrompt(engine, r);
+    const base = await loadWorkflow(engine.config.workflowsDir, "image.json");
+    const fragment = r.references?.length ? await loadWorkflow(engine.config.workflowsDir, "image-reference.json") : undefined;
+    const rmbg = r.transparent ? await loadWorkflow(engine.config.workflowsDir, "rmbg.json") : undefined;
+    const comfyVersions = await engine.comfyVersions();
+
+    await ctx.setState("running", "preparing references");
+    const loadedRefs = [];
+    for (const id of r.references ?? []) loadedRefs.push(await refs.load(id));
+    const uploaded = [];
+    for (const ref of loadedRefs) uploaded.push(await engine.comfy.upload(`forge-ref-${ref.sha256.slice(0, 16)}.png`, ref.data));
+
+    await engine.useGroup("image");
+    for (let i = 0; i < r.count; i++) {
+      const started = Date.now();
+      const itemSeed = seed + i;
+      await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
+      const graph = fill(structuredClone(base.graph), {
+        "prompt.text": fullPrompt,
+        "noise.noise_seed": itemSeed,
+        "sigmas.width": r.width, "sigmas.height": r.height,
+        "latent.width": r.width, "latent.height": r.height,
+        "save.filename_prefix": `forge/${ctx.job.id}/${i}`,
+      });
+      if (fragment) addReferences(graph, fragment.graph, uploaded);
+      const { promptId, files } = await engine.run(graph, ctx.job.id, ctx.signal);
+      const out = files[0];
+      if (!out) throw new Error("ComfyUI finished but returned no image.");
+      const original = await engine.take(out, promptId);
+
+      await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
+      const { version, dir } = await library.newVersion("image", r.name);
+      const written = ["original.png", "final.webp", "workflow.json"];
+      await fs.writeFile(path.join(dir, "original.png"), original);
+      await sharp(original).webp({ quality: 90 }).toFile(path.join(dir, "final.webp"));
+      await fs.writeFile(path.join(dir, "workflow.json"), JSON.stringify(graph, null, 2));
+
+      const models = await engine.models(graph);
+      const workflowFiles = [base, ...(fragment ? [fragment] : [])];
+      if (rmbg) {
+        await ctx.setState("processing", `removing background ${i + 1} of ${r.count}`);
+        const name = await engine.comfy.upload(`forge-${ctx.job.id}-${i}.png`, original);
+        const g = fill(structuredClone(rmbg.graph), { "load.image": name, "save.filename_prefix": `forge/${ctx.job.id}/${i}-rmbg` });
+        const res = await engine.run(g, ctx.job.id, ctx.signal);
+        const cut = res.files[0];
+        if (!cut) throw new Error("Background removal returned no image.");
+        await fs.writeFile(path.join(dir, "transparent.png"), await cleanCutout(await engine.take(cut, res.promptId)));
+        await fs.writeFile(path.join(dir, "workflow-rmbg.json"), JSON.stringify(g, null, 2));
+        written.push("transparent.png", "workflow-rmbg.json");
+        models.push(...(await engine.models(g)));
+        workflowFiles.push(rmbg);
+      }
+
+      const record: AssetRecord = {
+        name: r.name, type: "image", kind: r.kind, version, status: "new", note: "",
+        prompt: fullPrompt, avoid: r.avoid, seed: itemSeed,
+        size: { width: r.width, height: r.height },
+        references: loadedRefs.map((x) => ({ id: x.id, sha256: x.sha256 })),
+        models,
+        workflow: { files: workflowFiles.map((w) => ({ file: w.file, sha256: w.sha256 })), sent: "workflow.json" },
+        comfyui: comfyVersions,
+        jobId: ctx.job.id,
+        files: [...written, "record.json"],
+        createdAt: new Date().toISOString(),
+        secondsTaken: Math.round((Date.now() - started) / 100) / 10,
+      };
+      await library.writeRecord(dir, record);
+      await ctx.addVersion(`${r.name}@${version}`);
+      await ctx.progress(i + 1, `finished ${i + 1} of ${r.count}`);
+    }
+  };
+}

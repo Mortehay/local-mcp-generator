@@ -1,0 +1,335 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import sharp from "sharp";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { startService } from "../main.js";
+import { FakeComfy } from "./fake-comfy.js";
+
+const REPO = path.resolve(import.meta.dirname, "../../..");
+const TOKEN = "t".repeat(20) + "0123456789abcdefghijklmnopqrstuvwxyz";
+const MODELS = [
+  "diffusion_models/flux-2-klein-4b-fp8.safetensors", "text_encoders/qwen_3_4b.safetensors",
+  "vae/flux2-vae.safetensors", "background_removal/birefnet.safetensors",
+];
+
+let comfy: FakeComfy;
+let tmp: string;
+let svc: Awaited<ReturnType<typeof startService>> | undefined;
+
+function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  return {
+    FORGE_TOKEN: TOKEN, FORGE_HOST: "127.0.0.1", FORGE_PORT: "0", COMFY_URL: comfy.url,
+    FORGE_DATA: path.join(tmp, "data"), FORGE_WORKFLOWS: path.join(REPO, "workflows"),
+    FORGE_CONFIG: path.join(REPO, "config"), COMFY_MODELS: path.join(tmp, "models"),
+    COMFY_OUTPUT: path.join(tmp, "comfy-output"), FORGE_UI: path.join(REPO, "service/ui"),
+    ...extra,
+  };
+}
+
+const base = () => `http://127.0.0.1:${svc!.port}`;
+const auth = { Authorization: `Bearer ${TOKEN}` };
+
+async function connect(modern = false, token = TOKEN): Promise<Client> {
+  const client = new Client({ name: "test", version: "1" }, modern ? { versionNegotiation: { mode: "auto" } } : {});
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${base()}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+  return client;
+}
+
+async function call(client: Client, name: string, args: Record<string, unknown> = {}) {
+  const r: any = await client.callTool({ name, arguments: args });
+  const t = r.content.find((c: any) => c.type === "text")?.text ?? "";
+  let data: any;
+  try { data = JSON.parse(t); } catch { data = t; }
+  return { isError: !!r.isError, data, content: r.content as any[] };
+}
+
+async function waitJob(client: Client, jobId: string, timeoutMs = 15000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const { data } = await call(client, "job_get", { jobId });
+    if (["done", "failed", "cancelled"].includes(data.state)) return data;
+    if (Date.now() > end) throw new Error(`job ${jobId} stuck in ${data.state}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+const image = (name: string, extra: Record<string, unknown> = {}) => ({ name, kind: "creature", prompt: "a brass beetle", width: 512, height: 512, ...extra });
+
+beforeAll(async () => {
+  comfy = new FakeComfy();
+  await comfy.start();
+});
+afterAll(async () => { await comfy.stop(); });
+
+beforeEach(async () => {
+  tmp = await fs.mkdtemp(path.join(os.tmpdir(), "forge-test-"));
+  for (const m of MODELS) {
+    await fs.mkdir(path.dirname(path.join(tmp, "models", m)), { recursive: true });
+    await fs.writeFile(path.join(tmp, "models", m), m);
+  }
+  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.maxActive = 0; comfy.prompts = [];
+  svc = await startService(env());
+});
+afterEach(async () => {
+  await svc?.close();
+  svc = undefined;
+  await fs.rm(tmp, { recursive: true, force: true });
+});
+
+describe("configuration", () => {
+  it("refuses to start without a token, with a short token, or on a public address", async () => {
+    await expect(startService(env({ FORGE_TOKEN: "" }))).rejects.toThrow(/FORGE_TOKEN/);
+    await expect(startService(env({ FORGE_TOKEN: "short" }))).rejects.toThrow(/32 random bytes/);
+    await expect(startService(env({ FORGE_HOST: "8.8.8.8" }))).rejects.toThrow(/home-network/);
+    await expect(startService(env({ MCP_RECEIVERS: "192.168.0.5,1.1.1.1" }))).rejects.toThrow(/not a home-network address: 1.1.1.1/);
+  });
+});
+
+describe("authentication", () => {
+  it("refuses requests with no token or a wrong token on every route", async () => {
+    for (const headers of [{}, { Authorization: `Bearer ${"x".repeat(60)}` }, { Authorization: TOKEN }]) {
+      expect((await fetch(`${base()}/mcp`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: "{}" })).status).toBe(401);
+      expect((await fetch(`${base()}/files/a/v001/original.png`, { headers })).status).toBe(401);
+      expect((await fetch(`${base()}/references/a`, { method: "PUT", headers, body: "x" })).status).toBe(401);
+      expect((await fetch(`${base()}/api/status`, { headers })).status).toBe(401);
+    }
+    await expect(connect(false, "y".repeat(50))).rejects.toThrow();
+  });
+
+  it("accepts the right token, over both protocol versions", async () => {
+    for (const modern of [false, true]) {
+      const c = await connect(modern);
+      const tools = await c.listTools();
+      expect(tools.tools.map((t) => t.name)).toContain("generate_image");
+      await c.close();
+    }
+  });
+
+  it("refuses a foreign Origin", async () => {
+    const r = await fetch(`${base()}/api/status`, { headers: { ...auth, Origin: "http://evil.example" } });
+    expect(r.status).toBe(403);
+  });
+});
+
+describe("web page", () => {
+  it("serves the page shell without a token, but no data", async () => {
+    const page = await fetch(`${base()}/ui/`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
+    expect(await page.text()).toContain("Forge Assets");
+    expect((await fetch(`${base()}/ui/app.js`)).status).toBe(200);
+    for (const p of ["/ui/..%2Fsrc%2Fmain.ts", "/ui/x.json", "/ui/sub/app.js"]) expect((await fetch(base() + p)).status, p).toBe(404);
+    expect((await fetch(`${base()}/api/jobs`)).status).toBe(401);
+  });
+
+  it("submits, lists and reviews through the same actions as MCP", async () => {
+    const post = (p: string, body: unknown) => fetch(base() + p, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const bad = await post("/api/jobs/image", image("../x"));
+    expect(bad.status).toBe(400);
+    const job = await (await post("/api/jobs/image", image("from-web"))).json();
+    const c = await connect();
+    expect((await waitJob(c, job.id)).state).toBe("done");
+    const preview = await fetch(`${base()}/api/assets/from-web/v001/preview`, { headers: auth });
+    expect(preview.headers.get("content-type")).toBe("image/webp");
+    expect((await post("/api/assets/from-web/v001/review", { status: "rejected", note: "too dark" })).status).toBe(200);
+    expect((await call(c, "asset_get", { name: "from-web", version: "v001" })).data.record.note).toBe("too dark");
+    await c.close();
+  });
+});
+
+describe("names", () => {
+  const bad = ["../x", "..", "a/b", "A", "x y", "-x", "x-", "x--y", "x_y", "%2e%2e", "a".repeat(65), ""];
+
+  it("are refused by every tool that takes one", async () => {
+    const c = await connect();
+    for (const name of bad) {
+      expect((await call(c, "generate_image", image(name))).isError, name).toBe(true);
+      expect((await call(c, "asset_get", { name, version: "v001" })).isError, name).toBe(true);
+      expect((await call(c, "asset_review", { name, version: "v001", status: "rejected" })).isError, name).toBe(true);
+      expect((await call(c, "generate_image", image("ok", { references: [name] }))).isError, name).toBe(true);
+    }
+    expect((await call(c, "asset_get", { name: "ok", version: "../v001" })).isError).toBe(true);
+    await c.close();
+  });
+
+  it("are refused by file and reference addresses", async () => {
+    const paths = ["/files/..%2F..%2Fetc/v001/passwd", "/files/x/v001/..%2Frecord.json", "/files/x/..%2Fv001/a.png",
+      "/files/x/v001/.env", "/files/X/v001/a.png", "/files/x/v1/a.png", "/files/x/v001/a/b.png", "/files/%2e%2e/v001/a.png"];
+    for (const p of paths) {
+      const s = (await fetch(base() + p, { headers: auth })).status;
+      expect([400, 404], p).toContain(s);
+    }
+    for (const p of ["/references/..%2Fx", "/references/A", "/references/a%2Fb", "/references/.."]) {
+      expect([400, 404], p).toContain((await fetch(base() + p, { method: "PUT", headers: auth, body: "x" })).status);
+    }
+  });
+});
+
+describe("jobs", () => {
+  it("run one at a time, in order, and make files with records", async () => {
+    const c = await connect();
+    const ids = [];
+    for (let i = 0; i < 3; i++) ids.push((await call(c, "generate_image", image(`beetle-${i}`, { count: 2, seed: 100 * i }))).data.jobId);
+    const done = [];
+    for (const id of ids) done.push(await waitJob(c, id));
+    expect(done.map((d) => d.state)).toEqual(["done", "done", "done"]);
+    expect(comfy.maxActive).toBe(1);
+    expect(done[0].versions).toEqual([{ name: "beetle-0", version: "v001" }, { name: "beetle-0", version: "v002" }]);
+    const a = await call(c, "asset_get", { name: "beetle-0", version: "v002" });
+    expect(a.data.record.seed).toBe(1);
+    expect(a.data.record.prompt).toContain("plain flat grey background");
+    expect(a.data.record.models.map((m: any) => m.licence)).toEqual(["Apache-2.0", "Apache-2.0", "Apache-2.0"]);
+    expect(a.content.some((x) => x.type === "image" && x.mimeType === "image/webp")).toBe(true);
+    const file = await fetch(a.data.links["original.png"].replace(/:\d+\//, `:${svc!.port}/`), { headers: auth });
+    expect(file.status).toBe(200);
+    expect((await sharp(Buffer.from(await file.arrayBuffer())).metadata()).format).toBe("png");
+    await c.close();
+  });
+
+  it("survive a restart: queued jobs continue, the running one is marked failed", async () => {
+    comfy.delayMs = 400;
+    let c = await connect();
+    const first = (await call(c, "generate_image", image("first"))).data.jobId;
+    const second = (await call(c, "generate_image", image("second"))).data.jobId;
+    for (let i = 0; i < 100 && (await call(c, "job_get", { jobId: first })).data.state === "queued"; i++) await new Promise((r) => setTimeout(r, 20));
+    await c.close();
+    await svc!.close();
+    svc = await startService(env());
+    c = await connect();
+    const f = (await call(c, "job_get", { jobId: first })).data;
+    expect(f.state).toBe("failed");
+    expect(f.error).toMatch(/restarted/);
+    expect((await waitJob(c, second)).state).toBe("done");
+    await c.close();
+  });
+
+  it("can be cancelled while queued", async () => {
+    comfy.delayMs = 400;
+    const c = await connect();
+    await call(c, "generate_image", image("slow"));
+    const queued = (await call(c, "generate_image", image("later"))).data.jobId;
+    expect((await call(c, "job_cancel", { jobId: queued })).data.state).toBe("cancelled");
+    await c.close();
+  });
+
+  it("retry once after running out of memory, freeing models first", async () => {
+    comfy.oomTimes = 1;
+    const frees = comfy.frees;
+    const c = await connect();
+    const id = (await call(c, "generate_image", image("oom"))).data.jobId;
+    expect((await waitJob(c, id)).state).toBe("done");
+    expect(comfy.frees).toBeGreaterThan(frees);
+    comfy.oomTimes = 2;
+    const id2 = (await call(c, "generate_image", image("oom2"))).data.jobId;
+    const j = await waitJob(c, id2);
+    expect(j.state).toBe("failed");
+    expect(j.error).toMatch(/video memory.*smaller/);
+    await c.close();
+  });
+
+  it("make a trimmed transparent PNG when asked", async () => {
+    const c = await connect();
+    const id = (await call(c, "generate_image", image("cutout", { transparent: true }))).data.jobId;
+    expect((await waitJob(c, id)).state).toBe("done");
+    const a = await call(c, "asset_get", { name: "cutout", version: "v001" });
+    const r = await fetch(`${base()}/files/cutout/v001/transparent.png`, { headers: auth });
+    const meta = await sharp(Buffer.from(await r.arrayBuffer())).metadata();
+    expect([meta.width, meta.height, meta.channels]).toEqual([20 + 32, 30 + 32, 4]);
+    expect(a.data.record.models.some((m: any) => m.file.includes("birefnet"))).toBe(true);
+    await c.close();
+  });
+});
+
+describe("ComfyUI off", () => {
+  it("gives a plain message", async () => {
+    await comfy.stop();
+    try {
+      const c = await connect();
+      const g = await call(c, "generate_image", image("nope"));
+      expect(g.isError).toBe(true);
+      expect(g.data).toMatch(/ComfyUI is not running.*make comfy-up/);
+      const s = await call(c, "service_status");
+      expect(s.data.comfyui.running).toBe(false);
+      expect(s.data.comfyui.message).toMatch(/not running/);
+      await c.close();
+    } finally {
+      await comfy.start(comfy.port);
+    }
+  });
+});
+
+describe("versions", () => {
+  it("are never replaced by a new generation", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("keep", { seed: 1 }))).data.jobId);
+    const dir = path.join(tmp, "data/library/images/keep");
+    const before = await fs.readFile(path.join(dir, "v001/original.png"));
+    const record = await fs.readFile(path.join(dir, "v001/record.json"), "utf8");
+    await waitJob(c, (await call(c, "generate_image", image("keep", { seed: 999 }))).data.jobId);
+    expect(await fs.readFile(path.join(dir, "v001/original.png"))).toEqual(before);
+    expect(await fs.readFile(path.join(dir, "v001/record.json"), "utf8")).toBe(record);
+    expect(await fs.readdir(dir)).toEqual(["v001", "v002"]);
+    expect(Buffer.compare(before, await fs.readFile(path.join(dir, "v002/original.png")))).not.toBe(0);
+    await c.close();
+  });
+
+  it("keep a name to one asset type", async () => {
+    await fs.mkdir(path.join(tmp, "data/library/sounds/clang/v001"), { recursive: true });
+    const c = await connect();
+    const g = await call(c, "generate_image", image("clang"));
+    expect(g.isError).toBe(true);
+    expect(g.data).toMatch(/already used by a sound/);
+    await c.close();
+  });
+});
+
+describe("reference uploads", () => {
+  it("accept a real image and refuse files that only pretend to be one", async () => {
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#808080" } }).png().toBuffer();
+    const ok = await fetch(`${base()}/references/teo-sketch`, { method: "PUT", headers: auth, body: new Uint8Array(png) });
+    expect(ok.status).toBe(201);
+    const fakes = [
+      Buffer.from("this is text pretending to be a png"),
+      Buffer.concat([png.subarray(0, 16), Buffer.alloc(200, 7)]),
+      Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+      Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from("not really a jpeg")]),
+    ];
+    for (const f of fakes) {
+      const r = await fetch(`${base()}/references/fake`, { method: "PUT", headers: auth, body: new Uint8Array(f) });
+      expect(r.status).toBe(415);
+    }
+    const big = await fetch(`${base()}/references/big`, { method: "PUT", headers: auth, body: new Uint8Array(21 * 1024 * 1024) });
+    expect(big.status).toBe(413);
+    const changed = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#ff0000" } }).png().toBuffer();
+    expect((await fetch(`${base()}/references/teo-sketch`, { method: "PUT", headers: auth, body: new Uint8Array(changed) })).status).toBe(409);
+  });
+
+  it("are used by generate_image, and so are earlier versions", async () => {
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#808080" } }).png().toBuffer();
+    await fetch(`${base()}/references/sketch`, { method: "PUT", headers: auth, body: new Uint8Array(png) });
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("teo"))).data.jobId);
+    const id = (await call(c, "generate_image", image("teo", { references: ["sketch", "teo@v001"] }))).data.jobId;
+    expect((await waitJob(c, id)).state).toBe("done");
+    const sent = comfy.prompts.at(-1)!;
+    expect(Object.keys(sent)).toEqual(expect.arrayContaining(["ref1_load", "ref2_positive", "ref2_negative"]));
+    expect((sent as any).guider.inputs.positive).toEqual(["ref2_positive", 0]);
+    expect((await call(c, "asset_get", { name: "teo", version: "v002" })).data.record.references.map((r: any) => r.id)).toEqual(["sketch", "teo@v001"]);
+    expect((await call(c, "generate_image", image("x", { references: ["missing"] }))).data).toMatch(/No uploaded reference/);
+    await c.close();
+  });
+});
+
+describe("review", () => {
+  it("records the owner's decision", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("judge"))).data.jobId);
+    const r = await call(c, "asset_review", { name: "judge", version: "v001", status: "approved", note: "owner likes it" });
+    expect(r.data.status).toBe("approved");
+    const list = await call(c, "asset_list", { status: "approved" });
+    expect(list.data[0].name).toBe("judge");
+    await c.close();
+  });
+});

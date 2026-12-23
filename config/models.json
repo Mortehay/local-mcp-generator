@@ -1,0 +1,9 @@
+{
+  "diffusion_models/flux-2-klein-4b-fp8.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8" },
+  "text_encoders/qwen_3_4b.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B" },
+  "vae/flux2-vae.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Flux-2-Klein-4B" },
+  "checkpoints/ace_step_1.5_turbo_aio.safetensors": { "licence": "MIT", "source": "https://huggingface.co/ACE-Music/Ace-Step1.5" },
+  "checkpoints/stable_audio_3_small_sfx.safetensors": { "licence": "Stability AI Community License", "source": "https://huggingface.co/stabilityai/stable-audio-3-small-sfx" },
+  "text_encoders/t5gemma_b_b_ul2.safetensors": { "licence": "Gemma Terms of Use", "source": "https://huggingface.co/google/t5gemma-b-b-ul2" },
+  "background_removal/birefnet.safetensors": { "licence": "MIT", "source": "https://huggingface.co/ZhengPeng7/BiRefNet" }
+}

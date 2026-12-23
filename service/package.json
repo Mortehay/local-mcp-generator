@@ -1,0 +1,29 @@
+{
+  "name": "forge-assets",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local MCP service that makes game art and sound with ComfyUI",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/main.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/node": "2.1.3",
+    "@modelcontextprotocol/server": "2.6.0",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,2 +1,5 @@
 .env
 data/
+service/node_modules/
+service/dist/
+.pnpm-store/

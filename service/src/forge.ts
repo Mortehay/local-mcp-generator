@@ -1,0 +1,125 @@
+import { randomInt } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import { ComfyUnavailable } from "./comfy.js";
+import type { Engine } from "./engine.js";
+import { type ImageRequest, MAX_SEED } from "./image.js";
+import type { Job, JobQueue, JobState } from "./jobs.js";
+import type { AssetRecord, AssetStatus, Library } from "./library.js";
+import type { AssetType } from "./names.js";
+import type { References } from "./references.js";
+
+export class UserError extends Error {}
+
+/** The actions both the MCP tools and the web page use. */
+export class Forge {
+  constructor(
+    readonly engine: Engine,
+    readonly queue: JobQueue,
+    readonly library: Library,
+    readonly refs: References,
+  ) {}
+
+  private get publicUrl() { return this.engine.config.publicUrl; }
+
+  fileUrl(name: string, version: string, file: string): string {
+    return `${this.publicUrl}/files/${name}/${version}/${file}`;
+  }
+
+  async status() {
+    const c = this.engine.config;
+    let comfy: Record<string, unknown>;
+    try {
+      const s = await this.engine.comfy.stats();
+      comfy = {
+        running: true, url: c.comfyUrl, version: s.system.comfyui_version, pytorch: s.system.pytorch_version,
+        devices: s.devices.map((d) => ({ name: d.name, vramTotalGiB: gib(d.vram_total), vramFreeGiB: gib(d.vram_free) })),
+        ramFreeGiB: s.system.ram_free ? gib(s.system.ram_free) : undefined,
+      };
+    } catch (e) {
+      comfy = { running: false, url: c.comfyUrl, message: e instanceof ComfyUnavailable ? e.message : String(e) };
+    }
+    const disk = await fs.statfs(c.dataDir).then((s) => ({ freeGiB: gib(s.bavail * s.bsize), totalGiB: gib(s.blocks * s.bsize) }));
+    const expected = Object.keys(JSON.parse(await fs.readFile(path.join(c.configDir, "models.json"), "utf8")));
+    const models = await Promise.all(expected.map(async (m) => ({ file: m, found: await fs.access(path.join(c.modelsDir, m)).then(() => true, () => false) })));
+    const running = this.queue.running();
+    return {
+      comfyui: comfy, disk, models,
+      queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null },
+      available: ["image"],
+    };
+  }
+
+  /** Refuses at once if ComfyUI is down, so the caller hears it plainly instead of a failed job later. */
+  private async requireComfy(): Promise<void> {
+    await this.engine.comfy.stats();
+  }
+
+  async submitImage(req: ImageRequest): Promise<Job> {
+    await this.requireComfy();
+    await this.library.assertNameFree(req.name, "image");
+    for (const id of req.references ?? []) await this.refs.load(id);
+    const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    return this.queue.submit("image", request, req.count);
+  }
+
+  jobView(job: Job) {
+    return {
+      id: job.id, type: job.type, state: job.state, error: job.error,
+      progress: job.progress,
+      versions: job.versions.map((v) => {
+        const [name, version] = v.split("@") as [string, string];
+        return { name, version };
+      }),
+      request: job.request,
+      createdAt: job.createdAt, startedAt: job.startedAt, finishedAt: job.finishedAt,
+    };
+  }
+
+  getJob(id: string) {
+    const job = this.queue.get(id);
+    if (!job) throw new UserError(`No job with id ${id}.`);
+    return this.jobView(job);
+  }
+
+  listJobs(state?: JobState, limit?: number) {
+    return this.queue.list(state, limit).map((j) => this.jobView(j));
+  }
+
+  async cancelJob(id: string) {
+    const job = await this.queue.cancel(id);
+    if (!job) throw new UserError(`No job with id ${id}.`);
+    return this.jobView(job);
+  }
+
+  async listAssets(filter: { type?: AssetType; kind?: string; status?: AssetStatus; search?: string }) {
+    const records = await this.library.list(filter);
+    const byName = new Map<string, { name: string; type: AssetType; kind: string; versions: { version: string; status: AssetStatus; createdAt: string }[] }>();
+    for (const r of records) {
+      const e = byName.get(r.name) ?? { name: r.name, type: r.type, kind: r.kind, versions: [] };
+      e.versions.push({ version: r.version, status: r.status, createdAt: r.createdAt });
+      byName.set(r.name, e);
+    }
+    return [...byName.values()];
+  }
+
+  async getAsset(name: string, version: string): Promise<{ record: AssetRecord; links: Record<string, string>; preview?: Buffer }> {
+    const { record, dir } = await this.library.record(name, version);
+    const links = Object.fromEntries(record.files.map((f) => [f, this.fileUrl(name, version, f)]));
+    let preview: Buffer | undefined;
+    if (record.type === "image" || record.type === "map") {
+      const src = record.files.includes("transparent.png") ? "transparent.png" : "original.png";
+      preview = await sharp(path.join(dir, src)).resize(768, 768, { fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+    }
+    return { record, links, preview };
+  }
+
+  review(name: string, version: string, status: "approved" | "rejected", note?: string) {
+    return this.library.review(name, version, status, note);
+  }
+}
+
+function gib(bytes: number): number {
+  return Math.round((bytes / 2 ** 30) * 10) / 10;
+}

@@ -1,0 +1,78 @@
+import { isIP } from "node:net";
+import path from "node:path";
+import { z } from "zod";
+
+export interface Config {
+  token: string;
+  host: string;
+  port: number;
+  receivers: string[];
+  comfyUrl: string;
+  dataDir: string;
+  workflowsDir: string;
+  configDir: string;
+  modelsDir: string;
+  jobTimeoutMs: number;
+  publicUrl: string;
+}
+
+/** True for loopback and private (home network) IPv4/IPv6 addresses. */
+export function isPrivateAddress(ip: string): boolean {
+  const v = ip.replace(/^::ffff:/, "");
+  if (isIP(v) === 4) {
+    const [a, b] = v.split(".").map(Number) as [number, number];
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 169 && b === 254);
+  }
+  if (isIP(v) === 6) {
+    const l = v.toLowerCase();
+    return l === "::1" || l.startsWith("fc") || l.startsWith("fd") || l.startsWith("fe80:");
+  }
+  return false;
+}
+
+const ipList = z.string().transform((s, ctx) => {
+  const ips = s.split(",").map((x) => x.trim()).filter(Boolean);
+  for (const ip of ips) {
+    if (!isIP(ip)) ctx.addIssue({ code: "custom", message: `not an IP address: ${ip}` });
+    else if (!isPrivateAddress(ip)) ctx.addIssue({ code: "custom", message: `not a home-network address: ${ip}` });
+  }
+  return ips;
+});
+
+const EnvSchema = z.object({
+  FORGE_TOKEN: z.string({ error: "FORGE_TOKEN is missing. Run `make token` on the asset computer." })
+    .regex(/^[A-Za-z0-9_-]{43,}$/, "FORGE_TOKEN must be at least 32 random bytes (43+ URL-safe characters). Run `make token`."),
+  FORGE_HOST: z.string({ error: "FORGE_HOST is missing: set it to this computer's home-network address." })
+    .refine((h) => isIP(h) !== 0 && isPrivateAddress(h), "FORGE_HOST must be a loopback or home-network IP, never a public one."),
+  FORGE_PORT: z.coerce.number().int().min(0).max(65535).default(8765),
+  MCP_RECEIVERS: ipList.default([]),
+  COMFY_URL: z.url().default("http://127.0.0.1:8188"),
+  FORGE_DATA: z.string().default("/data"),
+  FORGE_WORKFLOWS: z.string().default("/app/workflows"),
+  FORGE_CONFIG: z.string().default("/app/config"),
+  COMFY_MODELS: z.string().default("/models"),
+  JOB_TIMEOUT_MINUTES: z.coerce.number().positive().max(240).default(15),
+});
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const r = EnvSchema.safeParse(env);
+  if (!r.success) {
+    const lines = r.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`);
+    throw new Error(`Forge Assets cannot start:\n${lines.join("\n")}`);
+  }
+  const e = r.data;
+  return {
+    token: e.FORGE_TOKEN,
+    host: e.FORGE_HOST,
+    port: e.FORGE_PORT,
+    receivers: e.MCP_RECEIVERS,
+    comfyUrl: e.COMFY_URL.replace(/\/$/, ""),
+    dataDir: path.resolve(e.FORGE_DATA),
+    workflowsDir: path.resolve(e.FORGE_WORKFLOWS),
+    configDir: path.resolve(e.FORGE_CONFIG),
+    modelsDir: path.resolve(e.COMFY_MODELS),
+    jobTimeoutMs: e.JOB_TIMEOUT_MINUTES * 60_000,
+    publicUrl: `http://${e.FORGE_HOST.includes(":") ? `[${e.FORGE_HOST}]` : e.FORGE_HOST}:${e.FORGE_PORT}`,
+  };
+}

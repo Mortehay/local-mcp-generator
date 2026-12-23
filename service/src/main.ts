@@ -1,0 +1,56 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Comfy } from "./comfy.js";
+import { loadConfig } from "./config.js";
+import { Engine } from "./engine.js";
+import { Forge } from "./forge.js";
+import { createHttpServer } from "./http.js";
+import { imageRunner } from "./image.js";
+import { JobQueue } from "./jobs.js";
+import { Library } from "./library.js";
+import { log } from "./log.js";
+import { References } from "./references.js";
+
+export async function startService(env: NodeJS.ProcessEnv = process.env) {
+  const config = loadConfig(env);
+  const comfy = new Comfy(config.comfyUrl);
+  const engine = new Engine(comfy, config, path.resolve(env.COMFY_OUTPUT ?? "/comfy-output"));
+  const library = new Library(config.dataDir);
+  const refs = new References(config.dataDir, library);
+  const queue = new JobQueue(
+    path.join(config.dataDir, "jobs"),
+    { image: imageRunner(engine, library, refs) },
+    config.jobTimeoutMs,
+    () => comfy.interrupt(),
+  );
+  await queue.start();
+  const forge = new Forge(engine, queue, library, refs);
+  const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
+  const server = createHttpServer(config, forge, uiDir);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(config.port, config.host, resolve);
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : config.port;
+  log("listening", { url: `http://${config.host}:${port}`, receivers: config.receivers, comfy: config.comfyUrl });
+  return {
+    port, forge,
+    async close() {
+      await new Promise((r) => server.close(r));
+      server.closeAllConnections();
+      await queue.stop();
+    },
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  startService().then((svc) => {
+    const stop = () => { log("stopping"); void svc.close().then(() => process.exit(0)); };
+    process.on("SIGTERM", stop);
+    process.on("SIGINT", stop);
+  }, (e) => {
+    process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
+    process.exit(1);
+  });
+}

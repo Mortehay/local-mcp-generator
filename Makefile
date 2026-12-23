@@ -8,11 +8,15 @@ export GID := $(shell id -g)
 
 COMPOSE := docker compose
 GROUPS ?=
-DATA_DIRS := data/comfyui/models data/comfyui/output data/comfyui/input data/comfyui/user data/comfyui/temp
+DATA_DIRS := data/comfyui/models data/comfyui/output data/comfyui/input data/comfyui/user data/comfyui/temp data/forge
+# Runs pnpm, tests and type checks in a Node container; nothing is installed on the host.
+DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo/service forge-assets/node-dev
 
 .PHONY: help dirs models models-image models-music models-sfx models-rmbg \
         comfy-build comfy-up comfy-down comfy-stop comfy-start comfy-restart \
-        comfy-logs comfy-ps comfy-check comfy-shell comfy-versions
+        comfy-logs comfy-ps comfy-check comfy-shell comfy-versions \
+        token forge-build forge-up forge-stop forge-restart forge-logs forge-url firewall-help \
+        dev-image svc-install svc-test svc-typecheck
 
 help: ## List commands
 	@awk 'BEGIN{FS=":.*## "} /^[a-z-]+:.*## /{printf "  make %-16s %s\n",$$1,$$2}' $(MAKEFILE_LIST)
@@ -41,7 +45,7 @@ comfy-build: ## Build the ComfyUI image
 comfy-up: dirs ## Start ComfyUI in the background (builds first if needed)
 	$(COMPOSE) up -d comfyui
 comfy-down: ## Stop and remove the ComfyUI container (models and output stay)
-	$(COMPOSE) down
+	$(COMPOSE) down comfyui
 comfy-stop: ## Stop ComfyUI
 	$(COMPOSE) stop comfyui
 comfy-start: dirs ## Start a stopped ComfyUI
@@ -58,3 +62,35 @@ comfy-shell: ## Open a shell inside the ComfyUI container
 	$(COMPOSE) exec comfyui bash
 comfy-versions: ## Print the ComfyUI commit and PyTorch build inside the image
 	$(COMPOSE) exec comfyui sh -c 'echo "ComfyUI $$(cat .forge-commit)"; grep -E "^torch(vision|audio)?==" .forge-pip-freeze.txt'
+
+## --- Forge Assets service ---
+token: ## Add FORGE_TOKEN and FORGE_HOST to .env if missing (the token is never printed)
+	scripts/make-token.sh
+forge-build: ## Build the service image
+	$(COMPOSE) build forge
+forge-up: dirs ## Start the service (and ComfyUI) in the background
+	@grep -qE '^FORGE_TOKEN=.{43,}' .env || { echo "No FORGE_TOKEN in .env. Run: make token"; exit 1; }
+	$(COMPOSE) up -d forge
+forge-stop: ## Stop the service (ComfyUI keeps running)
+	$(COMPOSE) stop forge
+forge-restart: ## Restart the service
+	$(COMPOSE) restart forge
+forge-logs: ## Follow the service log (Ctrl+C to leave)
+	$(COMPOSE) logs -f forge
+forge-url: ## Print the web page and MCP addresses
+	@h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
+	echo "Web page: http://$$h:$$p/ui/"; echo "MCP:      http://$$h:$$p/mcp"
+firewall-help: ## Print the ufw commands that open the port to MCP_RECEIVERS only (run them yourself)
+	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
+	for ip in $$(grep -E '^MCP_RECEIVERS=' .env | cut -d= -f2 | tr ',' ' '); do \
+	  echo "sudo ufw allow from $$ip to any port $$p proto tcp comment 'forge-assets'"; done
+
+## --- Development ---
+dev-image: ## Build the Node container used for development
+	docker build -q --target dev -t forge-assets/node-dev service >/dev/null
+svc-install: dev-image ## Install the service's packages (pnpm, in a container)
+	$(DEV) pnpm install --frozen-lockfile
+svc-test: dev-image ## Run the automatic tests against a fake ComfyUI (no graphics card needed)
+	$(DEV) pnpm test
+svc-typecheck: dev-image ## Type-check the service
+	$(DEV) pnpm typecheck

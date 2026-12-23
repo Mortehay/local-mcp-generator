@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forge Assets</title>
+  <link rel="stylesheet" href="/ui/app.css">
+  <script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+  <section id="signin" class="signin" hidden>
+    <h1>Forge Assets</h1>
+    <form id="signin-form">
+      <label for="token">Token</label>
+      <input id="token" type="password" autocomplete="off" required placeholder="FORGE_TOKEN from .env on the asset computer">
+      <p class="hint">Kept only in this browser tab. Closing the tab forgets it.</p>
+      <button type="submit">Sign in</button>
+      <p id="signin-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <header class="top">
+      <strong>Forge Assets</strong>
+      <nav role="tablist">
+        <button role="tab" data-tab="generate" aria-selected="true">Generate</button>
+        <button role="tab" data-tab="history" aria-selected="false">History</button>
+        <button role="tab" data-tab="library" aria-selected="false">Library</button>
+      </nav>
+      <span id="status" class="status" aria-live="polite"></span>
+      <button id="signout" class="link">Sign out</button>
+    </header>
+
+    <main>
+      <section id="tab-generate" class="tab">
+        <form id="image-form" class="form">
+          <h2>New image</h2>
+          <div class="row">
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="rivet-beetle"></label>
+            <label>Kind
+              <select name="kind">
+                <option>creature</option><option>character</option><option>prop</option><option>vehicle</option>
+                <option>icon</option><option>background</option><option>story-panel</option><option>portrait</option>
+              </select>
+            </label>
+          </div>
+          <label>Prompt <textarea name="prompt" required minlength="3" maxlength="2000" rows="4" placeholder="a dog-sized beetle built from riveted brass plates…"></textarea></label>
+          <label>Leave out <input name="avoid" maxlength="500" placeholder="optional: text, extra legs"></label>
+          <label>References <input name="references" placeholder="optional, comma-separated: teo-sketch, teo@v001"></label>
+          <div class="row">
+            <label>Width <select name="width"><option>512</option><option>768</option><option selected>1024</option><option>1280</option><option>1536</option></select></label>
+            <label>Height <select name="height"><option>512</option><option>768</option><option selected>1024</option><option>1280</option><option>1536</option></select></label>
+            <label>Count <input name="count" type="number" min="1" max="8" value="1"></label>
+            <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
+          </div>
+          <div class="row">
+            <label class="check"><input name="transparent" type="checkbox"> Transparent background</label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> House style</label>
+          </div>
+          <button type="submit">Generate</button>
+          <p id="image-result" class="result" role="status"></p>
+        </form>
+
+        <form id="ref-form" class="form">
+          <h2>Upload a reference</h2>
+          <div class="row">
+            <label>Reference name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="teo-sketch"></label>
+            <label>File <input name="file" type="file" accept="image/png,image/webp,image/jpeg" required></label>
+          </div>
+          <button type="submit">Upload</button>
+          <p id="ref-result" class="result" role="status"></p>
+        </form>
+      </section>
+
+      <section id="tab-history" class="tab" hidden>
+        <div class="bar">
+          <h2>Jobs</h2>
+          <select id="job-state" aria-label="Filter by state">
+            <option value="">all states</option><option>queued</option><option>running</option><option>processing</option>
+            <option>done</option><option>failed</option><option>cancelled</option>
+          </select>
+        </div>
+        <table class="jobs">
+          <thead><tr><th>Submitted</th><th>Type</th><th>Name</th><th>State</th><th>Progress</th><th>Results</th><th></th></tr></thead>
+          <tbody id="jobs"></tbody>
+        </table>
+      </section>
+
+      <section id="tab-library" class="tab" hidden>
+        <div class="bar">
+          <h2>Library</h2>
+          <select id="lib-type" aria-label="Type"><option value="">all types</option><option>image</option><option>map</option><option>sound</option><option>music</option></select>
+          <select id="lib-status" aria-label="Status"><option value="">any status</option><option>new</option><option>approved</option><option>rejected</option></select>
+          <input id="lib-search" type="search" placeholder="search names" aria-label="Search names">
+        </div>
+        <div id="grid" class="grid"></div>
+      </section>
+    </main>
+
+    <dialog id="detail">
+      <form method="dialog" class="close"><button aria-label="Close">×</button></form>
+      <div id="detail-body"></div>
+    </dialog>
+  </div>
+</body>
+</html>

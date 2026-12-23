@@ -28,3 +28,37 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  forge:
+    build:
+      context: service
+      target: runtime
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    image: forge-assets/service:dev
+    container_name: forge-service
+    restart: unless-stopped
+    # Host networking so ufw rules apply; Docker-published ports would bypass them.
+    network_mode: host
+    environment:
+      FORGE_TOKEN: ${FORGE_TOKEN:-}
+      FORGE_HOST: ${FORGE_HOST:-}
+      FORGE_PORT: ${FORGE_PORT:-8765}
+      MCP_RECEIVERS: ${MCP_RECEIVERS:-}
+      JOB_TIMEOUT_MINUTES: ${JOB_TIMEOUT_MINUTES:-15}
+      COMFY_URL: http://127.0.0.1:8188
+      FORGE_DATA: /data
+      FORGE_WORKFLOWS: /app/workflows
+      FORGE_CONFIG: /app/config
+      COMFY_MODELS: /models
+      COMFY_OUTPUT: /comfy-output
+    volumes:
+      - ./data/forge:/data
+      - ./workflows:/app/workflows:ro
+      - ./config:/app/config:ro
+      - ./data/comfyui/models:/models:ro
+      - ./data/comfyui/output:/comfy-output
+    depends_on:
+      comfyui:
+        condition: service_healthy

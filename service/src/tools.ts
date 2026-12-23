@@ -1,0 +1,115 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
+import { type Forge, UserError } from "./forge.js";
+import { IMAGE_KINDS, ImageRequest } from "./image.js";
+import { NameTaken, NotFound } from "./library.js";
+import { log } from "./log.js";
+import { ASSET_TYPES, Name, Version } from "./names.js";
+
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+const text = (value: unknown): Content => ({ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) });
+
+/** Runs a tool body; expected problems become a plain message instead of a crash. */
+async function guard(tool: string, body: () => Promise<Content[]>) {
+  try {
+    return { content: await body() };
+  } catch (e) {
+    const known = e instanceof UserError || e instanceof NotFound || e instanceof NameTaken || e instanceof ComfyUnavailable || e instanceof ComfyJobError;
+    if (!known) log("tool.error", { tool, error: e instanceof Error ? e.stack : String(e) });
+    return { content: [text(known ? (e as Error).message : `Internal error in ${tool}: ${e instanceof Error ? e.message : String(e)}`)], isError: true };
+  }
+}
+
+export function createMcpServer(forge: Forge): McpServer {
+  const server = new McpServer({ name: "forge-assets", version: "0.1.0" }, {
+    instructions:
+      "Forge Assets makes game art and sound for Forge & Fender on the owner's own GPU. Generation is asynchronous: " +
+      "generate_* returns a job id; poll job_get every 10-30 s until the state is done, failed or cancelled. " +
+      "Download files from the links with the same Authorization header. Never approve assets on your own: only the owner decides.",
+  });
+
+  server.registerTool("service_status", {
+    title: "Service status",
+    description: "ComfyUI state, graphics card, free card memory and disk, which model files are present, and the job queue.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true },
+  }, async () => guard("service_status", async () => [text(await forge.status())]));
+
+  server.registerTool("generate_image", {
+    title: "Generate image",
+    description:
+      "Queue image generation with FLUX.2 klein 4B. Returns a job id at once; poll job_get. Each result becomes a new version " +
+      "(name@v001, v002, …); old versions are never overwritten. Kinds: " + IMAGE_KINDS.join(", ") + ". " +
+      "Typical time: about 8 s per 1024×1024 image once the model is loaded, about 60 s for the first one.",
+    inputSchema: ImageRequest,
+  }, async (args) => guard("generate_image", async () => {
+    const job = await forge.submitImage(args);
+    return [text({ jobId: job.id, state: job.state, seed: job.request.seed, next: "Call job_get with this jobId until it is done." })];
+  }));
+
+  server.registerTool("job_get", {
+    title: "Get job",
+    description: "State (queued, running, processing, done, failed, cancelled), progress, error, and the versions made so far.",
+    inputSchema: z.object({ jobId: z.uuid() }),
+    annotations: { readOnlyHint: true },
+  }, async ({ jobId }) => guard("job_get", async () => [text(forge.getJob(jobId))]));
+
+  server.registerTool("job_list", {
+    title: "List jobs",
+    description: "Recent jobs, newest first.",
+    inputSchema: z.object({
+      state: z.enum(["queued", "running", "processing", "done", "failed", "cancelled"]).optional(),
+      limit: z.number().int().min(1).max(100).default(20),
+    }),
+    annotations: { readOnlyHint: true },
+  }, async ({ state, limit }) => guard("job_list", async () => [text(forge.listJobs(state, limit))]));
+
+  server.registerTool("job_cancel", {
+    title: "Cancel job",
+    description: "Cancel a queued or running job. Versions already finished are kept. Returns the job's final state.",
+    inputSchema: z.object({ jobId: z.uuid() }),
+    annotations: { destructiveHint: false },
+  }, async ({ jobId }) => guard("job_cancel", async () => [text(await forge.cancelJob(jobId))]));
+
+  server.registerTool("asset_list", {
+    title: "List assets",
+    description: "Assets in the library with their versions and review status.",
+    inputSchema: z.object({
+      type: z.enum(ASSET_TYPES).optional(),
+      kind: z.string().max(32).optional(),
+      status: z.enum(["new", "approved", "rejected"]).optional(),
+      search: z.string().max(64).optional().describe("Part of a name"),
+    }),
+    annotations: { readOnlyHint: true },
+  }, async (f) => guard("asset_list", async () => [text(await forge.listAssets(f))]));
+
+  server.registerTool("asset_get", {
+    title: "Get asset",
+    description: "One version's record (prompt, seed, models, hashes), download links, and a preview picture of at most 768 px. " +
+      "Download links need the same Authorization header as MCP.",
+    inputSchema: z.object({ name: Name, version: Version }),
+    annotations: { readOnlyHint: true },
+  }, async ({ name, version }) => guard("asset_get", async () => {
+    const a = await forge.getAsset(name, version);
+    const out: Content[] = [text({ record: a.record, links: a.links })];
+    if (a.preview) out.push({ type: "image", data: a.preview.toString("base64"), mimeType: "image/webp" });
+    return out;
+  }));
+
+  server.registerTool("asset_review", {
+    title: "Record the owner's review",
+    description:
+      "Record the OWNER's decision on a version: approved or rejected, with an optional note. " +
+      "Only call this with a decision the owner has stated in this conversation. Never approve or reject anything " +
+      "on your own judgement, and never approve audio: you cannot hear it.",
+    inputSchema: z.object({
+      name: Name, version: Version,
+      status: z.enum(["approved", "rejected"]),
+      note: z.string().max(1000).optional(),
+    }),
+  }, async ({ name, version, status, note }) => guard("asset_review", async () => [text(await forge.review(name, version, status, note))]));
+
+  return server;
+}

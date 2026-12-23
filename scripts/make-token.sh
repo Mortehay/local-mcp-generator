@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Adds FORGE_TOKEN (32 random bytes) and FORGE_HOST to .env if they are missing. Never prints the token.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+touch .env
+chmod 600 .env
+# A last line without a newline would swallow the next key.
+[[ -s .env && $(tail -c1 .env) != "" ]] && echo >> .env
+
+if grep -qE '^FORGE_TOKEN=.{43,}' .env; then
+  echo "FORGE_TOKEN is already set in .env; leaving it unchanged."
+else
+  sed -i '/^FORGE_TOKEN=/d' .env
+  printf 'FORGE_TOKEN=%s\n' "$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
+  echo "FORGE_TOKEN written to .env (not shown). Copy it from there to the game computer."
+fi
+
+if grep -qE '^FORGE_HOST=.+' .env; then
+  echo "FORGE_HOST is already set: $(grep -E '^FORGE_HOST=' .env | cut -d= -f2)"
+else
+  host=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}')
+  [[ -n $host ]] || { echo "Could not find this computer's home-network address; add FORGE_HOST=... to .env yourself." >&2; exit 1; }
+  printf 'FORGE_HOST=%s\n' "$host" >> .env
+  echo "FORGE_HOST=$host written to .env. Reserve this address for this computer in your router so it does not change."
+fi
