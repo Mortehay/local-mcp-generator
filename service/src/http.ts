@@ -7,8 +7,9 @@ import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcon
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
+import { type Access, LISTS, type ListName } from "./access.js";
 import type { Config } from "./config.js";
-import { requestClient } from "./client.js";
+import { currentClient, requestClient } from "./client.js";
 import { type Forge, UserError } from "./forge.js";
 import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
@@ -58,6 +59,7 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
 function statusFor(e: unknown): [number, string] {
   if (e instanceof z.ZodError) return [400, e.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")];
   if (e instanceof UserError) return [400, e.message];
+  if (e instanceof AdminRefused) return [e.status, e.message];
   if (e instanceof NotFound) return [404, e.message];
   if (e instanceof NameTaken || e instanceof ReferenceConflict) return [409, e.message];
   if (e instanceof BadImage) return [415, e.message];
@@ -67,25 +69,40 @@ function statusFor(e: unknown): [number, string] {
   return [500, "Internal error. See the service log."];
 }
 
-/** Which addresses may reach a path: MCP receivers everything, web receivers all but /mcp. */
 /** A number from a query string, kept within limits; the fallback when missing or not a number. */
 function clampNumber(raw: string | null, min: number, max: number, fallback: number): number {
   const n = raw === null || raw === "" ? NaN : Number(raw);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
 
-export function accessCheck(config: Pick<Config, "host" | "receivers" | "webReceivers">): (ip: string, pathname: string) => boolean {
-  // This computer reaches its own LAN address from that same address.
-  const mcpIps = new Set(["127.0.0.1", "::1", config.host, ...config.receivers]);
-  const webIps = new Set([...mcpIps, ...config.webReceivers]);
-  return (ip, pathname) => (pathname === "/mcp" || pathname.startsWith("/mcp/") ? mcpIps : webIps).has(ip);
+class AdminRefused extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
 }
 
-export function createHttpServer(config: Config, forge: Forge, uiDir: string): Server {
-  const allowed = accessCheck(config);
-  const hostnames = [config.host, "localhost", "127.0.0.1"];
-  const validHost = hostHeaderValidation(hostnames);
-  const validOrigin = originValidation(hostnames);
+const AccessChange = z.object({ list: z.enum(LISTS), value: z.string().min(1).max(253), note: z.string().max(200).default("") });
+
+export function createHttpServer(config: Config, forge: Forge, uiDir: string, access: Access): Server {
+  // The Host and Origin checks take a fixed list, so they are rebuilt when the admin panel changes it.
+  let validHost = hostHeaderValidation(access.hostnames());
+  let validOrigin = originValidation(access.hostnames());
+  access.onChange(() => {
+    validHost = hostHeaderValidation(access.hostnames());
+    validOrigin = originValidation(access.hostnames());
+  });
+
+  /** The admin panel: only on this computer, and only with ADMIN_TOKEN on top of the usual token. */
+  const requireAdmin = (req: IncomingMessage) => {
+    if (!access.isThisComputer(currentClient())) {
+      throw new AdminRefused(403, `The admin panel works only on the asset computer itself. Open ${config.publicUrl}/ui/ there.`);
+    }
+    if (!config.adminToken) throw new AdminRefused(503, "The admin panel is off: there is no ADMIN_TOKEN in .env. Run make token, then make forge-restart.");
+    const given = req.headers["x-forge-admin"];
+    if (typeof given !== "string" || !timingSafeEqual(digest(given), digest(config.adminToken))) {
+      // Not 401: the page reads 401 as a wrong FORGE_TOKEN and signs out entirely.
+      throw new AdminRefused(403, "Wrong admin password. It is ADMIN_TOKEN in .env on the asset computer.");
+    }
+  };
+  const accessView = () => ({ port: config.port, lists: access.view() });
   const mcp = toNodeHandler(createMcpHandler(() => createMcpServer(forge)));
 
   const handle = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
@@ -149,6 +166,20 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string): S
     const json = async () => JSON.parse((await readBody(req, 1 << 20)).toString("utf8") || "{}");
     const [a, b, c, d] = parts;
     if (req.method === "GET" && a === "status") return send(res, 200, await forge.status());
+    if (a === "admin" && !b && req.method === "GET") {
+      return send(res, 200, { thisComputer: access.isThisComputer(currentClient()), configured: !!config.adminToken, url: `${config.publicUrl}/ui/` });
+    }
+    if (a === "admin" && b === "access" && !c && req.method === "GET") {
+      requireAdmin(req);
+      return send(res, 200, accessView());
+    }
+    if (a === "admin" && b === "access" && req.method === "POST" && (!c || c === "remove")) {
+      requireAdmin(req);
+      const body = AccessChange.parse(await json());
+      if (c === "remove") await access.remove(body.list as ListName, body.value);
+      else await access.add(body.list as ListName, body.value, body.note);
+      return send(res, 200, accessView());
+    }
     if (a === "jobs" && !b && req.method === "GET") {
       const state = url.searchParams.get("state") ?? undefined;
       return send(res, 200, forge.listJobs(state as never, Number(url.searchParams.get("limit") ?? 50)));
@@ -204,7 +235,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string): S
     const ip = (req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
     const url = new URL(req.url ?? "/", "http://forge.invalid");
     res.on("finish", () => log("http", { ip, method: req.method, path: url.pathname, status: res.statusCode, ms: Date.now() - started }));
-    if (!allowed(ip, url.pathname)) { res.writeHead(403).end(); return; }
+    if (!access.allowed(ip, url.pathname)) { res.writeHead(403).end(); return; }
     if (!validHost(req, res) || !validOrigin(req, res)) return;
     try {
       await requestClient.run(ip, () => handle(req, res, url));

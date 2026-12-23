@@ -14,6 +14,7 @@ make forge-logs
 
 ```bash
 make svc-test         # vitest against a fake ComfyUI and a throwaway Postgres container; no graphics card needed
+make svc-test ARGS='-t "admin"'   # only the tests whose name matches
 make svc-typecheck
 ```
 

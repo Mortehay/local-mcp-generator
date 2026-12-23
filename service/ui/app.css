@@ -124,3 +124,7 @@ svg .job:focus rect.hit { stroke: var(--accent); stroke-width: 2; }
 .tile span { color: var(--muted); font-size: .85rem; }
 table.num td:not(:first-child), table.num th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .loading { opacity: .55; transition: opacity .2s; }
+
+/* admin */
+.cmd { display: flex; gap: .4rem; align-items: center; margin-bottom: .2rem; }
+#admin-lists table { margin-bottom: .4rem; }

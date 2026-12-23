@@ -66,6 +66,7 @@ services:
     network_mode: host
     environment:
       FORGE_TOKEN: ${FORGE_TOKEN:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       FORGE_HOST: ${FORGE_HOST:-}
       FORGE_PORT: ${FORGE_PORT:-8765}
       MCP_RECEIVERS: ${MCP_RECEIVERS:-}

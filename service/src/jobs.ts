@@ -206,7 +206,8 @@ export class JobQueue {
       await this.finish(job, "done");
     } catch (e) {
       if (this.stopping.signal.aborted) return never();
-      const stopped = signal?.aborted || e instanceof DBOSErrors.DBOSWorkflowCancelledError;
+      // A cancel or time limit that lands as a step ends shows up as a conflict: the step can't be recorded.
+      const stopped = signal?.aborted || e instanceof DBOSErrors.DBOSWorkflowCancelledError || e instanceof DBOSErrors.DBOSWorkflowConflictError;
       if (stopped && job.cancelRequested) await this.finish(job, "cancelled");
       else if (stopped) await this.finish(job, "failed", this.timedOut());
       else await this.finish(job, "failed", explain(e));

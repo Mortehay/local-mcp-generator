@@ -83,14 +83,14 @@ forge-logs: ## Follow the service log (Ctrl+C to leave)
 forge-url: ## Print the web page and MCP addresses
 	@h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	echo "Web page: http://$$h:$$p/ui/"; echo "MCP:      http://$$h:$$p/mcp"
-firewall-help: ## Print the ufw commands that open the port to MCP_RECEIVERS and WEB_RECEIVERS only
+firewall-help: ## Print the ufw commands that open the port to the .env lists (the Admin tab shows them for its own entries)
 	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	for ip in $$(grep -E '^(MCP|WEB)_RECEIVERS=' .env | cut -d= -f2 | tr ',' ' '); do \
 	  echo "sudo ufw allow from $$ip to any port $$p proto tcp comment 'forge-assets'"; done
 firewall-allow: ## Open the service port to one computer: make firewall-allow IP=192.168.0.247 (asks for sudo)
 	@[ -n "$(IP)" ] || { echo "Say which computer: make firewall-allow IP=192.168.0.247"; exit 1; }
 	@python3 -I -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.is_private and not a.is_loopback else "IP must be a home-network address")' "$(IP)"
-	@grep -qE '^(MCP|WEB)_RECEIVERS=(.*,)?$(IP)(,.*)?$$' .env || echo "Note: $(IP) is not in MCP_RECEIVERS or WEB_RECEIVERS in .env, so the service will still refuse it. Add it to one and run: make forge-restart"
+	@grep -qE '^(MCP|WEB)_RECEIVERS=(.*,)?$(IP)(,.*)?$$' .env || grep -qF '"$(IP)"' data/forge/access.json 2>/dev/null || echo "Note: $(IP) is not allowed by the service yet, so it will still be refused. Add it in the web page's Admin tab."
 	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	sudo ufw allow from "$(IP)" to any port "$$p" proto tcp comment 'forge-assets' && \
 	sudo ufw status | grep -E "$$p|Status"
@@ -112,11 +112,11 @@ dev-image: ## Build the Node container used for development
 	docker build -q --target dev -t forge-assets/node-dev service >/dev/null
 svc-install: dev-image ## Install the service's packages (pnpm, in a container)
 	$(DEV) pnpm install --frozen-lockfile
-svc-test: dev-image ## Run the automatic tests against a fake ComfyUI and a throwaway Postgres (no graphics card needed)
+svc-test: dev-image ## Run the automatic tests against a fake ComfyUI and a throwaway Postgres; ARGS="-t cancel" runs matching tests only
 	@docker rm -f $(TEST_PG) >/dev/null 2>&1 || true
 	@docker run -d --rm --name $(TEST_PG) --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test postgres:17-alpine >/dev/null
 	@until docker exec $(TEST_PG) pg_isready -U test -h 127.0.0.1 >/dev/null 2>&1; do sleep 0.5; done
 	@docker run --rm -u $(UID):$(GID) -e HOME=/tmp --network container:$(TEST_PG) -e FORGE_TEST_DATABASE=postgresql://test:test@127.0.0.1:5432 \
-	  -v $(CURDIR):/repo -w /repo/service forge-assets/node-dev pnpm test; s=$$?; docker rm -f $(TEST_PG) >/dev/null; exit $$s
+	  -v $(CURDIR):/repo -w /repo/service forge-assets/node-dev pnpm test $(ARGS); s=$$?; docker rm -f $(TEST_PG) >/dev/null; exit $$s
 svc-typecheck: dev-image ## Type-check the service
 	$(DEV) pnpm typecheck

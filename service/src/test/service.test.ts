@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -8,7 +9,7 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { requestClient } from "../client.js";
 import { estimate } from "../estimate.js";
-import { accessCheck } from "../http.js";
+import { Access } from "../access.js";
 import { ImageRequest } from "../image.js";
 import type { Job } from "../jobs.js";
 import { startService } from "../main.js";
@@ -96,8 +97,10 @@ describe("configuration", () => {
     await expect(startService(env({ WEB_RECEIVERS: "laptop" }))).rejects.toThrow(/not an IP address: laptop/);
   });
 
-  it("lets web receivers use the page, API and files, but not MCP", () => {
-    const allowed = accessCheck({ host: "192.168.0.217", receivers: ["192.168.0.247"], webReceivers: ["192.168.0.30"] });
+  it("lets web receivers use the page, API and files, but not MCP", async () => {
+    const access = new Access({ host: "192.168.0.217", receivers: ["192.168.0.247"], webReceivers: ["192.168.0.30"], dataDir: path.join(tmp, "data") });
+    await access.start();
+    const allowed = (ip: string, p: string) => access.allowed(ip, p);
     for (const p of ["/ui/", "/api/assets", "/files/teo/v002/transparent.png", "/references/x"]) {
       expect(allowed("192.168.0.30", p), p).toBe(true);
       expect(allowed("192.168.0.247", p), p).toBe(true);
@@ -109,6 +112,7 @@ describe("configuration", () => {
       expect(allowed("127.0.0.1", p), p).toBe(true);
       expect(allowed("192.168.0.217", p), p).toBe(true);
     }
+    access.stop();
   });
 });
 
@@ -217,12 +221,14 @@ describe("jobs", () => {
   });
 
   it("survive a restart: the running job resumes at its unfinished version, and queued jobs follow", async () => {
-    // Long enough that the restart always lands while version 2 is being generated.
     comfy.delayMs = 1500;
     let c = await connect();
     const first = (await call(c, "generate_image", image("first", { count: 2 }))).data.jobId;
     const second = (await call(c, "generate_image", image("second"))).data.jobId;
-    for (let i = 0; i < 200 && (await call(c, "job_get", { jobId: first })).data.versions.length < 1; i++) await new Promise((r) => setTimeout(r, 20));
+    // Restart once version 2 has reached ComfyUI, so it is cut off mid-generation.
+    const sent = (suffix: string) => comfy.prompts.some((p) => JSON.stringify(p).includes(`forge/${first}/${suffix}"`));
+    for (let i = 0; i < 400 && !sent("1"); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(sent("1")).toBe(true);
     await c.close();
     await svc!.close();
     svc = await startService(env());
@@ -253,7 +259,8 @@ describe("jobs", () => {
     const running = (await call(c, "generate_image", image("long"))).data.jobId;
     const next = (await call(c, "generate_image", image("next"))).data.jobId;
     for (let i = 0; i < 200 && (await call(c, "job_get", { jobId: running })).data.state === "queued"; i++) await new Promise((r) => setTimeout(r, 20));
-    expect((await call(c, "job_cancel", { jobId: running })).data.state).toBe("cancelled");
+    const cancelled = (await call(c, "job_cancel", { jobId: running })).data;
+    expect(cancelled.state, cancelled.error).toBe("cancelled");
     comfy.delayMs = 50;
     expect((await waitJob(c, next)).state).toBe("done");
     await c.close();
@@ -404,6 +411,80 @@ describe("usage and timeline", () => {
     expect(done.jobs.map((j: any) => j.state)).toEqual(["done", "done"]);
     expect(done.jobs.every((j: any) => j.startedAt && j.finishedAt)).toBe(true);
     await c.close();
+  });
+});
+
+describe("admin panel", () => {
+  const ADMIN = "a".repeat(20) + randomBytes(24).toString("base64url");
+  const names: Record<string, string[]> = { "game-pc.lan": ["192.168.1.231"], "outside.example": ["93.184.216.34"] };
+  const fakeDns = async (name: string) => { if (!names[name]) throw new Error("ENOTFOUND"); return names[name]!; };
+  const newAccess = () => new Access({ host: "192.168.0.217", receivers: ["192.168.0.247"], webReceivers: [], dataDir: path.join(tmp, "data") }, fakeDns);
+
+  it("adds IPs and computer names that apply at once, keeps them across restarts, and never removes .env entries", async () => {
+    const access = newAccess();
+    await access.start();
+    await access.add("mcp", "Game-PC.lan", "game computer");
+    await access.add("web", "192.168.0.55", "");
+    expect(access.allowed("192.168.1.231", "/mcp")).toBe(true);
+    expect(access.allowed("192.168.0.55", "/ui/")).toBe(true);
+    expect(access.allowed("192.168.0.55", "/mcp")).toBe(false);
+    expect(access.view().mcp.find((r) => r.value === "game-pc.lan")).toMatchObject({ source: "panel", note: "game computer", addresses: ["192.168.1.231"], firewall: ["192.168.1.231"] });
+
+    await access.add("mcp", "outside.example", "");
+    await access.add("mcp", "missing.lan", "");
+    const rows = access.view().mcp;
+    expect(rows.find((r) => r.value === "outside.example")).toMatchObject({ addresses: [], error: expect.stringMatching(/public/) });
+    expect(rows.find((r) => r.value === "missing.lan")).toMatchObject({ addresses: [], error: expect.stringMatching(/can't be found/) });
+    expect(access.allowed("93.184.216.34", "/mcp")).toBe(false);
+
+    await expect(access.add("mcp", "8.8.8.8", "")).rejects.toThrow(/not a home-network address/);
+    await expect(access.add("mcp", "bad name!", "")).rejects.toThrow(/neither an IP address nor a computer name/);
+    await expect(access.add("mcp", "192.168.0.247", "")).rejects.toThrow(/already in this list/);
+    await expect(access.remove("mcp", "192.168.0.247")).rejects.toThrow(/comes from .env/);
+    access.stop();
+
+    const again = newAccess();
+    await again.start();
+    expect(again.allowed("192.168.1.231", "/mcp")).toBe(true);
+    await again.remove("mcp", "game-pc.lan");
+    expect(again.allowed("192.168.1.231", "/mcp")).toBe(false);
+    expect(again.isThisComputer("192.168.0.217")).toBe(true);
+    expect(again.isThisComputer("192.168.0.247")).toBe(false);
+    again.stop();
+  });
+
+  it("needs ADMIN_TOKEN on top of the usual token, and lets added names reach the service", async () => {
+    await svc!.close();
+    svc = await startService(env({ ADMIN_TOKEN: ADMIN }));
+    const admin = (path: string, init: RequestInit = {}, key = ADMIN) =>
+      fetch(`${base()}${path}`, { ...init, headers: { ...auth, "Content-Type": "application/json", "X-Forge-Admin": key, ...(init.headers ?? {}) } });
+    expect(await (await fetch(`${base()}/api/admin`, { headers: auth })).json()).toMatchObject({ thisComputer: true, configured: true });
+    expect((await fetch(`${base()}/api/admin/access`, { headers: auth })).status).toBe(403);
+    const wrong = await admin("/api/admin/access", {}, "wrong");
+    expect(wrong.status).toBe(403);
+    expect((await wrong.json()).error).toMatch(/Wrong admin password/);
+
+    const viaName = () => new Promise<number>((resolve, reject) => {
+      http.get({ host: "127.0.0.1", port: svc!.port, path: "/api/status", headers: { ...auth, Host: `forge.home:${svc!.port}` } }, (r) => { r.resume(); resolve(r.statusCode!); }).on("error", reject);
+    });
+    expect(await viaName()).toBe(403);
+    const added = await admin("/api/admin/access", { method: "POST", body: JSON.stringify({ list: "hostnames", value: "forge.home" }) });
+    expect(added.status).toBe(200);
+    expect((await added.json()).lists.hostnames.map((r: any) => r.value)).toContain("forge.home");
+    expect(await viaName()).toBe(200);
+
+    const removed = await admin("/api/admin/access/remove", { method: "POST", body: JSON.stringify({ list: "hostnames", value: "forge.home" }) });
+    expect(removed.status).toBe(200);
+    expect(await viaName()).toBe(403);
+    const refused = await admin("/api/admin/access", { method: "POST", body: JSON.stringify({ list: "mcp", value: "8.8.8.8" }) });
+    expect(refused.status).toBe(400);
+  });
+
+  it("is off without ADMIN_TOKEN", async () => {
+    expect(await (await fetch(`${base()}/api/admin`, { headers: auth })).json()).toMatchObject({ thisComputer: true, configured: false });
+    const r = await fetch(`${base()}/api/admin/access`, { headers: { ...auth, "X-Forge-Admin": "x" } });
+    expect(r.status).toBe(503);
+    expect((await r.json()).error).toMatch(/make token/);
   });
 });
 

@@ -4,6 +4,8 @@ import { z } from "zod";
 
 export interface Config {
   token: string;
+  /** Second secret for the admin panel; the panel is off without it. */
+  adminToken?: string;
   host: string;
   port: number;
   receivers: string[];
@@ -47,6 +49,7 @@ const ipList = z.string().transform((s, ctx) => {
 const EnvSchema = z.object({
   FORGE_TOKEN: z.string({ error: "FORGE_TOKEN is missing. Run `make token` on the asset computer." })
     .regex(/^[A-Za-z0-9_-]{43,}$/, "FORGE_TOKEN must be at least 32 random bytes (43+ URL-safe characters). Run `make token`."),
+  ADMIN_TOKEN: z.string().regex(/^[A-Za-z0-9_-]{43,}$/, "ADMIN_TOKEN must be at least 32 random bytes (43+ URL-safe characters). Run `make token`.").optional(),
   FORGE_HOST: z.string({ error: "FORGE_HOST is missing: set it to this computer's home-network address." })
     .refine((h) => isIP(h) !== 0 && isPrivateAddress(h), "FORGE_HOST must be a loopback or home-network IP, never a public one."),
   FORGE_PORT: z.coerce.number().int().min(0).max(65535).default(8765),
@@ -72,6 +75,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const e = r.data;
   return {
     token: e.FORGE_TOKEN,
+    adminToken: e.ADMIN_TOKEN,
     host: e.FORGE_HOST,
     port: e.FORGE_PORT,
     receivers: e.MCP_RECEIVERS,

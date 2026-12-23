@@ -55,7 +55,7 @@ const filePath = (name, version, file) => `/files/${name}/${version}/${file}`;
 
 // ---- sign-in ----
 function signOut(message = "") {
-  token = ""; sessionStorage.removeItem(KEY);
+  token = ""; sessionStorage.removeItem(KEY); sessionStorage.removeItem("forge-admin");
   for (const u of blobUrls.values()) URL.revokeObjectURL(u);
   blobUrls.clear();
   $("#app").hidden = true; $("#signin").hidden = false;
@@ -89,6 +89,7 @@ function show(name) {
   if (name === "library") loadLibrary();
   if (name === "queue") loadTimeline();
   if (name === "usage") loadUsage();
+  if (name === "admin") loadAdmin();
   hideTip();
 }
 
@@ -570,6 +571,106 @@ function drawDays() {
   });
   box.replaceChildren(svg);
 }
+
+// ---- admin ----
+const ADMIN_KEY = "forge-admin";
+const LIST_INFO = {
+  mcp: ["MCP and web page", "Computers that may use Claude's MCP connection and the web page."],
+  web: ["Web page only", "Computers that may open this page, its API and files, but not MCP."],
+  hostnames: ["Names this service is reached by", "Names that may appear in the address bar or MCP address, besides this computer's IP."],
+};
+const adminJson = (path, opts = {}) => json(path, { ...opts, headers: { "X-Forge-Admin": sessionStorage.getItem(ADMIN_KEY) || "", "Content-Type": "application/json", ...(opts.headers || {}) } });
+
+async function loadAdmin() {
+  const msg = $("#admin-message");
+  let info;
+  try { info = await json("/api/admin"); } catch (e) { msg.textContent = e.message; return; }
+  $("#admin-signin").hidden = true; $("#admin-body").hidden = true;
+  if (!info.thisComputer) { msg.textContent = `The admin panel works only on the asset computer itself. Open this page there, at ${info.url}.`; return; }
+  if (!info.configured) { msg.textContent = "The admin panel is off: there is no ADMIN_TOKEN in .env. Run make token, then make forge-restart."; return; }
+  msg.textContent = "";
+  if (!sessionStorage.getItem(ADMIN_KEY)) { $("#admin-signin").hidden = false; return; }
+  try { drawAdmin(await adminJson("/api/admin/access")); } catch (e) { adminSignOut(e.message); }
+}
+function adminSignOut(message) {
+  sessionStorage.removeItem(ADMIN_KEY);
+  $("#admin-body").hidden = true; $("#admin-signin").hidden = false;
+  $("#admin-error").textContent = message || "";
+}
+$("#admin-signin").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  sessionStorage.setItem(ADMIN_KEY, $("#admin-token").value.trim());
+  $("#admin-token").value = "";
+  try { drawAdmin(await adminJson("/api/admin/access")); $("#admin-signin").hidden = true; $("#admin-error").textContent = ""; } catch (err) { adminSignOut(err.message); }
+});
+
+/** The firewall command for each home-network address of an entry; names show the addresses they point to now. */
+function firewallLines(row, verb = "allow") {
+  return row.firewall.map((ip) => `make firewall-${verb} IP=${ip}`);
+}
+function copyButton(text) {
+  return h("button", { class: "small secondary", type: "button", onclick: async (e) => {
+    await navigator.clipboard.writeText(text).then(() => { e.target.textContent = "Copied"; }, () => { e.target.textContent = "Select and copy"; });
+  } }, "Copy");
+}
+
+function drawAdmin(data) {
+  $("#admin-body").hidden = false;
+  const blocks = Object.entries(LIST_INFO).map(([list, [title, about]]) => {
+    const rows = data.lists[list].map((r) => {
+      const fw = firewallLines(r);
+      return h("tr", {},
+        h("td", {}, h("span", { class: "mono" }, r.value), r.note ? h("div", { class: "hint" }, r.note) : null),
+        h("td", {}, r.source),
+        h("td", {},
+          list === "hostnames" || r.value === r.addresses[0] ? null : r.addresses.length ? r.addresses.join(", ") : null,
+          r.error ? h("div", { class: "err" }, r.error) : null),
+        h("td", {}, fw.map((line) => h("div", { class: "cmd" }, h("span", { class: "mono" }, line), copyButton(line)))),
+        h("td", {}, r.source === "panel" ? h("button", { class: "small secondary", onclick: () => removeEntry(list, r) }, "Remove") : null),
+      );
+    });
+    return h("div", {},
+      h("h2", { class: "sub" }, title), h("p", { class: "hint" }, about),
+      h("table", { class: "jobs" },
+        h("thead", {}, h("tr", {}, h("th", {}, "Address or name"), h("th", {}, "From"), h("th", {}, "Points to"), h("th", {}, "Firewall"), h("th", {}))),
+        h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", { colspan: 5, class: "empty" }, "Nothing here yet.")))));
+  });
+  $("#admin-lists").replaceChildren(...blocks);
+}
+
+async function removeEntry(list, row) {
+  if (!confirm(`Remove ${row.value} from "${LIST_INFO[list][0]}"? It loses access at once.`)) return;
+  const out = $("#admin-result");
+  try {
+    drawAdmin(await adminJson("/api/admin/access/remove", { method: "POST", body: JSON.stringify({ list, value: row.value }) }));
+    const fw = firewallLines(row, "remove");
+    out.className = "result";
+    out.textContent = `Removed ${row.value}.${fw.length ? ` To close the firewall for it too, run on this computer: ${fw.join("; ")}` : ""}`;
+  } catch (e) { out.className = "result bad"; out.textContent = e.message; }
+}
+
+$("#admin-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target), out = $("#admin-result");
+  const list = f.get("list");
+  try {
+    const data = await adminJson("/api/admin/access", { method: "POST", body: JSON.stringify({ list, value: f.get("value"), note: f.get("note") }) });
+    drawAdmin(data);
+    const value = String(f.get("value")).trim().toLowerCase().replace(/\.$/, "");
+    const row = data.lists[list].find((r) => r.value === value);
+    const fw = row ? firewallLines(row) : [];
+    out.className = row?.error ? "result bad" : "result";
+    out.textContent = [
+      `Added ${value}. It applies now.`,
+      row?.error ? `But the name ${row.error}.` : null,
+      fw.length ? `Run once on this computer so the firewall lets it in: ${fw.join("; ")}` : null,
+    ].filter(Boolean).join(" ");
+    e.target.reset();
+  } catch (err) {
+    if (err.message.startsWith("Wrong admin password")) adminSignOut(err.message);
+    out.className = "result bad"; out.textContent = err.message;
+  }
+});
 
 let resizeTimer;
 addEventListener("resize", () => {

@@ -9,6 +9,7 @@
 | The code, workflows and house style | the git repository | small | From git. Commit your changes, and push the repo to a private remote if you want a copy off this computer. |
 | Job history | `data/forge/jobs/` | tiny | Only history. Safe to skip. |
 | Usage log | `data/forge/usage.jsonl` | tiny | Only the Usage tab's figures. Safe to skip. |
+| Admin tab entries | `data/forge/access.json` | tiny | Add the computers again in the Admin tab. Worth backing up with `.env`. |
 | The queue database | `data/postgres/` | small | Not needed. Without it, jobs that were waiting or running are marked failed with a plain message; finished assets are unaffected. If you restore it, restore `.env` with it: the database only opens with the `POSTGRES_PASSWORD` it was created with. |
 | The models | `data/comfyui/models/` | about 26 GB | `make models`. It downloads the same files and checks each one's SHA-256. Stable Audio and T5Gemma need your Hugging Face account to have accepted their terms. |
 | ComfyUI's own output and temp files | `data/comfyui/output/`, `temp/`, `input/` | small | Not needed. The service copies everything it keeps into the library. |
@@ -43,7 +44,7 @@ rsync -a --info=progress2 data/comfyui/models/ /media/backup/forge-assets/models
 ## How to restore on a fresh disk
 
 1. Clone the repository and `cd` into it.
-2. Put `.env` back in the project root. Or run `make token` for a new token and database password, then add `HF_TOKEN`, `FORGE_HOST` and `MCP_RECEIVERS` by hand. With a new database password, start with an empty `data/postgres/`.
+2. Put `.env` back in the project root. Or run `make token` for a new token, admin password and database password, then add `HF_TOKEN`, `FORGE_HOST` and `MCP_RECEIVERS` by hand. With a new database password, start with an empty `data/postgres/`.
 3. `make dirs`
 4. Restore the library:
    ```bash

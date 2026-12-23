@@ -102,6 +102,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | `data/postgres/` | The job queue's database: order, checkpoints, time limits | no |
 | `data/forge/work/` | In-between files of running jobs; emptied when a job ends | no |
 | `data/forge/usage.jsonl` | One line per ComfyUI run, for the Usage tab | no |
+| `data/forge/access.json` | Addresses and names added in the Admin tab | no |
 | `data/comfyui/models/` | Models, about 26 GB, downloadable again | no |
 
 **House style.** Unless a request turns it off, the style texts are added to every prompt:
@@ -117,7 +118,8 @@ The service reads them at each job, so edits take effect without a restart.
 - Postgres listens on `127.0.0.1:5432` only, with a random password from `.env`.
 - The service listens on `FORGE_HOST:8765`, a home-network address.
 - Every request needs the token from `.env`. The service won't start without a token of at least 32 bytes.
-- Requests are refused when they come from an address not in `MCP_RECEIVERS` or `WEB_RECEIVERS`, or carry a foreign `Origin`. Addresses in `WEB_RECEIVERS` get the web page but not MCP.
+- Requests are refused when they come from an address the service doesn't allow, or carry a foreign `Host` or `Origin`. Allowed addresses come from `MCP_RECEIVERS` and `WEB_RECEIVERS` in `.env`, plus those added in the web page's Admin tab. "Web page only" addresses get the web page but not MCP.
+- The Admin tab works only on the asset computer itself, and needs `ADMIN_TOKEN` from `.env` on top of the normal token.
 - Names are checked, and every file path must stay inside the library.
 - The token is never logged.
 

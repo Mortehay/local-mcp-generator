@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Adds FORGE_TOKEN (32 random bytes), POSTGRES_PASSWORD and FORGE_HOST to .env if they are missing. Never prints secrets.
+# Adds FORGE_TOKEN and ADMIN_TOKEN (32 random bytes each), POSTGRES_PASSWORD and FORGE_HOST to .env if they are missing. Never prints secrets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 touch .env
@@ -13,6 +13,14 @@ else
   sed -i '/^FORGE_TOKEN=/d' .env
   printf 'FORGE_TOKEN=%s\n' "$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
   echo "FORGE_TOKEN written to .env (not shown). Copy it from there to the game computer."
+fi
+
+if grep -qE '^ADMIN_TOKEN=.{43,}' .env; then
+  echo "ADMIN_TOKEN is already set in .env; leaving it unchanged."
+else
+  sed -i '/^ADMIN_TOKEN=/d' .env
+  printf 'ADMIN_TOKEN=%s\n' "$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env
+  echo "ADMIN_TOKEN written to .env (not shown). It opens the Admin tab, only on this computer."
 fi
 
 if grep -qE '^POSTGRES_PASSWORD=.{32,}' .env; then

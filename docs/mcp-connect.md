@@ -35,7 +35,7 @@ This runs `sudo ufw allow from 192.168.0.247 to any port 8765 proto tcp comment 
 - a missing IP;
 - a public or loopback address.
 
-It also warns you if the IP isn't in `MCP_RECEIVERS`.
+It also warns you if the service doesn't allow the IP yet: it isn't in the `.env` lists or the Admin tab.
 
 Related commands:
 
@@ -43,16 +43,17 @@ Related commands:
 |---|---|
 | See the current rules for the port | `make firewall-status` |
 | Close the port for a computer | `make firewall-remove IP=192.168.0.247` |
-| Print the commands for every address in `MCP_RECEIVERS` | `make firewall-help` |
+| Print the commands for every address in the `.env` lists | `make firewall-help` |
 
 Two layers protect the service:
 - the firewall lets only the listed computers reach port 8765;
-- the service itself refuses any address that isn't in `MCP_RECEIVERS` in [.env](../.env), even if the firewall lets it through.
+- the service itself refuses any address it doesn't allow, even if the firewall lets it through.
 
-**To add another computer:**
-1. Add its address to `MCP_RECEIVERS`, separated by a comma: `MCP_RECEIVERS=192.168.0.247,192.168.0.250`.
-2. Run `make forge-restart`.
-3. Run `make firewall-allow IP=192.168.0.250`.
+**To add another computer,** use the web page's **Admin** tab on the asset computer (see [Admin tab](#admin-tab) below):
+1. Add its IP address or computer name to "MCP and web page".
+2. Run the `make firewall-allow IP=…` command the tab shows.
+
+The `.env` lists `MCP_RECEIVERS` and `WEB_RECEIVERS` still work as a fixed base: the Admin tab shows them but can't remove them. Changing them needs `make forge-restart`.
 
 Never open port 8188. ComfyUI has no login and listens on `127.0.0.1` only.
 
@@ -133,7 +134,7 @@ Which option to use:
 |---|---|
 | Connection refused or timed out | Firewall rule missing (step 2), or the service is stopped (`make forge-up`) |
 | `401` | Wrong token, or extra spaces or quotes around it |
-| `403` | The game computer's address isn't in `MCP_RECEIVERS`, or its address changed |
+| `403` | The game computer's address isn't allowed (Admin tab or `MCP_RECEIVERS`), or its address changed |
 | "ComfyUI is not running" | Run `make comfy-up` on the asset computer |
 
 Run `make forge-logs` on the asset computer to see each request with its address and status. The token is never logged.
@@ -143,26 +144,49 @@ Run `make forge-logs` on the asset computer to see each request with its address
 Open `http://192.168.0.217:8765/ui/` on the asset computer or the game computer, and paste the token. `make forge-url` prints the address.
 
 **To open the page from another device,** such as a laptop or phone, without giving it MCP:
-1. Add its address to `WEB_RECEIVERS` in [.env](../.env), separated by commas: `WEB_RECEIVERS=192.168.0.30,192.168.0.31`.
-2. Run `make forge-restart`.
-3. Run `make firewall-allow IP=192.168.0.30`.
-4. Open the page on that device and paste the token.
+1. In the Admin tab, add its address or name to "Web page only".
+2. Run the `make firewall-allow IP=…` command the tab shows.
+3. Open the page on that device and paste the token.
 
 The two lists work like this:
 
-| List | Web page, its actions, file downloads and uploads | MCP (`/mcp`) |
+| List (Admin tab / `.env`) | Web page, its actions, file downloads and uploads | MCP (`/mcp`) |
 |---|---|---|
-| `MCP_RECEIVERS` | yes | yes |
-| `WEB_RECEIVERS` | yes | no, refused with `403` |
+| "MCP and web page" / `MCP_RECEIVERS` | yes | yes |
+| "Web page only" / `WEB_RECEIVERS` | yes | no, refused with `403` |
 
 Both still need the token. The page can do everything MCP can (generate, review, mirror), so only list devices you trust.
 
-Give each device a fixed address in your router. If its address changes, the service refuses it until you update the list. The page has three tabs:
+Give each device a fixed address in your router, or add it by computer name. If its address changes, the service refuses it until you update the list. The page has these tabs:
 - **Generate:** a form for new images, plus reference uploads.
+- **Queue:** a live timeline of waiting and running jobs.
 - **History:** every job, from you or the assistant, with its state, errors and thumbnails.
 - **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject.
+- **Usage:** card time, runs, model loads and output, per model, per computer and per day.
+- **Admin:** who may use the service; see below.
 
 The token is kept only for that browser tab.
+
+### Admin tab
+
+The Admin tab decides who may use the service. It works only on the asset computer itself, and needs a second password: `ADMIN_TOKEN` in [.env](../.env). `make token` creates it. A laptop that has the normal token still can't change who is allowed.
+
+It has three lists. Changes apply at once, with no restart.
+
+| List | What it allows |
+|---|---|
+| MCP and web page | Computers that may use MCP and the web page |
+| Web page only | Computers that may use the web page, its API and files, but not MCP |
+| Names this service is reached by | Names other than `192.168.0.217` that may appear in the address, for example `forge.home` if your router gives the asset computer that name |
+
+The first two lists take IP addresses or computer names, for example `game-pc.lan`:
+- A name is looked up every minute. The service then allows the home-network addresses it points to.
+- A name that points to a public address is refused.
+- `.local` names usually can't be looked up from inside Docker. Use your router's DNS names instead.
+
+The firewall only takes IP addresses. For each address, the tab shows the `make firewall-allow IP=…` command to run once on the asset computer. If a name starts pointing to a new address, run the command again for that address.
+
+Entries added in the tab are kept in `data/forge/access.json`. Entries from `.env` and the built-in ones are shown, but can only be changed in `.env`.
 
 ## 5. Files over HTTP
 

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Access } from "./access.js";
 import { Comfy } from "./comfy.js";
 import { loadConfig } from "./config.js";
 import { Engine } from "./engine.js";
@@ -31,7 +32,9 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   await queue.start();
   const forge = new Forge(engine, queue, library, refs);
   const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
-  const server = createHttpServer(config, forge, uiDir);
+  const access = new Access(config);
+  await access.start();
+  const server = createHttpServer(config, forge, uiDir, access);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(config.port, config.host, resolve);
@@ -47,6 +50,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
       server.closeAllConnections();
       await closed;
       await queue.stop();
+      access.stop();
       log("stopped", {});
     },
   };

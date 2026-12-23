@@ -28,6 +28,7 @@
         <button role="tab" data-tab="history" aria-selected="false">History</button>
         <button role="tab" data-tab="library" aria-selected="false">Library</button>
         <button role="tab" data-tab="usage" aria-selected="false">Usage</button>
+        <button role="tab" data-tab="admin" aria-selected="false">Admin</button>
       </nav>
       <span id="status" class="status" aria-live="polite"></span>
       <button id="signout" class="link">Sign out</button>
@@ -236,6 +237,37 @@
           <th>Computer</th><th>Jobs</th><th>Done</th><th>Failed</th><th>Cancelled</th><th>Versions</th><th>Card time</th><th>Average wait</th><th>Longest wait</th>
         </tr></thead><tbody id="usage-clients"></tbody></table>
         <p id="usage-note" class="hint"></p>
+      </section>
+      <section id="tab-admin" class="tab" hidden>
+        <div class="bar"><h2>Admin: who can use the service</h2></div>
+        <p id="admin-message" class="hint"></p>
+        <form id="admin-signin" class="form" hidden>
+          <label for="admin-token">Admin password</label>
+          <input id="admin-token" type="password" autocomplete="off" required placeholder="ADMIN_TOKEN from .env on this computer">
+          <p class="hint">Kept only in this browser tab. Closing the tab forgets it.</p>
+          <button type="submit">Open admin panel</button>
+          <p id="admin-error" class="error" role="alert"></p>
+        </form>
+        <div id="admin-body" hidden>
+          <form id="admin-add" class="form">
+            <h2>Add</h2>
+            <div class="row">
+              <label>List
+                <select name="list">
+                  <option value="mcp">MCP and web page</option>
+                  <option value="web">Web page only</option>
+                  <option value="hostnames">Names this service is reached by</option>
+                </select>
+              </label>
+              <label>IP address or computer name <input name="value" required maxlength="253" placeholder="192.168.0.42 or game-pc.lan"></label>
+              <label>Note <input name="note" maxlength="200" placeholder="whose computer"></label>
+            </div>
+            <button type="submit">Add</button>
+            <p id="admin-result" class="result" role="status"></p>
+          </form>
+          <div id="admin-lists"></div>
+          <p class="hint">Changes apply at once, without a restart. Entries from .env and the built-in ones can only be changed in .env, followed by <span class="mono">make forge-restart</span>. Computer names are looked up every minute and let in only home-network addresses. The firewall lets in single IP addresses only: run the shown command once on this computer for each new address.</p>
+        </div>
       </section>
     </main>
     <div id="tip" class="tip" role="tooltip" hidden></div>
