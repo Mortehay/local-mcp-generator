@@ -1,0 +1,30 @@
+name: forge-assets
+
+services:
+  comfyui:
+    build:
+      context: docker/comfyui
+      args:
+        COMFY_REF: v0.49.0
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    image: forge-assets/comfyui:v0.49.0
+    container_name: forge-comfyui
+    restart: unless-stopped
+    # Never publish on a network address: ComfyUI has no login.
+    ports:
+      - "127.0.0.1:8188:8188"
+    volumes:
+      - ./data/comfyui/models:/opt/ComfyUI/models
+      - ./data/comfyui/output:/data/output
+      - ./data/comfyui/input:/data/input
+      - ./data/comfyui/user:/data/user
+      - ./data/comfyui/temp:/data/temp
+    shm_size: 2gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
