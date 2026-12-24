@@ -547,15 +547,17 @@ async function loadUsage() {
   const made = (m) => [
     m.images ? `${m.images} image${m.images > 1 ? "s" : ""}` : null,
     m.audioSeconds ? `${duration(m.audioSeconds)} of audio` : null,
-    m.audioCodes ? `${m.audioCodes.toLocaleString()} audio codes` : null,
-    m.tokensOut ? `${m.tokensOut.toLocaleString()} tokens written, ${m.tokensIn.toLocaleString()} read` : null,
   ].filter(Boolean).join(" · ") || "–";
+  // Language models: the Qwen text models, and ACE-Step's planner, whose tokens are audio codes.
+  const tokens = (m) => m.tokensOut
+    ? [`${m.tokensOut.toLocaleString()} written`, h("div", { class: "hint" }, `${m.tokensIn.toLocaleString()} read`)]
+    : m.audioCodes ? [`${m.audioCodes.toLocaleString()} written`, h("div", { class: "hint" }, "audio codes")] : "–";
   $("#usage-models").replaceChildren(...(u.models.length ? u.models.map((m) => h("tr", {},
     h("td", { title: m.files.join("\n") }, swatch(modelSlot(m.model)), m.model),
     h("td", {}, String(m.runs)), h("td", {}, duration(m.gpuSeconds), m.device === "processor" ? h("div", { class: "hint" }, "on the processor") : null), h("td", {}, duration(m.averageSeconds)),
     h("td", {}, String(m.loads)), h("td", {}, m.loadSeconds == null ? "–" : `about ${duration(m.loadSeconds)}`),
-    h("td", {}, made(m)), h("td", {}, String(m.failed)),
-  )) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No model runs in this period."))]));
+    h("td", {}, tokens(m)), h("td", {}, made(m)), h("td", {}, String(m.failed)),
+  )) : [h("tr", {}, h("td", { colspan: 9, class: "empty" }, "No model runs in this period."))]));
   $("#usage-clients").replaceChildren(...(u.clients.length ? u.clients.map((c) => h("tr", {},
     h("td", {}, c.client), h("td", {}, String(c.jobs)), h("td", {}, String(c.done)), h("td", {}, String(c.failed)), h("td", {}, String(c.cancelled)),
     h("td", {}, String(c.versions)), h("td", {}, duration(c.gpuSeconds)), h("td", {}, duration(c.averageWaitSeconds)), h("td", {}, duration(c.longestWaitSeconds)),
