@@ -145,3 +145,11 @@ table.num td:not(:first-child), table.num th:not(:first-child) { text-align: rig
 #admin-lists table { margin-bottom: .4rem; }
 svg .seg.clickable { cursor: pointer; }
 .panel .bar { margin-bottom: .4rem; }
+
+/* actions */
+.source { display: inline-block; border: 1px solid var(--line); border-left: 4px solid var(--c-other); border-radius: 3px; padding: 0 .4rem; font-size: .85rem; white-space: nowrap; }
+.source.mcp { border-left-color: var(--c1); }
+.source.web { border-left-color: var(--c3); }
+.source.direct { border-left-color: var(--c2); }
+.source.script { border-left-color: var(--c4); }
+.links { display: flex; flex-wrap: wrap; gap: 0 .5rem; max-width: 12rem; }

@@ -14,7 +14,8 @@ export class FakeComfy {
   prompts: Record<string, unknown>[] = [];
   frees = 0;
   interrupts = 0;
-  private history: Record<string, unknown> = {};
+  private history: Record<string, any> = {};
+  private running = new Map<string, unknown[]>();
   private images = new Map<string, Buffer>();
   private n = 0;
 
@@ -32,12 +33,20 @@ export class FakeComfy {
       const json = (v: unknown, status = 200) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(v)); };
       if (url.pathname === "/system_stats") return json({ system: { comfyui_version: "fake", pytorch_version: "fake" }, devices: [{ name: "Fake GPU", vram_total: 12 * 2 ** 30, vram_free: 10 * 2 ** 30 }] });
       if (url.pathname === "/prompt" && req.method === "POST") {
-        const { prompt } = JSON.parse((await body()).toString());
+        const { prompt, client_id } = JSON.parse((await body()).toString());
         const id = `p${++this.n}`;
         this.prompts.push(prompt);
-        void this.execute(id, prompt);
+        const entry = [this.n, id, prompt, { client_id, create_time: Date.now() }];
+        this.running.set(id, entry);
+        void this.execute(id, prompt).then(() => {
+          this.running.delete(id);
+          this.history[id].prompt = entry;
+          this.history[id].status.messages.push(["execution_success", { timestamp: Date.now() }]);
+        });
         return json({ prompt_id: id, number: this.n });
       }
+      if (url.pathname === "/queue") return json({ queue_running: [...this.running.values()], queue_pending: [] });
+      if (url.pathname === "/history" && req.method === "GET") return json(Object.fromEntries(Object.entries(this.history).filter(([, e]) => e.prompt)));
       if (url.pathname.startsWith("/history/")) {
         const id = url.pathname.slice(9);
         return json(this.history[id] ? { [id]: this.history[id] } : {});

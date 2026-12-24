@@ -17,7 +17,7 @@ function h(tag, attrs = {}, ...children) {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+  const res = await fetch(path, { ...opts, headers: { Authorization: `Bearer ${token}`, "X-Forge-Page": "1", ...(opts.headers || {}) } });
   if (res.status === 401) { signOut("The token was refused."); throw new Error("signed out"); }
   return res;
 }
@@ -88,6 +88,7 @@ function show(name) {
   if (name === "history") loadJobs();
   if (name === "library") loadLibrary();
   if (name === "queue") loadTimeline();
+  if (name === "actions") loadActions();
   if (name === "usage") loadUsage();
   if (name === "lore") loadLore();
   if (name === "admin") loadAdmin();
@@ -105,7 +106,7 @@ async function loadStatus() {
       el.append(`ComfyUI ${s.comfyui.version} · ${d ? `${d.vramFreeGiB} of ${d.vramTotalGiB} GiB card memory free` : "no card"}`);
     }
     const run = s.queue.running;
-    el.append(` · ${run ? `running: ${run.step}` : "idle"}${s.queue.waiting ? ` · ${s.queue.waiting} waiting` : ""} · disk ${s.disk.freeGiB} GiB free`);
+    el.append(` · ${run ? `running: ${run.step}` : s.queue.direct ? "busy with a direct ComfyUI run" : "idle"}${s.queue.waiting ? ` · ${s.queue.waiting} waiting` : ""} · disk ${s.disk.freeGiB} GiB free`);
   } catch { /* shown on next tick */ }
 }
 
@@ -253,6 +254,42 @@ async function loadJobs() {
 }
 $("#job-state").addEventListener("change", loadJobs);
 
+// ---- actions ----
+const SOURCES = {
+  mcp: ["MCP", "Asked for by an AI through MCP"],
+  web: ["Web page", "Done on this web page"],
+  script: ["Script", "Another program using the service's web address, such as a file upload"],
+  direct: ["Direct", "Sent straight to ComfyUI, past the service"],
+  unknown: ["Not recorded", "From before the service recorded where things came from"],
+};
+let actTimer;
+async function loadActions() {
+  clearTimeout(actTimer);
+  let data;
+  try { data = await json(`/api/actions?hours=${$("#act-hours").value}&source=${$("#act-source").value}`); } catch { return; }
+  const rows = data.actions.map((a) => {
+    const [label, about] = SOURCES[a.source || "unknown"];
+    const at = /^(.+)@(v\d+)$/.exec(a.target || "");
+    const target = at ? h("button", { class: "link", onclick: () => openAsset(at[1], at[2]) }, a.target) : a.target || "";
+    const secs = a.finishedAt ? (Date.parse(a.finishedAt) - Date.parse(a.at)) / 1000 : null;
+    return h("tr", {},
+      h("td", {}, when(a.at)),
+      h("td", {}, h("span", { class: `source ${a.source || "unknown"}`, title: about }, label), a.client ? h("div", { class: "hint" }, a.client) : null),
+      h("td", {}, a.action, a.detail ? h("div", { class: "hint" }, a.detail) : null),
+      h("td", {}, target),
+      h("td", {}, h("span", { class: `state ${a.state}` }, a.state), a.error ? h("div", { class: "err" }, a.error) : null),
+      h("td", {}, secs == null ? "" : secs < 1 ? "under 1 s" : duration(secs)),
+      h("td", {}, h("div", { class: "links" }, (a.versions || []).map((v) => h("button", { class: "link", onclick: () => openAsset(v.name, v.version) }, v.version))),
+        a.result?.lore ? h("button", { class: "link", onclick: () => { show("lore"); openLore(a.result.lore); } }, "lore entry") : null),
+    );
+  });
+  $("#actions").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "Nothing in this period."))]));
+  $("#act-note").textContent = data.total > data.actions.length ? `Showing the newest ${data.actions.length} of ${data.total}.` : "";
+  if (tab === "actions") actTimer = setTimeout(loadActions, data.actions.some(isActive) ? 3000 : 10000);
+}
+$("#act-hours").addEventListener("change", loadActions);
+$("#act-source").addEventListener("change", loadActions);
+
 // ---- library ----
 async function loadLibrary() {
   const q = new URLSearchParams();
@@ -372,7 +409,7 @@ function sv(tag, attrs = {}, ...children) {
   return el;
 }
 // Colors are fixed slots: SVG takes them as fill/stroke values, HTML as classes (the page allows no inline styles).
-const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", lore: "other" };
+const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", lore: "other", direct: "other" };
 const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5"];
 const modelSlot = (m) => (MODELS.includes(m) ? String(MODELS.indexOf(m) + 1) : "other");
 const fill = (slot) => `var(--c${slot === "other" ? "-other" : slot})`;

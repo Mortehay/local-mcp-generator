@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import type { MusicRequest, SoundRequest } from "./audio-jobs.js";
-import { currentClient } from "./client.js";
+import type { ActionLog, ActionState } from "./actions.js";
+import { currentClient, currentSource, type Source } from "./client.js";
 import { ComfyUnavailable } from "./comfy.js";
 import type { Engine } from "./engine.js";
 import { checkAgainSeconds, estimate } from "./estimate.js";
@@ -28,6 +29,7 @@ export class Forge {
     readonly library: Library,
     readonly refs: References,
     readonly imaginer: Imaginer,
+    readonly actions: ActionLog,
   ) {}
 
   private get publicUrl() { return this.engine.config.publicUrl; }
@@ -64,7 +66,7 @@ export class Forge {
     };
     return {
       comfyui: comfy, textModels, disk, models,
-      queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null },
+      queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
       available: ["image", "map", "sound", "music", ...(text ? ["text"] : [])],
     };
   }
@@ -87,7 +89,7 @@ export class Forge {
     await this.library.assertNameFree(req.name, "image");
     for (const id of req.references ?? []) await this.refs.load(id);
     const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit("image", request, req.count, currentClient());
+    return this.queue.submit("image", request, req.count, currentClient(), currentSource());
   }
 
   async submitMap(req: MapRequest): Promise<Job> {
@@ -95,7 +97,7 @@ export class Forge {
     await this.requireText(req);
     await this.library.assertNameFree(req.name, "map");
     const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit("map", request, req.count, currentClient());
+    return this.queue.submit("map", request, req.count, currentClient(), currentSource());
   }
 
   async submitSound(req: SoundRequest): Promise<Job> {
@@ -111,14 +113,14 @@ export class Forge {
     await this.requireText(req);
     await this.library.assertNameFree(req.name, type);
     const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit(type, request, req.count, currentClient());
+    return this.queue.submit(type, request, req.count, currentClient(), currentSource());
   }
 
   jobView(job: Job) {
     const q = estimate(job, this.queue.running(), this.queue.waiting(), this.engine.currentGroup);
     return {
       id: job.id, type: job.type, state: job.state, error: job.error,
-      client: job.client,
+      client: job.client, source: job.source,
       progress: job.progress,
       ...(q ? { queue: q, checkAgainInSeconds: checkAgainSeconds(q.estimatedFinishSeconds) } : {}),
       versions: job.versions.map((v) => {
@@ -142,7 +144,7 @@ export class Forge {
   }
 
   /** Jobs that waited or ran in the last `hours`, plus everything not finished, for the queue timeline. */
-  timeline(hours: number) {
+  async timeline(hours: number) {
     const now = Date.now(), from = now - hours * 3_600_000;
     const active = (j: Job) => !j.finishedAt || Date.parse(j.finishedAt) >= from;
     const jobs = this.queue.list(undefined, Number.MAX_SAFE_INTEGER).filter(active).map((j) => {
@@ -154,7 +156,31 @@ export class Forge {
         createdAt: v.createdAt, startedAt: v.startedAt, finishedAt: v.finishedAt, versions: v.versions,
       };
     });
-    return { now: new Date(now).toISOString(), from: new Date(from).toISOString(), jobs };
+    const direct = (await this.actions.all()).filter((a) => a.source === "direct" && (!a.finishedAt || Date.parse(a.finishedAt) >= from)).map((a) => ({
+      id: a.promptId!, type: "direct", state: a.state, client: "ComfyUI direct", name: a.target, kind: a.detail, count: 1,
+      step: "running outside the service", done: 0, error: a.error,
+      createdAt: a.at, startedAt: a.state === "queued" ? undefined : a.at, finishedAt: a.finishedAt, versions: [],
+    }));
+    return { now: new Date(now).toISOString(), from: new Date(from).toISOString(), jobs: [...jobs, ...direct] };
+  }
+
+  /** What anybody did in the last `hours`, newest first: jobs, other changes, and runs sent straight to ComfyUI. */
+  async listActions(hours: number, source?: Source | "direct" | "unknown", limit = 300) {
+    const from = Date.now() - hours * 3_600_000;
+    const jobs = this.queue.list(undefined, Number.MAX_SAFE_INTEGER).map((j) => {
+      const r = j.request as { name?: string; kind?: string; count?: number };
+      const v = this.jobView(j);
+      return {
+        at: j.createdAt, finishedAt: j.finishedAt, source: j.source as Source | "direct" | undefined, client: j.client, action: `generate ${j.type}`,
+        target: r.name, detail: [r.kind, (r.count ?? 1) > 1 ? `×${r.count}` : ""].filter(Boolean).join(" "), state: j.state as ActionState,
+        error: j.error, jobId: j.id, versions: v.versions, result: v.result,
+      };
+    });
+    const rows = [...jobs, ...(await this.actions.all())]
+      .filter((a) => !a.finishedAt || Date.parse(a.finishedAt) >= from)
+      .filter((a) => !source || (a.source ?? "unknown") === source)
+      .sort((a, b) => b.at.localeCompare(a.at));
+    return { total: rows.length, actions: rows.slice(0, limit) };
   }
 
   /** Usage per model, per client and per day; `days` 0 means everything logged. */
@@ -164,14 +190,15 @@ export class Forge {
   }
 
   async cancelJob(id: string) {
-    const job = await this.queue.cancel(id);
-    if (!job) throw new UserError(`No job with id ${id}.`);
-    return this.jobView(job);
+    const known = this.queue.get(id);
+    if (!known) throw new UserError(`No job with id ${id}.`);
+    const job = await this.actions.record("cancel job", known.request.name as string | undefined, () => this.queue.cancel(id), known.type);
+    return this.jobView(job!);
   }
 
   /** Long prompts from a short idea, written now (not queued); waits at most a minute for the text model to be free. */
   async expand(req: ExpandRequest) {
-    return { prompts: await this.imaginer.expand(req, { waitMs: 60_000 }) };
+    return this.actions.record("expand prompt", undefined, async () => ({ prompts: await this.imaginer.expand(req, { waitMs: 60_000 }) }), `${req.type}: ${req.prompt.slice(0, 80)}`);
   }
 
   async listLore() {
@@ -183,18 +210,18 @@ export class Forge {
   }
 
   writeLore(input: LoreEntryInput) {
-    return this.imaginer.lore.write(input, "owner");
+    return this.actions.record("write lore", input.name, () => this.imaginer.lore.write(input, "owner"), input.kind);
   }
 
   removeLore(name: string) {
-    return this.imaginer.lore.remove(name);
+    return this.actions.record("delete lore", name, () => this.imaginer.lore.remove(name));
   }
 
   /** Queues the lore model writing a new entry. It shares the queue so it never competes with a job for memory. */
   async submitLore(req: LoreRequest): Promise<Job> {
     if (await this.imaginer.lore.exists(req.name)) throw new UserError(`A lore entry named "${req.name}" already exists. Pick another name, or change it with lore_write.`);
     if (!(await this.imaginer.llm.models())) throw new UserError(`The text model server isn't running at ${this.imaginer.llm.url}. Start it with make forge-up on the asset computer.`);
-    return this.queue.submit("lore", req, 1, currentClient());
+    return this.queue.submit("lore", req, 1, currentClient(), currentSource());
   }
 
   async listAssets(filter: { type?: AssetType; kind?: string; status?: AssetStatus; search?: string }) {
@@ -222,11 +249,15 @@ export class Forge {
   }
 
   review(name: string, version: string, status: "approved" | "rejected", note?: string) {
-    return this.library.review(name, version, status, note);
+    return this.actions.record(status === "approved" ? "approve" : "reject", `${name}@${version}`, () => this.library.review(name, version, status, note), note);
   }
 
   /** Makes the next version of an image as a left-right flip of an existing one. The source stays as it is. */
-  async mirror(name: string, version: string): Promise<AssetRecord> {
+  mirror(name: string, version: string): Promise<AssetRecord> {
+    return this.actions.record("mirror image", `${name}@${version}`, () => this.makeMirror(name, version));
+  }
+
+  private async makeMirror(name: string, version: string): Promise<AssetRecord> {
     const { record, dir: src } = await this.library.record(name, version);
     if (record.type !== "image") throw new UserError(`Only images can be mirrored; "${name}" is a ${record.type}.`);
     const { version: next, dir } = await this.library.newVersion(record.type, name);

@@ -34,11 +34,14 @@ const NAMES: [RegExp, string][] = [
   [/birefnet/i, "BiRefNet"],
   [/ace_step/i, "ACE-Step 1.5"],
   [/stable_audio/i, "Stable Audio 3 small SFX"],
+  [/qwen_image_edit/i, "Qwen-Image-Edit 2511"],
+  [/wan2\.2_i2v/i, "Wan 2.2 14B"],
 ];
+/** The first folder with a match wins, so a run that also cuts out the background is named after what drew it. */
 const MAIN_DIRS = ["diffusion_models/", "checkpoints/", "background_removal/"];
 
 export function mainModel(files: string[]): string {
-  const main = files.find((f) => MAIN_DIRS.some((d) => f.startsWith(d))) ?? files[0];
+  const main = MAIN_DIRS.flatMap((d) => files.filter((f) => f.startsWith(d)))[0] ?? files[0];
   if (!main) return "unknown";
   return NAMES.find(([re]) => re.test(main))?.[1] ?? path.basename(main).replace(/\.safetensors$/, "");
 }

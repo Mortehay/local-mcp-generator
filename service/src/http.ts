@@ -9,7 +9,7 @@ import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { type Access, LISTS, type ListName } from "./access.js";
 import type { Config } from "./config.js";
-import { currentClient, requestClient } from "./client.js";
+import { currentClient, requestClient, requestSource, type Source } from "./client.js";
 import { type Forge, UserError } from "./forge.js";
 import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
@@ -27,6 +27,7 @@ const MIME: Record<string, string> = {
   ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".json": "application/json",
   ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4",
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
 };
 
 class TooLarge extends Error {}
@@ -117,7 +118,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (req.method === "GET" && (p === "/" || p === "/ui" || p.startsWith("/ui/"))) {
       if (p === "/" || p === "/ui") { res.writeHead(302, { Location: "/ui/" }); res.end(); return; }
       const file = parts.slice(1).join("/") || "index.html";
-      if (!/^[a-z0-9-]+\.(html|js|css)$/.test(file)) return send(res, 404, "Not found.");
+      if (!/^[a-z0-9-]+\.(html|js|css|svg)$/.test(file)) return send(res, 404, "Not found.");
       const data = await fs.readFile(path.join(uiDir, file)).catch(() => undefined);
       if (!data) return send(res, 404, "Not found.");
       res.writeHead(200, { "Content-Type": MIME[path.extname(file)]!, "Cache-Control": "no-cache",
@@ -158,7 +159,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
         return send(res, 400, "Bad reference name. Use lower-case letters, digits and dashes, like teo-sketch.");
       }
       const body = await readBody(req, MAX_REFERENCE_BYTES);
-      const meta = await forge.refs.save(name!, body);
+      const meta = await forge.actions.record("upload reference", name!, () => forge.refs.save(name!, body));
       return send(res, 201, meta);
     }
 
@@ -180,8 +181,10 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (a === "admin" && b === "access" && req.method === "POST" && (!c || c === "remove")) {
       requireAdmin(req);
       const body = AccessChange.parse(await json());
-      if (c === "remove") await access.remove(body.list as ListName, body.value);
-      else await access.add(body.list as ListName, body.value, body.note);
+      await forge.actions.record(c === "remove" ? "remove access" : "allow access", body.value, async () => {
+        if (c === "remove") await access.remove(body.list as ListName, body.value);
+        else await access.add(body.list as ListName, body.value, body.note);
+      }, body.list);
       return send(res, 200, accessView());
     }
     if (a === "jobs" && !b && req.method === "GET") {
@@ -189,7 +192,11 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       return send(res, 200, forge.listJobs(state as never, Number(url.searchParams.get("limit") ?? 50)));
     }
     if (a === "timeline" && !b && req.method === "GET") {
-      return send(res, 200, forge.timeline(clampNumber(url.searchParams.get("hours"), 0.25, 24 * 7, 1)));
+      return send(res, 200, await forge.timeline(clampNumber(url.searchParams.get("hours"), 0.25, 24 * 7, 1)));
+    }
+    if (a === "actions" && !b && req.method === "GET") {
+      const source = z.enum(["mcp", "web", "script", "direct", "unknown"]).optional().parse(url.searchParams.get("source") || undefined);
+      return send(res, 200, await forge.listActions(clampNumber(url.searchParams.get("hours"), 0.25, 24 * 3650, 24), source));
     }
     if (a === "usage" && !b && req.method === "GET") {
       return send(res, 200, await forge.usage(clampNumber(url.searchParams.get("days"), 0, 3650, 7), clampNumber(url.searchParams.get("tz"), -840, 840, 0)));
@@ -252,7 +259,8 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (!access.allowed(ip, url.pathname)) { res.writeHead(403).end(); return; }
     if (!validHost(req, res) || !validOrigin(req, res)) return;
     try {
-      await requestClient.run(ip, () => handle(req, res, url));
+      const source: Source = url.pathname === "/mcp" ? "mcp" : req.headers["x-forge-page"] ? "web" : "script";
+      await requestClient.run(ip, () => requestSource.run(source, () => handle(req, res, url)));
     } catch (e) {
       const [status, message] = statusFor(e);
       if (status === 500) log("http.error", { path: url.pathname, error: e instanceof Error ? e.stack : String(e) });

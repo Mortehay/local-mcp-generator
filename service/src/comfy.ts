@@ -1,5 +1,11 @@
 /** Minimal client for ComfyUI's HTTP API (127.0.0.1 only). */
 
+import { mainModel } from "./usage.js";
+import { type Graph, modelFiles } from "./workflows.js";
+
+/** The service's own runs carry this in front of their job id, which tells them from runs sent by anything else. */
+const OWN = "forge-";
+
 export class ComfyUnavailable extends Error {
   constructor(url: string) {
     super(`ComfyUI is not running at ${url}. Start it on the asset computer with \`make comfy-up\`, then try again.`);
@@ -13,6 +19,21 @@ export class ComfyJobError extends Error {
 }
 
 export interface OutputFile { filename: string; subfolder: string; type: string }
+
+/** A run that something other than this service sent to ComfyUI. */
+export interface DirectRun {
+  promptId: string;
+  at: string;
+  finishedAt?: string;
+  state: "queued" | "running" | "done" | "failed" | "cancelled";
+  /** What its files are called, or ComfyUI's id when it saves none. */
+  name: string;
+  model: string;
+  error?: string;
+}
+
+/** ComfyUI's queue entry: number, id, graph, extra data. */
+type Entry = [number, string, Graph, { client_id?: string; create_time?: number }?, ...unknown[]];
 
 export interface SystemStats {
   system: { comfyui_version?: string; pytorch_version?: string; python_version?: string; ram_total?: number; ram_free?: number };
@@ -43,6 +64,33 @@ export class Comfy {
 
   stats(): Promise<SystemStats> {
     return this.json("/system_stats", { timeoutMs: 5000 } as RequestInit);
+  }
+
+  /** Waiting, running and recently finished runs that this service didn't send. */
+  async directRuns(): Promise<DirectRun[]> {
+    // The queue first: a run that ends in between then shows up in both, never in neither.
+    const q = await this.json<{ queue_running: Entry[]; queue_pending: Entry[] }>("/queue");
+    const history = await this.json<Record<string, { prompt: Entry; status?: { status_str?: string; messages?: [string, any][] } }>>("/history?max_items=100");
+    const describe = ([, promptId, graph, extra]: Entry) => {
+      const prefix = Object.values(graph).map((n) => n.inputs.filename_prefix).find((v) => typeof v === "string");
+      return { promptId, name: String(prefix ?? promptId.slice(0, 8)), model: mainModel(modelFiles(graph)), at: iso(extra?.create_time ?? Date.now()) };
+    };
+    const direct = (e: Entry) => !String(e[3]?.client_id ?? "").startsWith(OWN);
+    const runs = new Map<string, DirectRun>();
+    for (const e of q.queue_pending.filter(direct)) runs.set(e[1], { ...describe(e), state: "queued" });
+    for (const e of q.queue_running.filter(direct)) runs.set(e[1], { ...describe(e), state: "running" });
+    for (const { prompt, status } of Object.values(history).filter((x) => direct(x.prompt))) {
+      const messages = status?.messages ?? [];
+      const failure = messages.find(([m]) => m === "execution_error")?.[1];
+      const base = describe(prompt);
+      runs.set(base.promptId, {
+        ...base,
+        finishedAt: iso(messages.at(-1)?.[1]?.timestamp ?? Date.parse(base.at)),
+        state: messages.some(([m]) => m === "execution_interrupted") ? "cancelled" : status?.status_str === "error" ? "failed" : "done",
+        error: failure ? `${failure.node_type ?? "node"}: ${failure.exception_message ?? "ComfyUI reported an error"}`.trim() : undefined,
+      });
+    }
+    return [...runs.values()];
   }
 
   async queue(prompt: Record<string, unknown>, clientId: string): Promise<string> {
@@ -120,4 +168,8 @@ export class Comfy {
       body: JSON.stringify({ delete: [promptId] }),
     }).catch(() => undefined);
   }
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
 }

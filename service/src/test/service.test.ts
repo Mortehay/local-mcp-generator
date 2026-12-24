@@ -153,6 +153,9 @@ describe("web page", () => {
     expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
     expect(await page.text()).toContain("Forge Assets");
     expect((await fetch(`${base()}/ui/app.js`)).status).toBe(200);
+    const icon = await fetch(`${base()}/ui/favicon.svg`);
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("content-type")).toBe("image/svg+xml");
     for (const p of ["/ui/..%2Fsrc%2Fmain.ts", "/ui/x.json", "/ui/sub/app.js"]) expect((await fetch(base() + p)).status, p).toBe(404);
     expect((await fetch(`${base()}/api/jobs`)).status).toBe(401);
   });
@@ -442,6 +445,57 @@ describe("usage and timeline", () => {
     expect(done.jobs.map((j: any) => j.state)).toEqual(["done", "done"]);
     expect(done.jobs.every((j: any) => j.startedAt && j.finishedAt)).toBe(true);
     await c.close();
+  });
+});
+
+describe("actions", () => {
+  const actions = async (query = "") => (await (await fetch(`${base()}/api/actions?hours=1${query}`, { headers: auth })).json()).actions as any[];
+
+  it("mark what came over MCP, from the web page, from a script, and straight to ComfyUI", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("by-mcp"))).data.jobId);
+    const page = { ...auth, "X-Forge-Page": "1", "Content-Type": "application/json" };
+    const job = await (await fetch(`${base()}/api/jobs/image`, { method: "POST", headers: page, body: JSON.stringify(image("by-page")) })).json();
+    await waitJob(c, job.id);
+    await fetch(`${base()}/api/assets/by-mcp/v001/review`, { method: "POST", headers: page, body: JSON.stringify({ status: "rejected", note: "too dark" }) });
+    await fetch(`${base()}/references/not-a-picture`, { method: "PUT", headers: auth, body: "text" });
+
+    const graph = {
+      cutout: { class_type: "LoadBackgroundRemovalModel", inputs: { bg_removal_name: "birefnet.safetensors" } },
+      load: { class_type: "UNETLoader", inputs: { unet_name: "wan2.2_i2v_high.safetensors" } },
+      save: { class_type: "SaveImage", inputs: { filename_prefix: "move/walk" } },
+    };
+    await fetch(`${comfy.url}/prompt`, { method: "POST", body: JSON.stringify({ prompt: graph, client_id: "by-hand" }) });
+    await new Promise((r) => setTimeout(r, 1700));
+
+    const rows = await actions();
+    const row = (action: string, target: string) => rows.find((a) => a.action === action && a.target === target);
+    expect(row("generate image", "by-mcp")).toMatchObject({ source: "mcp", client: "127.0.0.1", state: "done", versions: [{ name: "by-mcp", version: "v001" }] });
+    expect(row("generate image", "by-page")).toMatchObject({ source: "web", state: "done" });
+    expect(row("reject", "by-mcp@v001")).toMatchObject({ source: "web", state: "done", detail: "too dark" });
+    expect(row("upload reference", "not-a-picture")).toMatchObject({ source: "script", state: "failed", error: expect.stringMatching(/not a PNG/) });
+    expect(row("ComfyUI run", "move/walk")).toMatchObject({ source: "direct", state: "done", detail: "Wan 2.2 14B" });
+    // The service's own ComfyUI runs are not listed a second time.
+    expect(rows.filter((a) => a.target?.startsWith("forge/"))).toEqual([]);
+    expect((await actions("&source=mcp")).map((a) => a.target)).toEqual(["by-mcp"]);
+    expect((await fetch(`${base()}/api/actions?source=nonsense`, { headers: auth })).status).toBe(400);
+
+    // A direct run stays listed, once, after ComfyUI forgets it and the service restarts.
+    comfy.restart();
+    await svc!.close(); svc = await startService(env());
+    expect((await actions("&source=direct")).map((a) => a.target)).toEqual(["move/walk"]);
+    await c.close();
+  });
+
+  it("show a direct run as busy on the status line and the timeline while it runs", async () => {
+    comfy.delayMs = 2500;
+    await new Promise((r) => setTimeout(r, 1600));
+    const graph = { save: { class_type: "SaveImage", inputs: { filename_prefix: "move/walk" } } };
+    await fetch(`${comfy.url}/prompt`, { method: "POST", body: JSON.stringify({ prompt: graph, client_id: "by-hand" }) });
+    const get = async (p: string) => (await fetch(`${base()}${p}`, { headers: auth })).json();
+    expect((await get("/api/status")).queue).toMatchObject({ running: null, direct: 1 });
+    expect((await get("/api/timeline?hours=1")).jobs).toContainEqual(expect.objectContaining({ type: "direct", name: "move/walk", state: "running" }));
+    await new Promise((r) => setTimeout(r, 2600));
   });
 });
 
