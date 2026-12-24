@@ -150,6 +150,8 @@ Traffic on the home network isn't encrypted. If you don't trust the network, use
 
 ## Licences
 
+This project's own code is under the MIT licence; see [LICENSE](LICENSE). The models it downloads keep their own licences:
+
 | Model | Used for | Licence |
 |---|---|---|
 | FLUX.2 klein 4B fp8, Qwen3 4B encoder, FLUX.2 VAE | images, maps | Apache 2.0 |
