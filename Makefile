@@ -31,7 +31,7 @@ dirs: ## Create data/ folders as you (Docker would create them as root)
 	@mkdir -p $(DATA_DIRS)
 
 ## --- Models ---
-models: dirs ## Download and verify all models except the two trials (or: make models GROUPS="image music")
+models: dirs ## Download and verify all models except the two for sprites (or: make models GROUPS="image music")
 	scripts/fetch-models.sh $(GROUPS)
 models-image: dirs ## FLUX.2 klein 4B, its encoder and VAE (12.45 GB)
 	scripts/fetch-models.sh image
@@ -41,9 +41,9 @@ models-sfx: dirs ## Stable Audio 3 small-sfx, after accepting its terms (3.46 GB
 	scripts/fetch-models.sh sfx
 models-rmbg: dirs ## BiRefNet, copied from this computer
 	scripts/fetch-models.sh rmbg
-models-turn: dirs ## Qwen-Image-Edit 2511 and its add-ons, to turn a character (31.3 GB, trial)
+models-turn: dirs ## Qwen-Image-Edit 2511 and its add-ons, to turn a character (31.3 GB, for sprites)
 	scripts/fetch-models.sh turn
-models-animate: dirs ## Wan 2.2 14B image-to-video and its 4-step add-ons, to animate a character (38 GB, trial)
+models-animate: dirs ## Wan 2.2 14B image-to-video and its 4-step add-ons, to animate a character (38 GB, for sprites)
 	scripts/fetch-models.sh animate
 
 ## --- ComfyUI ---

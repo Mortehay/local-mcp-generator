@@ -17,6 +17,10 @@ import type { MapRequest } from "./map.js";
 import type { AssetRecord, AssetStatus, Library } from "./library.js";
 import type { AssetType } from "./names.js";
 import type { References } from "./references.js";
+import { ACTION_TEXT, DIRECTIONS, type SpriteAction, SPRITE_ACTIONS } from "./sprite-actions.js";
+import { cellSize } from "./sprite-frames.js";
+import { CLIP_WORKFLOW, missingModels, VIEW_WORKFLOW } from "./sprite-jobs.js";
+import { approved, type SpriteAnimate, type SpriteCreate, type SpriteReframe, type SpriteReview, type Sprites, type SpriteSet, type SpriteViews } from "./sprites.js";
 import { summarize } from "./usage.js";
 
 export class UserError extends Error {}
@@ -30,6 +34,7 @@ export class Forge {
     readonly refs: References,
     readonly imaginer: Imaginer,
     readonly actions: ActionLog,
+    readonly sprites: Sprites,
   ) {}
 
   private get publicUrl() { return this.engine.config.publicUrl; }
@@ -67,7 +72,7 @@ export class Forge {
     return {
       comfyui: comfy, textModels, disk, models,
       queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
-      available: ["image", "map", "sound", "music", ...(text ? ["text"] : [])],
+      available: ["image", "map", "sound", "music", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...(text ? ["text"] : [])],
     };
   }
 
@@ -151,7 +156,7 @@ export class Forge {
       const v = this.jobView(j);
       const r = j.request as { name?: string; kind?: string; count?: number };
       return {
-        id: v.id, type: v.type, state: v.state, client: v.client ?? "local", name: r.name, kind: r.kind, count: r.count ?? 1,
+        id: v.id, type: v.type, state: v.state, client: v.client ?? "local", name: r.name, kind: r.kind ?? (spriteDetail(j) || undefined), count: r.count ?? 1,
         step: v.progress.step, done: v.progress.done, queue: v.queue, error: v.error,
         createdAt: v.createdAt, startedAt: v.startedAt, finishedAt: v.finishedAt, versions: v.versions,
       };
@@ -172,7 +177,7 @@ export class Forge {
       const v = this.jobView(j);
       return {
         at: j.createdAt, finishedAt: j.finishedAt, source: j.source as Source | "direct" | undefined, client: j.client, action: `generate ${j.type}`,
-        target: r.name, detail: [r.kind, (r.count ?? 1) > 1 ? `×${r.count}` : ""].filter(Boolean).join(" "), state: j.state as ActionState,
+        target: r.name, detail: [r.kind, spriteDetail(j), (r.count ?? 1) > 1 ? `×${r.count}` : ""].filter(Boolean).join(" "), state: j.state as ActionState,
         error: j.error, jobId: j.id, versions: v.versions, result: v.result,
       };
     });
@@ -198,6 +203,7 @@ export class Forge {
 
   /** Long prompts from a short idea, written now (not queued); waits at most a minute for the text model to be free. */
   async expand(req: ExpandRequest) {
+    if (this.queue.running()?.type === "sprite") throw new UserError("A sprite is being made, and it needs the memory the text model would use. Try again when that job is done.");
     return this.actions.record("expand prompt", undefined, async () => ({ prompts: await this.imaginer.expand(req, { waitMs: 60_000 }) }), `${req.type}: ${req.prompt.slice(0, 80)}`);
   }
 
@@ -222,6 +228,89 @@ export class Forge {
     if (await this.imaginer.lore.exists(req.name)) throw new UserError(`A lore entry named "${req.name}" already exists. Pick another name, or change it with lore_write.`);
     if (!(await this.imaginer.llm.models())) throw new UserError(`The text model server isn't running at ${this.imaginer.llm.url}. Start it with make forge-up on the asset computer.`);
     return this.queue.submit("lore", req, 1, currentClient(), currentSource());
+  }
+
+  private spriteUrl(name: string, ...parts: string[]): string {
+    return `${this.publicUrl}/sprites/${name}/${parts.join("/")}`;
+  }
+
+  /** A set as callers see it: the grid with links, without prompts' inner bookkeeping. */
+  spriteView(set: SpriteSet) {
+    const views = Object.fromEntries(DIRECTIONS.filter((d) => set.views[d]).map((d) => [d, set.views[d]!.map((v) => ({
+      version: v.version, status: v.status, note: v.note, detail: v.detail, seed: v.seed, createdAt: v.createdAt, jobId: v.jobId,
+      image: this.spriteUrl(set.name, "views", d, `${v.version}.png`),
+    }))]));
+    const cells = Object.fromEntries(SPRITE_ACTIONS.filter((a) => set.cells[a]).map((a) => [a, Object.fromEntries(DIRECTIONS.filter((d) => set.cells[a]![d]).map((d) => [d, set.cells[a]![d]!.map((c) => ({
+      version: c.version, status: c.status, note: c.note, detail: c.detail, seed: c.seed, createdAt: c.createdAt, jobId: c.jobId,
+      frames: c.frames, frameMs: c.frameMs, clipFrames: c.clipFrames, seam: c.seam,
+      madeFromView: c.view, viewChanged: Boolean(approved(set.views[d])) && approved(set.views[d])!.version !== c.view,
+      preview: this.spriteUrl(set.name, "cells", a, d, c.version, "preview.webp"), strip: this.spriteUrl(set.name, "cells", a, d, c.version, "strip.png"),
+    }))]))]));
+    const sheets = Object.fromEntries(SPRITE_ACTIONS.filter((a) => DIRECTIONS.some((d) => approved(set.cells[a]?.[d]))).map((a) => [a, {
+      png: this.spriteUrl(set.name, "sheets", `${a}.png`), json: this.spriteUrl(set.name, "sheets", `${a}.json`),
+      directions: DIRECTIONS.filter((d) => approved(set.cells[a]?.[d])),
+    }]));
+    return {
+      name: set.name, source: set.source, description: set.description, height: set.height, cell: cellSize(set.height),
+      createdAt: set.createdAt, updatedAt: set.updatedAt, views, cells, sheets,
+      actions: Object.fromEntries(SPRITE_ACTIONS.map((a) => [a, ACTION_TEXT[a].title])),
+    };
+  }
+
+  async listSprites() {
+    return (await this.sprites.list()).map((s) => ({
+      name: s.name, source: s.source, description: s.description, updatedAt: s.updatedAt,
+      approvedViews: DIRECTIONS.filter((d) => approved(s.views[d])),
+      approvedCells: SPRITE_ACTIONS.flatMap((a) => DIRECTIONS.filter((d) => approved(s.cells[a]?.[d])).map((d) => `${a} ${d}`)),
+      waitingForReview: SPRITE_ACTIONS.flatMap((a) => DIRECTIONS.filter((d) => s.cells[a]?.[d]?.length && !approved(s.cells[a]![d])).map((d) => `${a} ${d}`)),
+    }));
+  }
+
+  async getSprite(name: string) {
+    return this.spriteView(await this.sprites.get(name));
+  }
+
+  createSprite(input: SpriteCreate) {
+    return this.actions.record("create sprite set", input.name, async () => {
+      const source = await this.refs.load(input.source);
+      return this.spriteView(await this.sprites.create(input, source.data));
+    }, input.source);
+  }
+
+  private async submitSprite(part: "views" | "animate", workflow: string, install: string, req: SpriteViews | SpriteAnimate): Promise<Job> {
+    await this.requireComfy();
+    const missing = await missingModels(this.engine, workflow);
+    if (missing.length) throw new UserError(`Sprites need models that aren't on this computer (${missing.length} files). Run ${install} on the asset computer.`);
+    const total = req.directions.length * req.count;
+    const request = { ...req, part, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    // Up to 24 clips of several minutes each: the usual limit would stop a good job.
+    const timeoutMs = this.engine.config.jobTimeoutMs * Math.max(1, total);
+    return this.queue.submit("sprite", request, total, currentClient(), currentSource(), timeoutMs);
+  }
+
+  async submitSpriteViews(req: SpriteViews): Promise<Job> {
+    await this.sprites.get(req.name);
+    return this.submitSprite("views", VIEW_WORKFLOW, "make models-turn", req);
+  }
+
+  async submitSpriteAnimate(req: SpriteAnimate): Promise<Job> {
+    const set = await this.sprites.get(req.name);
+    const without = req.directions.filter((d) => !approved(set.views[d]));
+    if (without.length) throw new UserError(`${req.name} has no approved view for ${without.join(", ")}. Make it with sprite_views, then the owner approves it; an animation starts from that picture.`);
+    return this.submitSprite("animate", CLIP_WORKFLOW, "make models-animate", req);
+  }
+
+  reviewSprite(r: SpriteReview) {
+    const target = `${r.name} ${r.action ?? "view"} ${r.direction} ${r.version}`;
+    return this.actions.record(r.status === "approved" ? "approve sprite" : "reject sprite", target, async () => this.spriteView(await this.sprites.review(r)), r.note);
+  }
+
+  reframeSprite(r: SpriteReframe) {
+    return this.actions.record("re-pick sprite frames", `${r.name} ${r.action} ${r.direction} ${r.version}`, async () => ({ version: await this.sprites.reframe(r) }));
+  }
+
+  spriteSheet(name: string, action: SpriteAction) {
+    return this.sprites.sheet(name, action);
   }
 
   async listAssets(filter: { type?: AssetType; kind?: string; status?: AssetStatus; search?: string }) {
@@ -284,4 +373,11 @@ export class Forge {
 
 function gib(bytes: number): number {
   return Math.round((bytes / 2 ** 30) * 10) / 10;
+}
+
+/** "move SE, S" or "views SE" for sprite jobs. */
+function spriteDetail(job: Job): string {
+  if (job.type !== "sprite") return "";
+  const r = job.request as { part?: string; action?: string; directions?: string[] };
+  return `${r.part === "views" ? "views" : r.action} ${(r.directions ?? []).join(", ")}`;
 }

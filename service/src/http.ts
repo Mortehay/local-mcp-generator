@@ -16,6 +16,8 @@ import { ImageRequest } from "./image.js";
 import { ExpandRequest, LoreRequest } from "./imagine.js";
 import { LlmUnavailable } from "./llm.js";
 import { LoreEntryInput, LoreNotFound } from "./lore.js";
+import { DIRECTIONS, SPRITE_ACTIONS } from "./sprite-actions.js";
+import { SpriteAnimate, SpriteCreate, SpriteNotFound, SpriteRefused, SpriteReframe, SpriteReview, SpriteViews } from "./sprites.js";
 import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
@@ -65,6 +67,8 @@ function statusFor(e: unknown): [number, string] {
   if (e instanceof UserError) return [400, e.message];
   if (e instanceof AdminRefused) return [e.status, e.message];
   if (e instanceof NotFound || e instanceof LoreNotFound) return [404, e.message];
+  if (e instanceof SpriteNotFound) return [404, e.message];
+  if (e instanceof SpriteRefused) return [409, e.message];
   if (e instanceof LlmUnavailable) return [503, e.message];
   if (e instanceof NameTaken || e instanceof ReferenceConflict) return [409, e.message];
   if (e instanceof BadImage) return [415, e.message];
@@ -153,6 +157,8 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       return;
     }
 
+    if (parts[0] === "sprites" && req.method === "GET") return spriteFile(res, parts.slice(1));
+
     if (parts[0] === "references" && req.method === "PUT") {
       const name = parts[1];
       if (parts.length !== 2 || !NAME_RE.test(name!) || name!.length > 64) {
@@ -165,6 +171,29 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
 
     if (parts[0] === "api") return api(req, res, parts.slice(1), url);
     return send(res, 404, "Not found.");
+  };
+
+  const DIRECTION = DIRECTIONS.join("|"), ACTION = SPRITE_ACTIONS.join("|");
+  const SPRITE_FILE = new RegExp(`^(views/(${DIRECTION})/v\\d{3}\\.png|cells/(${ACTION})/(${DIRECTION})/v\\d{3}/(preview\\.webp|strip\\.png|clip/\\d{3}\\.png))$`);
+  const SHEET = new RegExp(`^sheets/(${ACTION})\\.(png|json)$`);
+
+  /** A set's pictures, and its sheets, which are put together from the approved cells when asked for. */
+  const spriteFile = async (res: ServerResponse, [name, ...rest]: string[]): Promise<void> => {
+    const file = rest.join("/");
+    if (!name || !NAME_RE.test(name)) return send(res, 400, "Bad sprite set name.");
+    const sheet = SHEET.exec(file);
+    if (sheet) {
+      const { png, json } = await forge.spriteSheet(name, sheet[1] as never);
+      if (sheet[2] === "json") return send(res, 200, json);
+      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": String(png.length), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(png);
+      return;
+    }
+    if (!SPRITE_FILE.test(file)) return send(res, 400, "Bad sprite file address. Take the links from sprite_get.");
+    const data = await fs.readFile(forge.sprites.path(name, file)).catch(() => undefined);
+    if (!data) return send(res, 404, "No such file.");
+    res.writeHead(200, { "Content-Type": MIME[path.extname(file)]!, "Content-Length": String(data.length), "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" });
+    res.end(data);
   };
 
   const api = async (req: IncomingMessage, res: ServerResponse, parts: string[], url: URL): Promise<void> => {
@@ -218,6 +247,16 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       return send(res, 202, forge.jobView(await forge.submitLore(LoreRequest.parse(await json()))));
     }
     if (a === "expand" && !b && req.method === "POST") return send(res, 200, await forge.expand(ExpandRequest.parse(await json())));
+    if (a === "sprites" && !b && req.method === "GET") return send(res, 200, await forge.listSprites());
+    if (a === "sprites" && !b && req.method === "POST") return send(res, 201, await forge.createSprite(SpriteCreate.parse(await json())));
+    if (a === "sprites" && b && NAME_RE.test(b)) {
+      const body = async () => ({ ...(await json()), name: b });
+      if (!c && req.method === "GET") return send(res, 200, await forge.getSprite(b));
+      if (c === "views" && req.method === "POST") return send(res, 202, forge.jobView(await forge.submitSpriteViews(SpriteViews.parse(await body()))));
+      if (c === "animate" && req.method === "POST") return send(res, 202, forge.jobView(await forge.submitSpriteAnimate(SpriteAnimate.parse(await body()))));
+      if (c === "review" && req.method === "POST") return send(res, 200, await forge.reviewSprite(SpriteReview.parse(await body())));
+      if (c === "reframe" && req.method === "POST") return send(res, 200, await forge.reframeSprite(SpriteReframe.parse(await body())));
+    }
     if (a === "lore" && !b && req.method === "GET") return send(res, 200, await forge.listLore());
     if (a === "lore" && b && !c && NAME_RE.test(b)) {
       if (req.method === "GET") return send(res, 200, await forge.getLore(b));

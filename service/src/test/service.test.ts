@@ -499,6 +499,96 @@ describe("actions", () => {
   });
 });
 
+describe("sprites", () => {
+  const start = async (c: Client) => {
+    await waitJob(c, (await call(c, "generate_image", image("smith"))).data.jobId);
+    return call(c, "sprite_create", { name: "smith", source: "smith@v001", description: "a blacksmith holding a hammer", height: 64 });
+  };
+  const file = (url: string) => fetch(url.replace(/^http:\/\/[^/]+/, base()), { headers: auth });
+
+  it("grow one action and direction at a time, over MCP and the web page, into a sheet", async () => {
+    const c = await connect();
+    expect((await start(c)).data).toMatchObject({ name: "smith", views: {}, cells: {}, sheets: {} });
+    expect((await call(c, "sprite_create", { name: "smith", source: "smith@v001", description: "again" })).isError).toBe(true);
+
+    // An animation starts from an approved view.
+    const early = await call(c, "sprite_animate", { name: "smith", action: "move", directions: ["SE"] });
+    expect(early).toMatchObject({ isError: true, data: expect.stringMatching(/no approved view for SE/) });
+    const views = await waitJob(c, (await call(c, "sprite_views", { name: "smith", directions: ["SE"], count: 2 })).data.jobId);
+    expect(views).toMatchObject({ state: "done", result: { sprite: "smith", made: ["view SE v001", "view SE v002"] } });
+    // The front is drawn first, and the views are turned from it.
+    expect(comfy.prompts.slice(-3).map((p: any) => p.prompt.inputs.prompt)).toEqual([
+      expect.stringMatching(/front view eye-level/), expect.stringMatching(/front-left quarter view/), expect.stringMatching(/front-left quarter view/),
+    ]);
+    await call(c, "sprite_review", { name: "smith", direction: "SE", version: "v002", status: "approved" });
+
+    const made = await waitJob(c, (await call(c, "sprite_animate", { name: "smith", action: "move", directions: ["SE"], frames: 6, seed: 5 })).data.jobId);
+    expect(made).toMatchObject({ state: "done", result: { made: ["move SE v001"] } });
+    expect((comfy.prompts.at(-1) as any).prompt.inputs.text).toMatch(/a blacksmith holding a hammer walks in place.*lower right.*never rotates/);
+    let set = (await call(c, "sprite_get", { name: "smith" })).data;
+    const cell = set.cells.move.SE[0];
+    expect(cell).toMatchObject({ status: "new", clipFrames: 49, madeFromView: "v002", viewChanged: false });
+    expect(cell.frames).toHaveLength(6);
+    expect(cell.seam).toBeLessThan(1);
+    // Six frames spread over exactly one swing: 20 frames, from 5 to 25.
+    expect(cell.frames).toEqual([5, 8, 12, 15, 18, 22]);
+    expect(set.sheets).toEqual({});
+
+    // The rest from the web page: approve, take other frames, add a second direction.
+    const post = async (what: string, body: unknown) => (await fetch(`${base()}/api/sprites/smith/${what}`, { method: "POST", headers: { ...auth, "X-Forge-Page": "1" }, body: JSON.stringify(body) })).json();
+    await post("review", { action: "move", direction: "SE", version: "v001", status: "approved" });
+    expect(await post("reframe", { action: "move", direction: "SE", version: "v001", frames: [5, 10, 15, 20] })).toEqual({ version: "v002" });
+    expect((await post("reframe", { action: "move", direction: "SE", version: "v001", frames: [5, 10, 15, 60] })).error).toMatch(/frames 0 to 48/);
+    await waitJob(c, (await post("views", { directions: ["W"] })).id);
+    await post("review", { direction: "W", version: "v001", status: "approved" });
+    await waitJob(c, (await post("animate", { action: "move", directions: ["W"], frames: 4 })).id);
+    set = await post("review", { action: "move", direction: "W", version: "v001", status: "approved" });
+
+    // The sheet holds the approved versions, one row per direction, and names what is missing.
+    const size = set.cell;
+    expect(set.sheets.move.directions).toEqual(["SE", "W"]);
+    const json = await (await file(set.sheets.move.json)).json();
+    expect(json.meta.frameTags).toEqual([{ name: "move-SE", from: 0, to: 5, direction: "forward" }, { name: "move-W", from: 6, to: 9, direction: "forward" }]);
+    expect(json.meta.forge).toMatchObject({ versions: { SE: "v001", W: "v001" }, missing: ["N", "NE", "E", "S", "SW", "NW"], loop: true });
+    expect(json.frames[6].frame).toEqual({ x: 0, y: size, w: size, h: size });
+    const png = await sharp(Buffer.from(await (await file(set.sheets.move.png)).arrayBuffer())).metadata();
+    expect(png).toMatchObject({ width: 6 * size, height: 2 * size, hasAlpha: true });
+
+    // Swapping in the re-picked version changes the sheet; the old one can come back.
+    set = await post("review", { action: "move", direction: "SE", version: "v002", status: "approved" });
+    expect(set.cells.move.SE.map((v: any) => v.status)).toEqual(["new", "approved"]);
+    expect((await (await file(set.sheets.move.json)).json()).meta.frameTags[0]).toMatchObject({ from: 0, to: 3 });
+
+    // A new view leaves the finished animation alone, but marks it.
+    set = await post("review", { direction: "SE", version: "v001", status: "approved" });
+    expect(set.cells.move.SE[0]).toMatchObject({ madeFromView: "v002", viewChanged: true });
+
+    expect((await file(cell.preview)).headers.get("content-type")).toBe("image/webp");
+    expect((await fetch(`${base()}/sprites/smith/set.json`, { headers: auth })).status).toBe(400);
+    expect((await fetch(cell.preview.replace(/^http:\/\/[^/]+/, base()))).status).toBe(401);
+    // Nothing is left loaded after the last sprite.
+    expect(comfy.frees).toBeGreaterThan(0);
+    await c.close();
+  });
+
+  it("need a detail for do-something, and models on the disk", async () => {
+    const c = await connect();
+    await start(c);
+    await waitJob(c, (await call(c, "sprite_views", { name: "smith", directions: ["S"] })).data.jobId);
+    await call(c, "sprite_review", { name: "smith", direction: "S", version: "v001", status: "approved" });
+    const vague = await fetch(`${base()}/api/sprites/smith/animate`, { method: "POST", headers: auth, body: JSON.stringify({ action: "do-something", directions: ["S"] }) });
+    expect(vague.status).toBe(400);
+    const done = await waitJob(c, (await call(c, "sprite_animate", { name: "smith", action: "do-something", directions: ["S"], frames: 5, detail: "hammers on an anvil" })).data.jobId);
+    expect(done.state).toBe("done");
+    const [cell] = (await call(c, "sprite_get", { name: "smith" })).data.cells["do-something"].S;
+    expect(cell.seam).toBeUndefined();
+    expect(cell.frames).toEqual([...new Set<number>(cell.frames)].sort((a, b) => a - b));
+    await fs.rm(path.join(tmp, "models/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"));
+    expect((await call(c, "sprite_animate", { name: "smith", action: "move", directions: ["S"] })).data).toMatch(/make models-animate/);
+    await c.close();
+  });
+});
+
 describe("text models", () => {
   const lore = { name: "brass-quarter", title: "The Brass Quarter", kind: "place", text: "Smoke, copper roofs and the Guild of Gears." };
 

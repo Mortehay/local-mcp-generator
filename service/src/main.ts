@@ -16,6 +16,8 @@ import { mapRunner } from "./map.js";
 import { JobQueue } from "./jobs.js";
 import { Library } from "./library.js";
 import { log } from "./log.js";
+import { spriteRunner } from "./sprite-jobs.js";
+import { Sprites } from "./sprites.js";
 import { References } from "./references.js";
 
 export async function startService(env: NodeJS.ProcessEnv = process.env) {
@@ -26,13 +28,15 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const library = new Library(config.dataDir);
   const refs = new References(config.dataDir, library);
   const imaginer = new Imaginer(new Llm(config.llmUrl, engine.usage), new Lore(config.dataDir));
-  const queue = new JobQueue({
+  const sprites = new Sprites(config.dataDir);
+  const queue: JobQueue = new JobQueue({
     dir: path.join(config.dataDir, "jobs"),
     workDir: path.join(config.dataDir, "work"),
     databaseUrl: config.databaseUrl,
     runners: {
       image: imageRunner(engine, library, refs, imaginer), map: mapRunner(engine, library, imaginer),
       sound: soundRunner(engine, library, imaginer), music: musicRunner(engine, library, imaginer), lore: loreRunner(imaginer),
+      sprite: spriteRunner(engine, sprites, imaginer.llm, () => queue.waiting()[0]?.type === "sprite"),
     },
     timeoutMs: config.jobTimeoutMs,
     onInterrupt: () => comfy.interrupt(),
@@ -41,7 +45,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   await queue.start();
   const actions = new ActionLog(path.join(config.dataDir, "actions.jsonl"), comfy);
   actions.start();
-  const forge = new Forge(engine, queue, library, refs, imaginer, actions);
+  const forge = new Forge(engine, queue, library, refs, imaginer, actions, sprites);
   const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
   const access = new Access(config);
   await access.start();

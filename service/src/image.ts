@@ -44,6 +44,13 @@ export async function buildImagePrompt(engine: Engine, r: ImageRequest): Promise
   return parts.join(". ");
 }
 
+/** Snaps near-solid and near-clear alpha, keeping the picture's size. */
+export async function cleanAlpha(rgba: Buffer): Promise<Buffer> {
+  const { data, info } = await sharp(rgba).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 3; i < data.length; i += 4) data[i] = data[i]! < 8 ? 0 : data[i]! > 247 ? 255 : data[i]!;
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } }).png().toBuffer();
+}
+
 /** Snaps near-solid and near-clear alpha, trims to the subject and adds a margin. */
 export async function cleanCutout(rgba: Buffer, margin = 16): Promise<Buffer> {
   const { data, info } = await sharp(rgba).ensureAlpha().raw().toBuffer({ resolveWithObject: true });

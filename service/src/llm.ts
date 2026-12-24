@@ -41,6 +41,15 @@ export class Llm {
     }
   }
 
+  /** Unloads the text models; the sprite models need their memory. */
+  async unload(): Promise<void> {
+    for (const m of (await this.models())?.filter((x) => x.loaded) ?? []) {
+      await fetch(`${this.url}/models/unload`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: m.id }), signal: AbortSignal.timeout(10_000),
+      }).catch(() => undefined);
+    }
+  }
+
   async chat(model: TextModel, messages: ChatMessage[], o: ChatOptions = {}): Promise<string> {
     const previous = this.busy;
     let release!: () => void;

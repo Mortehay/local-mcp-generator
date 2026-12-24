@@ -128,6 +128,7 @@ Which option to use:
 2. Ask: *"Call service_status on forge-assets."* It should report ComfyUI running and the RTX 3060.
 3. Ask for an image, for example: *"Generate a creature named rivet-beetle: a dog-sized beetle built from riveted brass plates, facing left, transparent background. Show me the preview when it's done."*
 4. For more varied results from a short idea, ask for *"two versions with imagine on"*, or ask Claude to call `expand_prompt` first and show you the long prompts. To keep the game's world in one place, ask it to store lore with `lore_write`, or to write new lore with `lore_imagine`.
+5. For animated sprites, ask for *"a sprite set from grimli@v001, walking south-east"*. Claude draws the view first and waits for you to approve it, then animates it.
 
 **If it fails:**
 
@@ -162,6 +163,7 @@ Both still need the token. The page can do everything MCP can (generate, review,
 
 Give each device a fixed address in your router, or add it by computer name. If its address changes, the service refuses it until you update the list. The page has these tabs:
 - **Generate:** forms for new images, maps, sound and music, plus reference uploads. Under each prompt, **Expand** shows long prompts written from yours to pick from, **Imagine** writes a different one for every version, and **Use lore** lets the lore shape them.
+- **Sprites:** animated characters, as a grid of actions and directions. Click an empty cell to fill it, or a picture to approve, reject or redo it. **Sheet** and **JSON** download the approved animations of an action.
 - **Queue:** a live timeline of waiting and running jobs.
 - **History:** every job, from you or the assistant, with its state, errors and thumbnails.
 - **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject.

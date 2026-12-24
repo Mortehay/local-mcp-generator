@@ -1,0 +1,302 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import type { AssetStatus, ModelUse } from "./library.js";
+import { Name, ReferenceId, safeJoin, Version, versionLabel } from "./names.js";
+import { ACTION_TEXT, DIRECTIONS, type Direction, SPRITE_ACTIONS, type SpriteAction } from "./sprite-actions.js";
+import { animation, cellSize, Motion, packRows, type Pick, pickLoop, pickOnce, pivot, toCell } from "./sprite-frames.js";
+
+const Direction = z.enum(DIRECTIONS);
+const Action = z.enum(SPRITE_ACTIONS);
+const Directions = z.array(Direction).min(1).max(8).refine((d) => new Set(d).size === d.length, "each direction only once");
+const FrameCount = z.number().int().min(4).max(8);
+const Detail = z.string().max(400).optional();
+const Seed = z.number().int().min(0).max(2 ** 48).optional().describe("Omit to let the service choose and record one");
+
+export const SpriteCreate = z.object({
+  name: Name.describe("Sprite set name, lower-case with dashes, e.g. grimli"),
+  source: ReferenceId.describe("The character's picture: a library image as name@v001, or a name uploaded with PUT /references/{name}. Full body, one character, plain background."),
+  description: z.string().min(3).max(300).describe("Who it is, as a phrase that fits before a verb: 'a stocky bearded blacksmith holding a hammer'"),
+  height: z.number().int().min(32).max(448).default(256).describe("The character's height in the sprite, in pixels"),
+});
+export type SpriteCreate = z.infer<typeof SpriteCreate>;
+
+export const SpriteViews = z.object({
+  name: Name,
+  directions: Directions.describe("Where the character is heading on screen: W looks left, S towards the viewer, N away"),
+  count: z.number().int().min(1).max(3).default(1).describe("Versions per direction"),
+  detail: Detail.describe("A correction for this try, e.g. 'the hammer is visible in his far hand'"),
+  redoFront: z.boolean().default(false).describe("Draw the straight front view again first; every other view is turned from it"),
+  seed: Seed,
+});
+export type SpriteViews = z.infer<typeof SpriteViews>;
+
+export const SpriteAnimate = z.object({
+  name: Name,
+  action: Action,
+  directions: Directions,
+  frames: FrameCount.default(8),
+  count: z.number().int().min(1).max(3).default(1).describe("Versions per direction, to pick the best from"),
+  detail: Detail.describe("What exactly happens, or a correction, e.g. 'raises the hammer higher'. Required for do-something, as a phrase after the character: 'hammers on an anvil'"),
+  seed: Seed,
+}).refine((r) => r.action !== "do-something" || (r.detail?.trim().length ?? 0) >= 3, { path: ["detail"], message: "do-something needs a detail that says what the character does" });
+export type SpriteAnimate = z.infer<typeof SpriteAnimate>;
+
+export const SpriteReview = z.object({
+  name: Name,
+  action: Action.optional().describe("Leave out to review a view instead of an animation"),
+  direction: Direction,
+  version: Version,
+  status: z.enum(["approved", "rejected"]),
+  note: z.string().max(1000).optional(),
+});
+export type SpriteReview = z.infer<typeof SpriteReview>;
+
+export const SpriteReframe = z.object({
+  name: Name, action: Action, direction: Direction, version: Version,
+  count: FrameCount.optional().describe("Let the service pick this many frames"),
+  frames: z.array(z.number().int().min(0).max(200)).min(4).max(8).optional().describe("Or name the clip's frames yourself, counted from 0"),
+}).refine((r) => (r.count === undefined) !== (r.frames === undefined), "give either count or frames");
+export type SpriteReframe = z.infer<typeof SpriteReframe>;
+
+interface Made {
+  version: string;
+  status: AssetStatus;
+  note: string;
+  prompt: string;
+  detail?: string;
+  seed: number;
+  models: ModelUse[];
+  jobId?: string;
+  createdAt: string;
+  reviewedAt?: string;
+}
+export interface ViewVersion extends Made { front: string }
+export interface CellVersion extends Made, Pick {
+  /** The version whose folder holds the clip; re-picked versions share it. */
+  clip: string;
+  clipFrames: number;
+  /** The base view it was made from. */
+  view: string;
+}
+
+export interface SpriteSet extends SpriteCreate {
+  createdAt: string;
+  updatedAt: string;
+  /** Fixed with the first front view, so every animation has the same size. */
+  scale?: number;
+  fronts: { version: string; seed: number; createdAt: string }[];
+  views: Partial<Record<Direction, ViewVersion[]>>;
+  cells: Partial<Record<SpriteAction, Partial<Record<Direction, CellVersion[]>>>>;
+}
+
+export class SpriteNotFound extends Error {}
+export class SpriteRefused extends Error {}
+
+export const approved = <T extends Made>(versions: T[] | undefined): T | undefined => versions?.find((v) => v.status === "approved");
+
+const nextVersion = (versions: { version: string }[]): string => versionLabel(Math.max(0, ...versions.map((v) => Number(v.version.slice(1)))) + 1);
+
+const frameFile = (i: number) => `${String(i).padStart(3, "0")}.png`;
+
+/**
+ * Sprite sets, one folder each in data/sprites: set.json, front/, views/<direction>/ and cells/<action>/<direction>/<version>/.
+ * A set is a grid of actions and directions; any cell can be missing, added or made again on its own.
+ */
+export class Sprites {
+  readonly root: string;
+  private saving = new Map<string, Promise<unknown>>();
+
+  constructor(dataDir: string) {
+    this.root = path.join(dataDir, "sprites");
+  }
+
+  path(name: string, ...parts: string[]): string {
+    return safeJoin(this.root, Name.parse(name), ...parts);
+  }
+
+  async get(name: string): Promise<SpriteSet> {
+    try {
+      return JSON.parse(await fs.readFile(this.path(name, "set.json"), "utf8"));
+    } catch {
+      throw new SpriteNotFound(`No sprite set named "${name}". Create it with sprite_create.`);
+    }
+  }
+
+  async list(): Promise<SpriteSet[]> {
+    const names = await fs.readdir(this.root).catch(() => [] as string[]);
+    const sets = await Promise.all(names.map((n) => this.get(n).catch(() => undefined)));
+    return sets.filter((s): s is SpriteSet => Boolean(s)).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async create(input: SpriteCreate, source: Buffer): Promise<SpriteSet> {
+    return this.inTurn(input.name, async () => {
+      if (await this.get(input.name).catch(() => undefined)) throw new SpriteRefused(`A sprite set named "${input.name}" already exists. Add to it, or pick another name.`);
+      const now = new Date().toISOString();
+      const set: SpriteSet = { ...input, createdAt: now, updatedAt: now, fronts: [], views: {}, cells: {} };
+      await fs.mkdir(this.path(input.name), { recursive: true });
+      await fs.writeFile(this.path(input.name, "source.png"), source);
+      await this.write(set);
+      return set;
+    });
+  }
+
+  private inTurn<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    const next = (this.saving.get(name) ?? Promise.resolve()).then(fn, fn);
+    this.saving.set(name, next.catch(() => undefined));
+    return next;
+  }
+
+  private async write(set: SpriteSet): Promise<void> {
+    const file = this.path(set.name, "set.json");
+    await fs.writeFile(file + ".tmp", JSON.stringify(set, null, 2));
+    await fs.rename(file + ".tmp", file);
+  }
+
+  private change<T>(name: string, fn: (set: SpriteSet) => Promise<T> | T): Promise<T> {
+    return this.inTurn(name, async () => {
+      const set = await this.get(name);
+      const result = await fn(set);
+      set.updatedAt = new Date().toISOString();
+      await this.write(set);
+      return result;
+    });
+  }
+
+  addFront(name: string, opaque: Buffer, cutout: Buffer, scale: number, seed: number): Promise<string> {
+    return this.change(name, async (set) => {
+      const version = nextVersion(set.fronts);
+      await fs.mkdir(this.path(name, "front"), { recursive: true });
+      await fs.writeFile(this.path(name, "front", `${version}.png`), opaque);
+      await fs.writeFile(this.path(name, "front", `${version}-cutout.png`), cutout);
+      set.fronts.push({ version, seed, createdAt: new Date().toISOString() });
+      set.scale ??= scale;
+      return version;
+    });
+  }
+
+  addView(name: string, direction: Direction, cutout: Buffer, made: Omit<ViewVersion, "version" | "status" | "note" | "createdAt">): Promise<string> {
+    return this.change(name, async (set) => {
+      const versions = (set.views[direction] ??= []);
+      const version = nextVersion(versions);
+      await fs.mkdir(this.path(name, "views", direction), { recursive: true });
+      await fs.writeFile(this.path(name, "views", direction, `${version}.png`), cutout);
+      versions.push({ ...made, version, status: "new", note: "", createdAt: new Date().toISOString() });
+      return version;
+    });
+  }
+
+  addCell(
+    name: string, action: SpriteAction, direction: Direction, clip: Buffer[], pick: Pick,
+    made: Omit<CellVersion, "version" | "status" | "note" | "createdAt" | "clip" | "clipFrames" | keyof Pick>,
+  ): Promise<string> {
+    return this.change(name, async (set) => {
+      const versions = ((set.cells[action] ??= {})[direction] ??= []);
+      const version = nextVersion(versions);
+      const dir = this.path(name, "cells", action, direction, version, "clip");
+      await fs.mkdir(dir, { recursive: true });
+      await Promise.all(clip.map((f, i) => fs.writeFile(path.join(dir, frameFile(i)), f)));
+      const cell: CellVersion = { ...made, ...pick, version, clip: version, clipFrames: clip.length, status: "new", note: "", createdAt: new Date().toISOString() };
+      await this.render(set, action, direction, cell);
+      versions.push(cell);
+      return version;
+    });
+  }
+
+  private find(set: SpriteSet, action: SpriteAction, direction: Direction, version: string): CellVersion {
+    const cell = set.cells[action]?.[direction]?.find((v) => v.version === version);
+    if (!cell) throw new SpriteNotFound(`${set.name} has no ${action} ${direction} ${version}.`);
+    return cell;
+  }
+
+  private clipDir(set: SpriteSet, action: SpriteAction, direction: Direction, cell: CellVersion): string {
+    return this.path(set.name, "cells", action, direction, cell.clip, "clip");
+  }
+
+  /** Writes a cell's chosen frames in game size: a strip for the sheet and an animation to look at. */
+  private async render(set: SpriteSet, action: SpriteAction, direction: Direction, cell: CellVersion): Promise<void> {
+    const size = cellSize(set.height), from = this.clipDir(set, action, direction, cell);
+    const frames = await Promise.all(cell.frames.map(async (i) => toCell(await fs.readFile(path.join(from, frameFile(i))), size)));
+    const dir = this.path(set.name, "cells", action, direction, cell.version);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, "strip.png"), await packRows([frames], size));
+    await fs.writeFile(path.join(dir, "preview.webp"), await animation(frames, size, cell.frameMs));
+  }
+
+  /** A new version with other frames of the same clip; nothing is generated. */
+  reframe(r: SpriteReframe): Promise<string> {
+    return this.change(r.name, async (set) => {
+      const old = this.find(set, r.action, r.direction, r.version);
+      if (r.frames?.some((i) => i >= old.clipFrames)) throw new SpriteRefused(`This clip has frames 0 to ${old.clipFrames - 1}.`);
+      const versions = set.cells[r.action]![r.direction]!;
+      let pick: Pick;
+      if (r.frames) pick = { frames: r.frames, frameMs: old.frameMs };
+      else {
+        const dir = this.clipDir(set, r.action, r.direction, old);
+        const clip = await Promise.all(Array.from({ length: old.clipFrames }, (_, i) => fs.readFile(path.join(dir, frameFile(i)))));
+        pick = pickFrames(await Motion.of(clip), r.action, r.count!);
+      }
+      const { reviewedAt: _r, seam: _s, ...rest } = old;
+      const cell: CellVersion = { ...rest, ...pick, version: nextVersion(versions), status: "new", note: `Other frames of ${old.version}`, createdAt: new Date().toISOString() };
+      await this.render(set, r.action, r.direction, cell);
+      versions.push(cell);
+      return cell.version;
+    });
+  }
+
+  /** Approving a version makes it the one in use; the one before it goes back to "new" and can be approved again. */
+  review(r: SpriteReview): Promise<SpriteSet> {
+    return this.change(r.name, (set) => {
+      const versions: Made[] | undefined = r.action ? set.cells[r.action]?.[r.direction] : set.views[r.direction];
+      const target = versions?.find((v) => v.version === r.version);
+      if (!target) throw new SpriteNotFound(`${r.name} has no ${r.action ?? "view"} ${r.direction} ${r.version}.`);
+      if (r.status === "approved") for (const v of versions!) if (v.status === "approved") v.status = "new";
+      target.status = r.status;
+      if (r.note !== undefined) target.note = r.note;
+      target.reviewedAt = new Date().toISOString();
+      return set;
+    });
+  }
+
+  /** One action's approved directions as a sheet, one row each, with frame data in Aseprite's JSON format. */
+  async sheet(name: string, action: SpriteAction): Promise<{ png: Buffer; json: Record<string, unknown> }> {
+    const set = await this.get(name);
+    const rows = DIRECTIONS.flatMap((direction) => {
+      const cell = approved(set.cells[action]?.[direction]);
+      return cell ? [{ direction, cell }] : [];
+    });
+    if (!rows.length) throw new SpriteNotFound(`${name} has no approved ${action} animation yet, so there is no sheet.`);
+    const size = cellSize(set.height), at = pivot(size);
+    const strips = await Promise.all(rows.map(({ direction, cell }) => fs.readFile(this.path(name, "cells", action, direction, cell.version, "strip.png"))));
+    const columns = Math.max(...rows.map((r) => r.cell.frames.length));
+    const png = await packRows(strips.map((s) => [s]), size, columns);
+    const frames: Record<string, unknown>[] = [];
+    const frameTags: Record<string, unknown>[] = [];
+    rows.forEach(({ direction, cell }, y) => {
+      frameTags.push({ name: `${action}-${direction}`, from: frames.length, to: frames.length + cell.frames.length - 1, direction: "forward", ...(ACTION_TEXT[action].loop ? {} : { repeat: "1" }) });
+      cell.frames.forEach((_, x) => frames.push({
+        filename: `${action}-${direction}-${x}`, frame: { x: x * size, y: y * size, w: size, h: size }, rotated: false, trimmed: false,
+        spriteSourceSize: { x: 0, y: 0, w: size, h: size }, sourceSize: { w: size, h: size }, duration: cell.frameMs,
+      }));
+    });
+    const json = {
+      frames,
+      meta: {
+        app: "forge-assets", version: "1", image: `${name}-${action}.png`, format: "RGBA8888", size: { w: columns * size, h: rows.length * size }, scale: "1",
+        frameTags,
+        slices: [{ name: "feet", keys: [{ frame: 0, bounds: { x: 0, y: 0, w: size, h: size }, pivot: at }] }],
+        forge: {
+          set: name, action, loop: ACTION_TEXT[action].loop, characterHeight: set.height,
+          versions: Object.fromEntries(rows.map((r) => [r.direction, r.cell.version])),
+          missing: DIRECTIONS.filter((d) => !rows.some((r) => r.direction === d)),
+        },
+      },
+    };
+    return { png, json };
+  }
+}
+
+export function pickFrames(m: Motion, action: SpriteAction, count: number): Pick {
+  const a = ACTION_TEXT[action];
+  return a.loop ? pickLoop(m, count, a.pace) : pickOnce(m, count, a.pace);
+}

@@ -55,6 +55,7 @@ export function modelFiles(graph: Graph): string[] {
     UNETLoader: ["unet_name", "diffusion_models"],
     CLIPLoader: ["clip_name", "text_encoders"],
     VAELoader: ["vae_name", "vae"],
+    LoraLoaderModelOnly: ["lora_name", "loras"],
     CheckpointLoaderSimple: ["ckpt_name", "checkpoints"],
     LoadBackgroundRemovalModel: ["bg_removal_name", "background_removal"],
   };

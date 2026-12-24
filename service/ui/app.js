@@ -90,6 +90,7 @@ function show(name) {
   if (name === "queue") loadTimeline();
   if (name === "actions") loadActions();
   if (name === "usage") loadUsage();
+  if (name === "sprites") loadSprites();
   if (name === "lore") loadLore();
   if (name === "admin") loadAdmin();
   hideTip();
@@ -239,8 +240,8 @@ async function loadJobs() {
     const active = ["queued", "running", "processing"].includes(j.state);
     return h("tr", {},
       h("td", {}, when(j.createdAt), j.client ? h("div", { class: "hint" }, j.client) : null),
-      h("td", {}, j.type, r.kind ? ` · ${r.kind}` : ""),
-      h("td", { title: r.prompt || "" }, r.name || ""),
+      h("td", {}, j.type, r.kind ? ` · ${r.kind}` : r.part ? ` · ${r.part === "views" ? "views" : r.action} ${r.directions.join(", ")}` : ""),
+      h("td", { title: r.prompt || "" }, j.type === "sprite" ? h("button", { class: "link", onclick: () => goToSprite(r.name) }, r.name) : r.name || ""),
       h("td", {}, h("span", { class: `state ${j.state}` }, j.state), j.error ? h("div", { class: "err" }, j.error) : null),
       h("td", {}, `${j.progress.done}/${j.progress.total}`, h("div", { class: "hint" }, waitText(j) || j.progress.step)),
       h("td", {}, h("div", { class: "thumbs" }, j.versions.map((v) =>
@@ -280,7 +281,8 @@ async function loadActions() {
       h("td", {}, h("span", { class: `state ${a.state}` }, a.state), a.error ? h("div", { class: "err" }, a.error) : null),
       h("td", {}, secs == null ? "" : secs < 1 ? "under 1 s" : duration(secs)),
       h("td", {}, h("div", { class: "links" }, (a.versions || []).map((v) => h("button", { class: "link", onclick: () => openAsset(v.name, v.version) }, v.version))),
-        a.result?.lore ? h("button", { class: "link", onclick: () => { show("lore"); openLore(a.result.lore); } }, "lore entry") : null),
+        a.result?.lore ? h("button", { class: "link", onclick: () => { show("lore"); openLore(a.result.lore); } }, "lore entry") : null,
+        a.result?.sprite ? h("button", { class: "link", onclick: () => goToSprite(a.result.sprite) }, "sprites") : null),
     );
   });
   $("#actions").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "Nothing in this period."))]));
@@ -409,8 +411,8 @@ function sv(tag, attrs = {}, ...children) {
   return el;
 }
 // Colors are fixed slots: SVG takes them as fill/stroke values, HTML as classes (the page allows no inline styles).
-const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", lore: "other", direct: "other" };
-const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5"];
+const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", lore: "other", direct: "other" };
+const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5", "Qwen-Image-Edit 2511", "Wan 2.2 14B"];
 const modelSlot = (m) => (MODELS.includes(m) ? String(MODELS.indexOf(m) + 1) : "other");
 const fill = (slot) => `var(--c${slot === "other" ? "-other" : slot})`;
 const TYPE_COLOR = Object.fromEntries(Object.entries(TYPE_SLOT).map(([t, n]) => [t, fill(n)]));
@@ -852,3 +854,222 @@ $("#lore-imagine").addEventListener("submit", async (ev) => {
     out.textContent = `Queued${job.queue?.estimatedFinishSeconds ? `; ready in about ${roughly(job.queue.estimatedFinishSeconds)}` : ""}. It appears in the list when done; follow it in History.`;
   } catch (err) { out.className = "result bad"; out.textContent = err.message; }
 });
+
+// ---- sprites ----
+const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const ARROWS = { N: "↑", NE: "↗", E: "→", SE: "↘", S: "↓", SW: "↙", W: "←", NW: "↖" };
+let spriteName, spriteSet, spriteTimer;
+const pathOf = (url) => new URL(url).pathname;
+const postJson = (path, body) => json(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const approvedOf = (versions) => versions?.find((v) => v.status === "approved");
+/** The version a cell shows: the approved one, else the newest that isn't rejected. */
+const shownOf = (versions) => approvedOf(versions) || versions?.findLast((v) => v.status !== "rejected") || versions?.at(-1);
+const versionsOf = (action, d) => (action ? spriteSet.cells[action]?.[d] : spriteSet.views[d]) || [];
+
+function goToSprite(name) { spriteName = name; show("sprites"); }
+
+async function loadSprites() {
+  clearTimeout(spriteTimer);
+  let sets;
+  try { sets = await json("/api/sprites"); } catch { return; }
+  $("#sprite-list").replaceChildren(...(sets.length ? sets.map((s) => h("li", {},
+    h("button", { type: "button", "aria-current": String(s.name === spriteName), onclick: () => { spriteName = s.name; loadSprites(); } },
+      s.name, h("span", { class: "hint" }, `${s.approvedCells.length} animation${s.approvedCells.length === 1 ? "" : "s"} approved${s.waitingForReview.length ? ` · ${s.waitingForReview.length} not approved yet` : ""}`)))) : [h("li", { class: "empty hint" }, "No sprite sets yet.")]));
+  $("#sprite-create").hidden = Boolean(spriteName); $("#sprite-set").hidden = !spriteName;
+  if (!spriteName) return;
+  const name = spriteName;
+  let set, jobs;
+  try { [set, jobs] = await Promise.all([json(`/api/sprites/${name}`), json("/api/jobs?limit=100")]); } catch (e) { $("#sprite-jobs").textContent = e.message; return; }
+  if (name !== spriteName) return;
+  const mine = jobs.filter((j) => j.type === "sprite" && j.request.name === name);
+  const active = mine.filter(isActive);
+  if (spriteSet?.name !== name) resetMake();
+  if (JSON.stringify(set) !== JSON.stringify(spriteSet)) { spriteSet = set; drawSprite(); }
+  const last = mine[0];
+  $("#sprite-jobs").replaceChildren(...(active.length ? active.map((j) => h("div", {}, `${j.request.part === "views" ? "Views" : spriteSet.actions[j.request.action]} ${j.request.directions.join(", ")}: ${waitText(j) || j.progress.step}`))
+    : last?.state === "failed" ? [h("span", { class: "error" }, `The last job failed: ${last.error}`)] : []));
+  if (tab === "sprites") spriteTimer = setTimeout(loadSprites, active.length ? 3000 : 15000);
+}
+
+// The new set's picture: a library version, or the file in the form; choosing one clears the other.
+let spriteSource = "", uploadUrl;
+function showSource(picture, text) {
+  $("#sprite-source").replaceChildren(picture || h("span", { class: "hint" }, "No picture yet"));
+  $("#sprite-source-name").textContent = text || "Full body, one character, plain background.";
+}
+function chooseSource(name, version) {
+  spriteSource = `${name}@${version}`;
+  $("#sprite-create").elements.file.value = "";
+  showSource(img(`/api/assets/${name}/${version}/preview`, spriteSource), `Chosen: ${spriteSource}`);
+  $("#detail").close();
+}
+$("#sprite-create").elements.file.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  URL.revokeObjectURL(uploadUrl);
+  spriteSource = "";
+  if (!file) return showSource();
+  uploadUrl = URL.createObjectURL(file);
+  showSource(h("img", { src: uploadUrl, alt: file.name }), `To upload: ${file.name}`);
+});
+
+$("#sprite-choose").addEventListener("click", async () => {
+  const body = $("#detail-body");
+  body.replaceChildren(h("p", {}, "Loading…"));
+  $("#detail").showModal();
+  let assets;
+  try { assets = await json("/api/assets?type=image"); } catch (e) { body.replaceChildren(h("p", { class: "error" }, e.message)); return; }
+  const all = assets.flatMap((a) => [...a.versions].reverse().filter((v) => v.status !== "rejected").map((v) => ({ name: a.name, kind: a.kind, ...v })));
+  const status = h("select", { "aria-label": "Which versions" }, h("option", { value: "approved" }, "approved only"), h("option", { value: "" }, "all versions"));
+  const search = h("input", { type: "search", placeholder: "Search by name", "aria-label": "Search by name" });
+  const grid = h("div", { class: "grid" });
+  const draw = () => {
+    const found = all.filter((v) => (!status.value || v.status === status.value) && v.name.includes(search.value.trim().toLowerCase()));
+    grid.replaceChildren(...(found.length ? found.map((v) => h("button", { type: "button", class: "card", "aria-pressed": String(`${v.name}@${v.version}` === spriteSource), onclick: () => chooseSource(v.name, v.version) },
+      h("div", { class: "pic" }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`)),
+      h("div", { class: "meta" }, h("strong", {}, `${v.name}@${v.version}`), `${v.kind} · `, h("span", { class: `badge ${v.status}` }, v.status))))
+      : [h("p", { class: "empty" }, "No pictures match. Try “all versions”.")]));
+  };
+  status.addEventListener("change", draw); search.addEventListener("input", draw);
+  if (!all.some((v) => v.status === "approved")) status.value = "";
+  body.replaceChildren(h("div", { class: "bar" }, h("h2", {}, "Choose the character's picture"), search, status), grid);
+  draw(); search.focus();
+});
+
+$("#sprite-new").addEventListener("click", () => { spriteName = undefined; loadSprites(); });
+$("#sprite-create").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target, f = new FormData(form), out = form.querySelector(".result");
+  out.className = "result"; out.textContent = "Creating…";
+  try {
+    let source = spriteSource;
+    if (f.get("file")?.size) source = (await json(`/references/${encodeURIComponent(`${f.get("name")}-source`)}`, { method: "PUT", body: f.get("file") })).name;
+    if (!source) throw new Error("Choose a picture from the library, or upload one.");
+    const set = await postJson("/api/sprites", { name: f.get("name"), source, description: f.get("description"), height: Number(f.get("height")) });
+    out.textContent = ""; form.reset(); spriteSource = ""; showSource(); goToSprite(set.name);
+  } catch (err) { out.className = "result bad"; out.textContent = err.message; }
+});
+
+function drawSprite() {
+  const s = spriteSet;
+  $("#sprite-title").textContent = s.name;
+  $("#sprite-about").textContent = `${s.description} · from ${s.source} · ${s.height} px tall in cells of ${s.cell}×${s.cell}`;
+  const row = (action, label) => h("tr", {},
+    h("th", { scope: "row" }, label, s.sheets[action] ? h("div", { class: "sheet" },
+      h("button", { class: "small secondary", title: `${s.sheets[action].directions.join(", ")}: approved animations only`, onclick: () => downloadSheet(action, "png") }, "Sheet"),
+      h("button", { class: "small secondary", title: "Frames, timing and tags in Aseprite's format; Phaser reads it", onclick: () => downloadSheet(action, "json") }, "JSON")) : null),
+    DIRS.map((d) => {
+      const versions = versionsOf(action, d), v = shownOf(versions);
+      if (!v) return h("td", {}, h("button", { class: "cell empty-cell", title: `Make ${label} ${d}`, "aria-label": `Make ${label} ${d}`, onclick: () => prefill(action, d) }, "+"));
+      const more = versions.filter((x) => x.status === "new" && x !== v).length;
+      return h("td", {}, h("button", { class: "cell", title: `${label} ${d} ${v.version}`, onclick: () => openCell(action, d) },
+        img(pathOf(action ? v.preview : v.image), `${label} ${d}`),
+        h("span", { class: `badge ${v.status}` }, v.status === "new" ? "to review" : v.status), more ? h("span", { class: "badge" }, ` +${more}`) : null));
+    }));
+  $("#sprite-grid").replaceChildren(
+    h("thead", {}, h("tr", {}, h("th", {}), DIRS.map((d) => h("th", { scope: "col" }, `${ARROWS[d]} ${d}`)))),
+    h("tbody", {}, row("", "View"), Object.entries(s.actions).map(([a, title]) => row(a, title))));
+  const what = $("#sprite-make").elements.what, chosen = what.value;
+  what.replaceChildren(h("option", { value: "" }, "View (still picture)"), ...Object.entries(s.actions).map(([a, title]) => h("option", { value: a }, title)));
+  what.value = chosen in s.actions ? chosen : "";
+  drawMake();
+}
+
+async function downloadSheet(action, type) {
+  const path = pathOf(spriteSet.sheets[action][type]);
+  URL.revokeObjectURL(blobUrls.get(path)); blobUrls.delete(path);
+  await download(path, `${spriteSet.name}-${action}.${type}`).catch((e) => alert(e.message));
+}
+
+const makeForm = $("#sprite-make");
+for (const d of DIRS) $("#sprite-dirs").append(h("label", { class: "check" }, h("input", { type: "checkbox", name: "directions", value: d }), `${ARROWS[d]} ${d}`));
+function resetMake() { makeForm.reset(); makeForm.querySelector(".result").textContent = ""; }
+
+/** Directions without an approved view can't be animated yet; the rest of the form follows what is being made. */
+function drawMake() {
+  if (!spriteSet) return;
+  const f = makeForm.elements, action = f.what.value;
+  for (const box of $("#sprite-dirs").querySelectorAll("input")) {
+    box.disabled = Boolean(action) && !approvedOf(spriteSet.views[box.value]);
+    box.parentElement.title = box.disabled ? "Make and approve this view first" : "";
+    if (box.disabled) box.checked = false;
+  }
+  f.frames.parentElement.hidden = !action;
+  $("#sprite-front").hidden = Boolean(action);
+  $("#sprite-detail-label").textContent = action === "do-something" ? "What the character does, e.g. “hammers on an anvil”" : "Correction for this try (optional)";
+  f.detail.required = action === "do-something"; f.detail.minLength = action === "do-something" ? 3 : 0;
+  const n = $("#sprite-dirs").querySelectorAll("input:checked").length * Number(f.count.value);
+  $("#sprite-cost").textContent = n ? `About ${roughly(130 + n * (action ? 210 : 40))} of card time. Other jobs wait meanwhile.`
+    : action && !DIRS.some((d) => approvedOf(spriteSet.views[d])) ? "An animation starts from an approved view. Make and approve a view first." : "Pick at least one direction.";
+  makeForm.querySelector("[type=submit]").disabled = !n;
+}
+makeForm.addEventListener("input", drawMake);
+
+function prefill(action, direction, detail = "") {
+  const needsView = action && !approvedOf(spriteSet.views[direction]);
+  resetMake();
+  makeForm.elements.what.value = needsView ? "" : action;
+  for (const box of $("#sprite-dirs").querySelectorAll("input")) box.checked = box.value === direction;
+  makeForm.elements.detail.value = detail;
+  drawMake();
+  if (needsView) makeForm.querySelector(".result").textContent = `${spriteSet.actions[action]} ${direction} starts from an approved ${direction} view, so that comes first.`;
+  makeForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  makeForm.elements.detail.focus({ preventScroll: true });
+}
+
+makeForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(makeForm), out = makeForm.querySelector(".result");
+  const action = f.get("what");
+  const body = { directions: f.getAll("directions"), count: Number(f.get("count")) };
+  if (f.get("detail").trim()) body.detail = f.get("detail").trim();
+  if (f.get("seed")) body.seed = Number(f.get("seed"));
+  if (action) Object.assign(body, { action, frames: Number(f.get("frames")) });
+  else body.redoFront = f.get("redoFront") === "on";
+  out.className = "result"; out.textContent = "Submitting…";
+  try {
+    const job = await postJson(`/api/sprites/${spriteSet.name}/${action ? "animate" : "views"}`, body);
+    out.textContent = `Queued (seed ${job.request.seed}). It appears in the grid when ready.`;
+    loadSprites();
+  } catch (err) { out.className = "result bad"; out.textContent = err.message; }
+});
+
+function openCell(action, d) {
+  const name = spriteSet.name, title = action ? spriteSet.actions[action] : "View";
+  const act = async (what, body) => {
+    try {
+      await postJson(`/api/sprites/${name}/${what}`, { ...(action ? { action } : {}), direction: d, ...body });
+      await loadSprites();
+      openCell(action, d);
+    } catch (e) { alert(e.message); }
+  };
+  const block = (v) => {
+    const note = h("input", { placeholder: "Note (optional)", value: v.note, "aria-label": "Note", maxlength: 1000 });
+    const pick = h("input", { value: v.frames?.join(", "), "aria-label": "Frames of the clip" });
+    const reframe = () => {
+      const text = pick.value.trim(), list = text.split(/[\s,]+/).map(Number);
+      act("reframe", { version: v.version, ...(list.length === 1 ? { count: list[0] } : { frames: list }) });
+    };
+    return h("div", { class: "detail sprite-version" },
+      h("div", { class: "pic" }, img(pathOf(action ? v.preview : v.image), `${title} ${d} ${v.version}`)),
+      h("div", {},
+        h("h2", {}, `${v.version} `, h("span", { class: `badge ${v.status}` }, v.status)),
+        h("p", { class: "hint" }, `${when(v.createdAt)} · seed ${v.seed}${action ? ` · ${v.frames.length} frames, ${v.frameMs} ms each · from view ${v.madeFromView}` : ""}`),
+        v.detail ? h("p", { class: "hint" }, `Asked for: ${v.detail}`) : null,
+        v.viewChanged ? h("p", { class: "error" }, "The approved view has changed since this was made. Redo it if they no longer match.") : null,
+        v.seam > 1 ? h("p", { class: "error" }, "The loop probably jumps where it starts again. Redo it, or pick other frames.") : null,
+        action ? h("img", { class: "strip", alt: "The frames side by side" }) : null,
+        note,
+        h("div", { class: "row" },
+          h("button", { disabled: v.status === "approved", onclick: () => act("review", { version: v.version, status: "approved", note: note.value }) }, "Approve"),
+          h("button", { class: "secondary", disabled: v.status === "rejected", onclick: () => act("review", { version: v.version, status: "rejected", note: note.value }) }, "Reject")),
+        action ? h("label", {}, `Frames, counted 0–${v.clipFrames - 1} in the clip; or one number, 4–8, to pick that many again`, h("div", { class: "pick" }, pick, h("button", { class: "small secondary", onclick: reframe }, "Make version with these"))) : null,
+      ));
+  };
+  const versions = [...versionsOf(action, d)].reverse();
+  $("#detail-body").replaceChildren(
+    h("h2", {}, `${name} · ${title} ${ARROWS[d]} ${d}`),
+    h("p", {}, h("button", { class: "small", onclick: () => { $("#detail").close(); prefill(action, d, versions[0]?.detail); } }, "Redo with a correction")),
+    ...versions.map(block));
+  versions.forEach((v, i) => { if (action) blobUrl(pathOf(v.strip)).then((u) => { const el = $("#detail-body").querySelectorAll(".strip")[i]; if (el) el.src = u; }); });
+  if (!$("#detail").open) $("#detail").showModal();
+}

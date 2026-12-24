@@ -5,6 +5,7 @@
 | What | Where | Size now | How to get it back without a backup |
 |---|---|---|---|
 | **The asset library** | `data/forge/library/` | about 0.4 GB | You can't. Same request and seed gives the same file, but only with the same models and ComfyUI version, and your review decisions are lost. **Back this up.** |
+| **The sprites** | `data/forge/sprites/` | about 15 MB per animation | You can't get the same approvals and frames back. **Back this up** with the library. |
 | **The lore** | `data/forge/lore/` | tiny | You can't: it's your writing and the lore model's. **Back this up** with the library. Its `history/` folder keeps older texts. |
 | **`.env`** | project root | tiny | Partly. `make token` makes a new token, and then the game computer needs the new one. The Hugging Face token has to be copied again from your account. |
 | The code, workflows and house style | the git repository | small | From git. Commit your changes, and push the repo to a private remote if you want a copy off this computer. |
@@ -27,6 +28,7 @@ Library files are written only once, so a copy is safe while the service runs. A
 ```bash
 rsync -a --info=progress2 data/forge/library/ /media/backup/forge-assets/library/
 rsync -a data/forge/lore/ /media/backup/forge-assets/lore/
+rsync -a data/forge/sprites/ /media/backup/forge-assets/sprites/
 cp .env /media/backup/forge-assets/env.backup     # only if the drive is private
 ```
 
@@ -35,7 +37,7 @@ cp .env /media/backup/forge-assets/env.backup     # only if the drive is private
 **As one archive**:
 
 ```bash
-tar -czf ~/forge-library-$(date +%F).tar.gz -C data/forge library lore
+tar -czf ~/forge-library-$(date +%F).tar.gz -C data/forge library lore sprites
 ```
 
 Including the models is optional. They take 26 GB, but save a download when Hugging Face or a model page goes away:
@@ -49,10 +51,11 @@ rsync -a --info=progress2 data/comfyui/models/ /media/backup/forge-assets/models
 1. Clone the repository and `cd` into it.
 2. Put `.env` back in the project root. Or run `make token` for a new token, admin password and database password, then add `HF_TOKEN`, `FORGE_HOST` and `MCP_RECEIVERS` by hand. With a new database password, start with an empty `data/postgres/`.
 3. `make dirs`
-4. Restore the library and the lore:
+4. Restore the library, the lore and the sprites:
    ```bash
    rsync -a /media/backup/forge-assets/library/ data/forge/library/
    rsync -a /media/backup/forge-assets/lore/ data/forge/lore/
+   rsync -a /media/backup/forge-assets/sprites/ data/forge/sprites/
    ```
 5. Restore the models from the backup the same way, or download them with `make models`. Put the two text models in `data/llm/models/`.
 6. Build and start: `make comfy-build forge-build forge-up`.

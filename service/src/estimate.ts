@@ -1,21 +1,23 @@
 import type { ModelGroup } from "./engine.js";
-import type { Job, JobType } from "./jobs.js";
+import type { Job } from "./jobs.js";
 
 // Rough seconds on the RTX 3060, from the stage 5 measurements.
-const LOAD_SECONDS: Record<ModelGroup, number> = { image: 60, sound: 15, music: 35 };
+const LOAD_SECONDS: Record<ModelGroup, number> = { image: 60, sound: 15, music: 35, turn: 130, animate: 120 };
 // Text models run on the processor: a long prompt about 40 s; a lore entry includes about 2 min to load the big model.
 const IMAGINE_SECONDS = 40;
 const LORE_SECONDS: Record<string, number> = { short: 240, medium: 330, long: 450 };
 
 /** The model family a job needs on the card; lore jobs need none. */
-export function groupOf(type: JobType): ModelGroup | undefined {
+export function groupOf(job: Pick<Job, "type" | "request">): ModelGroup | undefined {
+  const { type } = job;
+  if (type === "sprite") return (job.request as { part?: string }).part === "views" ? "turn" : "animate";
   if (type === "lore") return undefined;
   return type === "sound" || type === "music" ? type : "image";
 }
 
 /** Seconds a whole job takes once its models are loaded. */
 export function workSeconds(job: Pick<Job, "type" | "request">): number {
-  const r = job.request as { count?: number; transparent?: boolean; places?: unknown[]; seconds?: number; imagine?: boolean; length?: string };
+  const r = job.request as { count?: number; transparent?: boolean; places?: unknown[]; seconds?: number; imagine?: boolean; length?: string; part?: string; directions?: unknown[] };
   const count = r.count ?? 1;
   const imagine = r.imagine ? count * IMAGINE_SECONDS : 0;
   switch (job.type) {
@@ -24,6 +26,8 @@ export function workSeconds(job: Pick<Job, "type" | "request">): number {
     case "map": return imagine + count * (20 + 6 * (r.places?.length ?? 0));
     case "sound": return imagine + count * 2;
     case "music": return imagine + count * (8 + 0.3 * (r.seconds ?? 60));
+    // One more view when the front isn't drawn yet; a clip that loops badly is made twice.
+    case "sprite": return (r.directions?.length ?? 1) * count * (r.part === "views" ? 40 : 225) + (r.part === "views" ? 40 : 0);
     case "lore": return LORE_SECONDS[r.length ?? "medium"] ?? 240;
   }
 }
@@ -31,7 +35,7 @@ export function workSeconds(job: Pick<Job, "type" | "request">): number {
 /** The family left on the card after a job. Background removal pushes the image model off; lore jobs leave it as it was. */
 function groupAfter(job: Pick<Job, "type" | "request">, before: ModelGroup | undefined): ModelGroup | undefined {
   if (job.type === "lore") return before;
-  return job.type === "image" && (job.request as { transparent?: boolean }).transparent ? undefined : groupOf(job.type);
+  return job.type === "image" && (job.request as { transparent?: boolean }).transparent ? undefined : groupOf(job);
 }
 
 export interface QueueEstimate {
@@ -56,7 +60,7 @@ export function estimate(
   let t = running ? runLeft(running) : 0;
   let group = running ? groupAfter(running, loaded) : loaded;
   const cost = (j: Job) => {
-    const g = groupOf(j.type);
+    const g = groupOf(j);
     const load = g === undefined || g === group ? 0 : LOAD_SECONDS[g];
     group = groupAfter(j, group);
     return load + workSeconds(j);

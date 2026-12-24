@@ -5,5 +5,16 @@
   "checkpoints/ace_step_1.5_turbo_aio.safetensors": { "licence": "MIT", "source": "https://huggingface.co/ACE-Music/Ace-Step1.5" },
   "checkpoints/stable_audio_3_small_sfx.safetensors": { "licence": "Stability AI Community License", "source": "https://huggingface.co/stabilityai/stable-audio-3-small-sfx" },
   "text_encoders/t5gemma_b_b_ul2.safetensors": { "licence": "Gemma Terms of Use", "source": "https://huggingface.co/google/t5gemma-b-b-ul2" },
-  "background_removal/birefnet.safetensors": { "licence": "MIT", "source": "https://huggingface.co/ZhengPeng7/BiRefNet" }
+  "background_removal/birefnet.safetensors": { "licence": "MIT", "source": "https://huggingface.co/ZhengPeng7/BiRefNet" },
+  "diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI" },
+  "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI" },
+  "vae/qwen_image_vae.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI" },
+  "loras/qwen-image-edit-2511-multiple-angles-lora.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA" },
+  "loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning" },
+  "diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+  "diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+  "loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+  "loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+  "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged" },
+  "vae/wan_2.1_vae.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged" }
 }

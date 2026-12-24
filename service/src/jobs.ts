@@ -7,8 +7,8 @@ import type { Source } from "./client.js";
 import { log } from "./log.js";
 import type { AssetType } from "./names.js";
 
-/** Lore jobs use the text model only; the others make library assets on the graphics card. */
-export type JobType = AssetType | "lore";
+/** Lore jobs use the text model only; sprite jobs add to a sprite set; the others make library assets. */
+export type JobType = AssetType | "lore" | "sprite";
 
 export type JobState = "queued" | "running" | "processing" | "done" | "failed" | "cancelled";
 const FINAL: JobState[] = ["done", "failed", "cancelled"];
@@ -30,6 +30,7 @@ export interface Job {
   /** Lower runs sooner: how many unfinished jobs this client already had when it asked. */
   priority?: number;
   cancelRequested?: boolean;
+  timeoutMs?: number;
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
@@ -107,7 +108,7 @@ export class JobQueue {
       if (FINAL.includes(job.state)) continue;
       const s = await DBOS.getWorkflowStatus(job.id);
       if (!s) await this.finish(job, "failed", LOST);
-      else if (s.status === "CANCELLED") await this.finish(job, job.cancelRequested ? "cancelled" : "failed", job.cancelRequested ? undefined : this.timedOut());
+      else if (s.status === "CANCELLED") await this.finish(job, job.cancelRequested ? "cancelled" : "failed", job.cancelRequested ? undefined : timedOut(job, this.o.timeoutMs));
       else if (s.status === "SUCCESS" || s.status === "ERROR") await this.finish(job, "failed", job.error ?? LOST);
       else if (job.state !== "queued") job.progress.step = "resuming after a restart";
     }
@@ -121,16 +122,16 @@ export class JobQueue {
     if (active === this) active = undefined;
   }
 
-  async submit(type: JobType, request: Record<string, unknown>, total: number, client = "local", source?: Source): Promise<Job> {
+  async submit(type: JobType, request: Record<string, unknown>, total: number, client = "local", source?: Source, timeoutMs = this.o.timeoutMs): Promise<Job> {
     const priority = [...this.jobs.values()].filter((j) => j.client === client && !FINAL.includes(j.state)).length;
     const job: Job = {
-      id: randomUUID(), type, state: "queued", request, client, source, priority,
+      id: randomUUID(), type, timeoutMs, state: "queued", request, client, source, priority,
       progress: { done: 0, total, step: "waiting in the queue" }, versions: [],
       createdAt: new Date().toISOString(),
     };
     this.jobs.set(job.id, job);
     await this.save(job);
-    await DBOS.startWorkflow(this.workflow!, { workflowID: job.id, queueName: QUEUE, timeoutMS: this.o.timeoutMs, enqueueOptions: { priority } })(job.id);
+    await DBOS.startWorkflow(this.workflow!, { workflowID: job.id, queueName: QUEUE, timeoutMS: timeoutMs, enqueueOptions: { priority } })(job.id);
     return job;
   }
 
@@ -219,7 +220,7 @@ export class JobQueue {
       // A cancel or time limit that lands as a step ends shows up as a conflict: the step can't be recorded.
       const stopped = signal?.aborted || e instanceof DBOSErrors.DBOSWorkflowCancelledError || e instanceof DBOSErrors.DBOSWorkflowConflictError;
       if (stopped && job.cancelRequested) await this.finish(job, "cancelled");
-      else if (stopped) await this.finish(job, "failed", this.timedOut());
+      else if (stopped) await this.finish(job, "failed", timedOut(job, this.o.timeoutMs));
       else await this.finish(job, "failed", explain(e));
     } finally {
       if (!this.stopping.signal.aborted) {
@@ -227,10 +228,6 @@ export class JobQueue {
         await fs.rm(workDir, { recursive: true, force: true });
       }
     }
-  }
-
-  private timedOut(): string {
-    return `The job took longer than ${Math.round(this.o.timeoutMs / 60000)} minutes and was stopped. Try fewer or smaller results, or raise JOB_TIMEOUT_MINUTES.`;
   }
 
   private async finish(job: Job, state: JobState, error?: string): Promise<void> {
@@ -262,4 +259,8 @@ export class JobQueue {
 function explain(e: unknown): string {
   if (e instanceof ComfyUnavailable || e instanceof ComfyJobError) return e.message;
   return e instanceof Error ? e.message : String(e);
+}
+
+function timedOut(job: Job, usual: number): string {
+  return `The job took longer than ${Math.round((job.timeoutMs ?? usual) / 60000)} minutes and was stopped. Try fewer or smaller results, or raise JOB_TIMEOUT_MINUTES.`;
 }

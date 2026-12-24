@@ -8,6 +8,7 @@ import { ExpandRequest, LoreRequest } from "./imagine.js";
 import { LlmUnavailable } from "./llm.js";
 import { LoreEntryInput, LoreNotFound } from "./lore.js";
 import type { Job } from "./jobs.js";
+import { SpriteAnimate, SpriteCreate, SpriteNotFound, SpriteRefused, SpriteReframe, SpriteReview, SpriteViews } from "./sprites.js";
 import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
@@ -23,7 +24,7 @@ async function guard(tool: string, body: () => Promise<Content[]>) {
     return { content: await body() };
   } catch (e) {
     const known = e instanceof UserError || e instanceof NotFound || e instanceof NameTaken || e instanceof ComfyUnavailable || e instanceof ComfyJobError ||
-      e instanceof LlmUnavailable || e instanceof LoreNotFound;
+      e instanceof LlmUnavailable || e instanceof LoreNotFound || e instanceof SpriteNotFound || e instanceof SpriteRefused;
     if (!known) log("tool.error", { tool, error: e instanceof Error ? e.stack : String(e) });
     return { content: [text(known ? (e as Error).message : `Internal error in ${tool}: ${e instanceof Error ? e.message : String(e)}`)], isError: true };
   }
@@ -36,7 +37,9 @@ export function createMcpServer(forge: Forge): McpServer {
       "generate_* returns a job id; poll job_get every 10-30 s until the state is done, failed or cancelled. " +
       "Download files from the links with the same Authorization header. Never approve assets on your own: only the owner decides. " +
       "For more varied results from a short idea, pass imagine: true to generate_* (a text model writes a different detailed prompt per version), " +
-      "or call expand_prompt first to read and edit the long prompts. The game's lore lives in lore_*; useLore: true lets it shape prompts.",
+      "or call expand_prompt first to read and edit the long prompts. The game's lore lives in lore_*; useLore: true lets it shape prompts. " +
+      "Animated sprites live in sprite_*: sprite_create a set from a picture, sprite_views for a direction, the owner approves it, sprite_animate an action. " +
+      "Make only the actions and directions asked for; more can be added or redone at any time.",
   });
 
   const submitted = (job: Job) => {
@@ -147,6 +150,62 @@ export function createMcpServer(forge: Forge): McpServer {
       "in the same queue as generation jobs.",
     inputSchema: LoreRequest,
   }, async (args) => guard("lore_imagine", async () => [submitted(await forge.submitLore(args))]));
+
+  server.registerTool("sprite_create", {
+    title: "Create sprite set",
+    description:
+      "Start a set of animated sprites for one character from its picture. Takes no time and generates nothing. A set is a grid of actions and " +
+      "directions that is filled only as asked: next, call sprite_views for the directions wanted.",
+    inputSchema: SpriteCreate,
+  }, async (args) => guard("sprite_create", async () => [text(await forge.createSprite(args))]));
+
+  server.registerTool("sprite_list", {
+    title: "List sprite sets",
+    description: "All sprite sets, with the views and animations that are approved or waiting for the owner's review.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true },
+  }, async () => guard("sprite_list", async () => [text(await forge.listSprites())]));
+
+  server.registerTool("sprite_get", {
+    title: "Get sprite set",
+    description:
+      "One set: every view and animation with its versions, status and links, and the sheets ready to download. There is one sheet per action: a PNG " +
+      "with one row per approved direction, and a JSON file in Aseprite's array format (Phaser: load.aseprite), with tags like move-SE and the feet " +
+      "as the pivot. Links need the same Authorization header as MCP.",
+    inputSchema: z.object({ name: Name }),
+    annotations: { readOnlyHint: true },
+  }, async ({ name }) => guard("sprite_get", async () => [text(await forge.getSprite(name))]));
+
+  server.registerTool("sprite_views", {
+    title: "Draw sprite views",
+    description:
+      "Queue still pictures of the set's character heading in the given directions; animations start from them. Returns a job id; poll job_get. " +
+      "About 40 s per view, plus about 2 min to load the model. The owner must approve a view (sprite_review) before it can be animated.",
+    inputSchema: SpriteViews,
+  }, async (args) => guard("sprite_views", async () => [submitted(await forge.submitSpriteViews(args))]));
+
+  server.registerTool("sprite_animate", {
+    title: "Animate a sprite",
+    description:
+      "Queue one action in one or more directions, each as a new version of that cell; other cells stay as they are. Directions need an approved view. " +
+      "Actions: move and run loop; close-attack plays once; do-something plays once and needs detail. Returns a job id; poll job_get. " +
+      "About 3.5 min per direction and version, plus about 2 min to load the model. To change a result, call again with a detail that corrects it.",
+    inputSchema: SpriteAnimate,
+  }, async (args) => guard("sprite_animate", async () => [submitted(await forge.submitSpriteAnimate(args))]));
+
+  server.registerTool("sprite_reframe", {
+    title: "Re-pick sprite frames",
+    description: "Make a new version of an animation with other frames of the same clip: another number of frames, or exact ones. Takes a second; nothing is generated.",
+    inputSchema: SpriteReframe,
+  }, async (args) => guard("sprite_reframe", async () => [text(await forge.reframeSprite(args))]));
+
+  server.registerTool("sprite_review", {
+    title: "Record the owner's sprite review",
+    description:
+      "Record the OWNER's decision on a view (leave action out) or an animation. Approving a version puts it in the sheet instead of the one before; " +
+      "approving an older version goes back to it. Only call this with a decision the owner has stated in this conversation, never on your own judgement.",
+    inputSchema: SpriteReview,
+  }, async (args) => guard("sprite_review", async () => [text(await forge.reviewSprite(args))]));
 
   server.registerTool("job_get", {
     title: "Get job",

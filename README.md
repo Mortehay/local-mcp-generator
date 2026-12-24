@@ -30,6 +30,24 @@ A job with transparent backgrounds makes all its versions first, then removes th
 
 The other tools are `service_status`, `job_get`, `job_list`, `job_cancel`, `asset_list`, `asset_get` and `asset_review`.
 
+### Sprites
+
+A sprite set turns one character picture into animations. It is a grid of actions × directions that you fill as you need it: one action in one direction is already a valid set, and more can be added or redone at any time. The **Sprites** tab and the `sprite_*` tools do the same things.
+
+1. **Create** a set from a library image or an uploaded one: `sprite_create`.
+2. **Views:** draw the character heading in the directions you want, then the owner approves them: `sprite_views`, `sprite_review`. Directions are where the character is heading on screen, so W walks and looks left.
+3. **Animate** an action in those directions, 4–8 frames each: `sprite_animate`. A try that isn't good enough can be redone with a correction, or given other frames of the same clip without generating again (`sprite_reframe`).
+4. **Download** one sheet per action: a PNG with a row per approved direction, and a JSON file in Aseprite's format, which Phaser and other engines read. `sprite_get` has the links.
+
+Actions so far: move, run, close attack, and "do something", which you describe yourself.
+
+| Step | Time | Models, downloaded separately |
+|---|---|---|
+| One view | about 40 s, plus about 2 min to load | `make models-turn` (31.3 GB) |
+| One animation in one direction | about 3.5 min, plus about 2 min to load | `make models-animate` (38 GB) |
+
+These models take most of the computer's memory. While a sprite job runs, long prompts are refused, and other jobs wait in the queue.
+
 ### Long prompts and lore
 
 Two text models run on the processor, because ComfyUI has the graphics card. A llama.cpp server holds them and loads one at a time.

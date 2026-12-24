@@ -8,7 +8,9 @@ import { safeJoin } from "./names.js";
 import { mainModel, runOutputs, UsageLog } from "./usage.js";
 import { type Graph, modelFiles } from "./workflows.js";
 
-export type ModelGroup = "image" | "sound" | "music";
+export type ModelGroup = "image" | "sound" | "music" | "turn" | "animate";
+/** The sprite families fill most of the card and the memory, so they never share either. */
+const BIG: ModelGroup[] = ["turn", "animate"];
 
 /** Shared GPU-side plumbing for all job runners. */
 export class Engine {
@@ -54,7 +56,7 @@ export class Engine {
 
   /** Unloads models when the next job needs a different family. */
   async useGroup(group: ModelGroup): Promise<void> {
-    if (this.loadedGroup && this.loadedGroup !== group) await this.free();
+    if (this.loadedGroup !== group && (this.loadedGroup || BIG.includes(group))) await this.free();
     this.loadedGroup = group;
     this.imageModelOut = false;
   }
@@ -93,6 +95,12 @@ export class Engine {
         if (signal.aborted) await this.comfy.interrupt();
       }
     }
+  }
+
+  /** Unloads everything, giving the card and the memory back. */
+  async unload(): Promise<void> {
+    await this.free();
+    this.loadedGroup = undefined;
   }
 
   private async free(): Promise<void> {

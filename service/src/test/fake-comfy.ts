@@ -99,7 +99,24 @@ export class FakeComfy {
       this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs: { save: { audio: [{ filename, subfolder: "", type: "output" }] } } };
       return;
     }
-    const save = Object.values(prompt).find((n: any) => n.class_type === "SaveImage") as any;
+    const video = Object.values(prompt).find((n: any) => n.class_type === "WanFirstLastFrameToVideo") as any;
+    const saves = Object.values(prompt).filter((n: any) => n.class_type === "SaveImage") as any[];
+    if (video || saves.length > 1) {
+      const outputs: Record<string, unknown> = {};
+      for (const [k, s] of saves.entries()) {
+        const clear = prompt[s.inputs.images[0]].class_type === "JoinImageWithAlpha";
+        const images = [];
+        for (let i = 0; i < (video?.inputs.length ?? 1); i++) {
+          const filename = `${String(s.inputs.filename_prefix).replace(/\//g, "_")}_${String(i + 1).padStart(5, "0")}_.png`;
+          this.images.set(filename, await figure(video ? i : 0, clear));
+          images.push({ filename, subfolder: "", type: "output" });
+        }
+        outputs[`save${k}`] = { images };
+      }
+      this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs };
+      return;
+    }
+    const save = saves[0];
     const isCutout = Object.values(prompt).some((n: any) => n.class_type === "RemoveBackground");
     const seed = (Object.values(prompt).find((n: any) => n.class_type === "RandomNoise") as any)?.inputs.noise_seed ?? 0;
     const filename = `${String(save.inputs.filename_prefix).replace(/\//g, "_")}_00001_.png`;
@@ -130,4 +147,14 @@ export function toneWav(seconds: number, rate = 44_100): Buffer {
   h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 4, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(16, 34);
   h.write("data", 36); h.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([h, pcm]);
+}
+
+/** A figure that stands still, then swings an arm once every 20 frames, then stands still again. */
+function figure(frame: number, clear: boolean): Promise<Buffer> {
+  const moving = frame >= 4 && frame <= 45;
+  const swing = moving ? Math.round(24 * Math.sin((2 * Math.PI * (frame - 4)) / 20)) : 0;
+  const part = (width: number, height: number, left: number, top: number, r: number) =>
+    ({ input: { create: { width, height, channels: 4 as const, background: { r, g: 90, b: 40, alpha: 1 } } }, left, top });
+  return sharp({ create: { width: 160, height: 160, channels: 4, background: { r: 180, g: 180, b: 180, alpha: clear ? 0 : 1 } } })
+    .composite([part(30, 100, 65, 40, 200), part(40, 14, 60 + swing, 70, 40)]).png().toBuffer();
 }
