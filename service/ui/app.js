@@ -568,45 +568,75 @@ async function loadUsage() {
     "A load is a run whose model wasn't on the card yet; load time is how much longer those runs took on average.",
     "Audio codes are the tokens ACE-Step's planner writes, 5 per second of music. The text models (Qwen) write tokens on the processor, not the card, so their time isn't in card time; their loads are counted when the router had to load the model first. The image and sound models don't write tokens: they draw or render in a few refinement steps.",
   ].join(" ");
+  fillUsageViews();
   drawDays();
 }
 $("#usage-days").addEventListener("change", loadUsage);
 
+const dayLabel = (day) => new Date(`${day}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+
+/** Fills the view menu with "per day" and each day's hours, newest day first, keeping the current choice when it still exists. */
+function fillUsageViews() {
+  const sel = $("#usage-view"), keep = sel.value;
+  const days = [...usageData.days].reverse();
+  sel.replaceChildren(h("option", { value: "" }, "per day"), ...days.map((d) => h("option", { value: d.day }, `hours of ${dayLabel(d.day)}`)));
+  sel.value = days.some((d) => d.day === keep) ? keep : "";
+}
+$("#usage-view").addEventListener("change", () => { hideTip(); drawDays(); });
+
+/** Card time as stacked bars by model: one bar per day, or the 24 hours of the chosen day. */
 function drawDays() {
-  const box = $("#usage-days-chart"), days = usageData.days;
-  const present = [...MODELS, ...new Set(days.flatMap((d) => Object.keys(d.gpuSeconds)).filter((m) => !MODELS.includes(m)))]
-    .filter((m) => days.some((d) => d.gpuSeconds[m]));
+  const box = $("#usage-days-chart"), view = $("#usage-view").value;
+  const byHour = Boolean(view);
+  const bars = byHour
+    ? Array.from({ length: 24 }, (_, i) => {
+        const key = `${view}T${String(i).padStart(2, "0")}`;
+        return usageData.hours.find((x) => x.hour === key) ?? { hour: key, runs: 0, gpuSeconds: {} };
+      })
+    : usageData.days;
+  $("#usage-chart-title").textContent = byHour ? `Card time per hour, ${dayLabel(view)}` : "Card time per day";
+  const present = [...MODELS, ...new Set(bars.flatMap((d) => Object.keys(d.gpuSeconds)).filter((m) => !MODELS.includes(m)))]
+    .filter((m) => bars.some((d) => d.gpuSeconds[m]));
   $("#usage-legend").replaceChildren(...legend(present.map((m) => [m, `sw-${modelSlot(m)}`])));
-  if (!days.length) { box.replaceChildren(h("p", { class: "empty" }, "Nothing ran in this period.")); return; }
+  if (!bars.length) { box.replaceChildren(h("p", { class: "empty" }, "Nothing ran in this period.")); return; }
   const W = Math.max(320, box.clientWidth), H = 220, LEFT = 52, BOTTOM = 24, TOP = 10;
   const minutes = (d) => Object.values(d.gpuSeconds).reduce((a, b) => a + b, 0) / 60;
-  const max = Math.max(...days.map(minutes));
-  const stepY = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 240, 480].find((s) => max / s <= 4) ?? 960;
+  const max = Math.max(...bars.map(minutes));
+  const stepY = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 240, 480].find((s) => max / s <= 4) ?? 960;
   const top = Math.max(stepY, Math.ceil(max / stepY) * stepY);
   const y = (m) => TOP + (1 - m / top) * (H - TOP - BOTTOM);
-  const slot = (W - LEFT - 8) / days.length, bw = Math.min(44, slot * 0.62);
-  const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Card time per day, by model" });
+  const slot = (W - LEFT - 8) / bars.length, bw = Math.min(44, slot * 0.62);
+  const svg = sv("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": byHour ? `Card time per hour on ${dayLabel(view)}, by model` : "Card time per day, by model" });
   for (let m = 0; m <= top + 1e-9; m += stepY) {
     svg.append(sv("line", { class: "grid", x1: LEFT, x2: W, y1: y(m), y2: y(m) }), sv("text", { x: LEFT - 6, y: y(m) + 4, "text-anchor": "end" }, `${m} min`));
   }
-  const every = Math.ceil(days.length / Math.max(1, Math.floor((W - LEFT) / 70)));
-  days.forEach((d, i) => {
+  const every = byHour ? (W > 900 ? 2 : 3) : Math.ceil(bars.length / Math.max(1, Math.floor((W - LEFT) / 70)));
+  const hourText = (i) => `${String(i).padStart(2, "0")}:00`;
+  bars.forEach((d, i) => {
     const cx = LEFT + slot * i + slot / 2;
+    const when = byHour ? `${dayLabel(view)}, ${hourText(i)}–${hourText(i + 1)}` : dayLabel(d.day);
     let base = 0;
     const order = present.filter((m) => d.gpuSeconds[m]);
     order.forEach((m, k) => {
       const v = d.gpuSeconds[m] / 60, y1 = y(base + v), y0 = y(base);
       const hgt = Math.max(1, y0 - y1 - (k < order.length - 1 ? 2 : 0));
       const rect = sv("rect", { class: "seg", x: cx - bw / 2, y: k < order.length - 1 ? y1 + 2 : y1, width: bw, height: hgt, rx: k === order.length - 1 ? 4 : 0, fill: modelColor(m), tabindex: 0 });
-      const rows = () => [h("strong", {}, duration(d.gpuSeconds[m])), tipLine(modelSlot(m), m), h("div", {}, `${d.day} · ${d.runs} runs that day`)];
+      const rows = () => [h("strong", {}, duration(d.gpuSeconds[m])), tipLine(modelSlot(m), m), h("div", {}, `${when} · ${d.runs} run${d.runs === 1 ? "" : "s"}`),
+        byHour ? null : h("div", { class: "hint" }, "Click for this day's hours")];
       rect.addEventListener("pointermove", (e) => showTip(e, rows()));
       rect.addEventListener("pointerleave", hideTip);
       rect.addEventListener("focus", (e) => showTip(e, rows()));
       rect.addEventListener("blur", hideTip);
+      if (!byHour) {
+        const open = () => { hideTip(); $("#usage-view").value = d.day; drawDays(); };
+        rect.addEventListener("click", open);
+        rect.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+        rect.classList.add("clickable");
+      }
       svg.append(rect);
       base += v;
     });
-    if (i % every === 0) svg.append(sv("text", { x: cx, y: H - 6, "text-anchor": "middle" }, new Date(`${d.day}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric" })));
+    if (i % every === 0) svg.append(sv("text", { x: cx, y: H - 6, "text-anchor": "middle" }, byHour ? hourText(i) : dayLabel(d.day)));
   });
   box.replaceChildren(svg);
 }

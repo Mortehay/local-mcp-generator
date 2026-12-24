@@ -143,3 +143,5 @@ table.num td:not(:first-child), table.num th:not(:first-child) { text-align: rig
 /* admin */
 .cmd { display: flex; gap: .4rem; align-items: center; margin-bottom: .2rem; }
 #admin-lists table { margin-bottom: .4rem; }
+svg .seg.clickable { cursor: pointer; }
+.panel .bar { margin-bottom: .4rem; }

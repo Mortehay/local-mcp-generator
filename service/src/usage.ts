@@ -152,14 +152,18 @@ export function summarize(runs: UsageRun[], jobs: Job[], since: number | undefin
     };
   }).sort((a, b) => b.jobs - a.jobs);
 
-  const dayOf = (iso: string) => new Date(Date.parse(iso) - tzOffsetMinutes * 60_000).toISOString().slice(0, 10);
+  // "2026-12-24T09" in the viewer's time: its first 10 characters are the day.
+  const hourOf = (iso: string) => new Date(Date.parse(iso) - tzOffsetMinutes * 60_000).toISOString().slice(0, 13);
   const days = new Map<string, { day: string; runs: number; gpuSeconds: Record<string, number> }>();
+  const hours = new Map<string, { hour: string; runs: number; gpuSeconds: Record<string, number> }>();
   for (const r of card) {
-    const d = dayOf(r.at);
-    const e = days.get(d) ?? { day: d, runs: 0, gpuSeconds: {} };
-    e.runs++;
-    e.gpuSeconds[r.model] = round((e.gpuSeconds[r.model] ?? 0) + r.seconds);
-    days.set(d, e);
+    const hour = hourOf(r.at), day = hour.slice(0, 10);
+    if (!days.has(day)) days.set(day, { day, runs: 0, gpuSeconds: {} });
+    if (!hours.has(hour)) hours.set(hour, { hour, runs: 0, gpuSeconds: {} });
+    for (const e of [days.get(day)!, hours.get(hour)!]) {
+      e.runs++;
+      e.gpuSeconds[r.model] = round((e.gpuSeconds[r.model] ?? 0) + r.seconds);
+    }
   }
 
   return {
@@ -179,5 +183,6 @@ export function summarize(runs: UsageRun[], jobs: Job[], since: number | undefin
     models: modelRows,
     clients: clientRows,
     days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)),
+    hours: [...hours.values()].sort((a, b) => a.hour.localeCompare(b.hour)),
   };
 }

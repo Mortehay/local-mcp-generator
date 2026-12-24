@@ -393,6 +393,10 @@ describe("usage and timeline", () => {
     expect(u.totals).toMatchObject({ runs: 5, loads: 3, jobs: 2, versions: 3, failedRuns: 0 });
     expect(u.clients).toEqual([expect.objectContaining({ client: "127.0.0.1", jobs: 2, done: 2, versions: 3 })]);
     expect(u.days).toHaveLength(1);
+    const cardSeconds = (rows: any[]) => rows.reduce((a, r) => a + Object.values<number>(r.gpuSeconds).reduce((x, y) => x + y, 0), 0);
+    expect(u.hours.length).toBeGreaterThanOrEqual(1);
+    expect(u.hours[0].hour.slice(0, 10)).toBe(u.days[0].day);
+    expect(cardSeconds(u.hours)).toBeCloseTo(cardSeconds(u.days), 0);
     expect(u.firstRunLogged).toBeTruthy();
 
     const lines = (await fs.readFile(path.join(tmp, "data/usage.jsonl"), "utf8")).trim().split("\n");
