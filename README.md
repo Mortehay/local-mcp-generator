@@ -1,3 +1,5 @@
+<p align="center"><img src="service/ui/favicon-192.png" width="128" alt="Forge Assets icon: a brass gear with glowing runes"></p>
+
 # Forge Assets
 
 A local service that makes art and sound for *Forge & Fender: Dark Realm Car Service*. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
