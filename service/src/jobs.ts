@@ -233,10 +233,19 @@ export class JobQueue {
     log("job.end", { id: job.id, state, error });
   }
 
-  private async save(job: Job): Promise<void> {
+  /** Saves of one job run in turn, so a cancel and the runner can't both use its temporary file. */
+  private saving = new Map<string, Promise<void>>();
+
+  private save(job: Job): Promise<void> {
     const file = path.join(this.o.dir, `${job.id}.json`);
-    await fs.writeFile(file + ".tmp", JSON.stringify(job, null, 2));
-    await fs.rename(file + ".tmp", file);
+    const write = async () => {
+      await fs.writeFile(file + ".tmp", JSON.stringify(job, null, 2));
+      await fs.rename(file + ".tmp", file);
+    };
+    const next = (this.saving.get(job.id) ?? Promise.resolve()).then(write, write);
+    this.saving.set(job.id, next);
+    void next.finally(() => { if (this.saving.get(job.id) === next) this.saving.delete(job.id); }).catch(() => undefined);
+    return next;
   }
 }
 

@@ -10,6 +10,8 @@ export interface UsageRun {
   /** When the run was sent to ComfyUI. */
   at: string;
   jobId: string;
+  /** ComfyUI's id for the run. */
+  promptId?: string;
   /** The model that does the work, by its plain name. */
   model: string;
   files: string[];

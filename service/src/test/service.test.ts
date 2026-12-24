@@ -396,6 +396,25 @@ describe("usage and timeline", () => {
     await c.close();
   });
 
+  it("count no model load after a service restart while ComfyUI keeps running, but do after ComfyUI restarts", async () => {
+    const runOnce = async (name: string) => {
+      const c = await connect();
+      await waitJob(c, (await call(c, "generate_image", image(name))).data.jobId);
+      await c.close();
+    };
+    const restartService = async () => { await svc!.close(); svc = await startService(env()); };
+
+    await runOnce("first");
+    await restartService();
+    await runOnce("second");
+    await restartService();
+    comfy.restart();
+    await runOnce("third");
+
+    const lines = (await fs.readFile(path.join(tmp, "data/usage.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.map((r) => r.cold)).toEqual([true, false, true]);
+  });
+
   it("show waiting, running and finished jobs on the timeline", async () => {
     comfy.delayMs = 300;
     const c = await connect();

@@ -18,6 +18,11 @@ export class FakeComfy {
   private images = new Map<string, Buffer>();
   private n = 0;
 
+  /** What a ComfyUI restart loses: its history and the models on the card. */
+  restart(): void {
+    this.history = {};
+  }
+
   get url() { return `http://127.0.0.1:${this.port}`; }
 
   async start(port = 0): Promise<void> {
@@ -37,7 +42,10 @@ export class FakeComfy {
         const id = url.pathname.slice(9);
         return json(this.history[id] ? { [id]: this.history[id] } : {});
       }
-      if (url.pathname === "/history" && req.method === "POST") { await body(); return json({}); }
+      if (url.pathname === "/history" && req.method === "POST") {
+        for (const id of JSON.parse((await body()).toString()).delete ?? []) delete this.history[id];
+        return json({});
+      }
       if (url.pathname === "/view") {
         const img = this.images.get(url.searchParams.get("filename")!);
         if (!img) return json({ error: "nope" }, 404);

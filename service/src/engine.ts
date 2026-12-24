@@ -16,6 +16,8 @@ export class Engine {
   private imageModelOut = false;
   /** Model files the last run used; a run needing any other file loads it first. */
   private onCard = new Set<string>();
+  /** The last good run, kept in ComfyUI's history while its models stay on the card. */
+  private marker?: string;
   readonly usage: UsageLog;
   private licences?: Record<string, { licence: string; source?: string }>;
   readonly hashes: ModelHashes;
@@ -35,6 +37,21 @@ export class Engine {
     this.imageModelOut = true;
   }
 
+  /** After a service restart, picks up the last run's models; run() checks ComfyUI still has them. */
+  async resume(): Promise<void> {
+    const last = (await this.usage.all()).at(-1);
+    if (!last?.ok || !last.promptId) return;
+    this.onCard = new Set(last.files);
+    this.marker = last.promptId;
+  }
+
+  /** ComfyUI forgets its history when it restarts, and its models with it. */
+  private async checkComfyKept(): Promise<void> {
+    if (!this.marker || (await this.comfy.remembers(this.marker).catch(() => false))) return;
+    this.onCard.clear();
+    this.marker = undefined;
+  }
+
   /** Unloads models when the next job needs a different family. */
   async useGroup(group: ModelGroup): Promise<void> {
     if (this.loadedGroup && this.loadedGroup !== group) await this.free();
@@ -45,17 +62,20 @@ export class Engine {
   /** Queues a graph and waits; on out-of-memory frees all models and retries once. */
   async run(graph: Graph, jobId: string, signal: AbortSignal): Promise<{ promptId: string; files: OutputFile[] }> {
     const models = modelFiles(graph);
+    await this.checkComfyKept();
     for (let attempt = 1; ; attempt++) {
       const at = new Date();
       const cold = models.some((f) => !this.onCard.has(f));
       const logRun = (ok: boolean, outputs: OutputFile[] = []) => this.usage.add({
-        at: at.toISOString(), jobId, model: mainModel(models), files: models, seconds: Math.round((Date.now() - at.getTime()) / 100) / 10,
+        at: at.toISOString(), jobId, promptId, model: mainModel(models), files: models, seconds: Math.round((Date.now() - at.getTime()) / 100) / 10,
         cold, ok, ...(ok ? runOutputs(graph, outputs) : {}),
       });
       const promptId = await this.comfy.queue(graph, `forge-${jobId}`);
       try {
         const outputs = await this.comfy.wait(promptId, signal);
         this.onCard = new Set(models);
+        if (this.marker) await this.comfy.forget(this.marker);
+        this.marker = promptId;
         await logRun(true, outputs);
         return { promptId, files: outputs };
       } catch (e) {
@@ -78,6 +98,8 @@ export class Engine {
   private async free(): Promise<void> {
     await this.comfy.free();
     this.onCard.clear();
+    if (this.marker) await this.comfy.forget(this.marker);
+    this.marker = undefined;
   }
 
   /** Downloads an output and deletes ComfyUI's copy, so files are not stored twice. */
@@ -86,7 +108,7 @@ export class Engine {
     const local = safeJoin(this.comfyOutputDir, file.subfolder, file.filename);
     await fs.rm(local, { force: true }).catch(() => undefined);
     await fs.rmdir(path.dirname(local)).catch(() => undefined);
-    await this.comfy.forget(promptId);
+    if (promptId !== this.marker) await this.comfy.forget(promptId);
     return data;
   }
 

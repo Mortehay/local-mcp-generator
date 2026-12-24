@@ -18,6 +18,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const config = loadConfig(env);
   const comfy = new Comfy(config.comfyUrl);
   const engine = new Engine(comfy, config, path.resolve(env.COMFY_OUTPUT ?? "/comfy-output"));
+  await engine.resume();
   const library = new Library(config.dataDir);
   const refs = new References(config.dataDir, library);
   const queue = new JobQueue({

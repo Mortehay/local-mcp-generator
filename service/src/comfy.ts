@@ -106,6 +106,12 @@ export class Comfy {
     });
   }
 
+  /** Whether ComfyUI's history still holds a prompt; history is lost when ComfyUI restarts. */
+  async remembers(promptId: string): Promise<boolean> {
+    const h = await this.json<Record<string, unknown>>(`/history/${encodeURIComponent(promptId)}`);
+    return promptId in h;
+  }
+
   /** Removes a finished prompt from ComfyUI's history. */
   async forget(promptId: string): Promise<void> {
     await this.request("/history", {
