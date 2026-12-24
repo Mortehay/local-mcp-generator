@@ -29,7 +29,6 @@ const MIME: Record<string, string> = {
   ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".json": "application/json",
   ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4",
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml",
 };
 
 class TooLarge extends Error {}
@@ -122,7 +121,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (req.method === "GET" && (p === "/" || p === "/ui" || p.startsWith("/ui/"))) {
       if (p === "/" || p === "/ui") { res.writeHead(302, { Location: "/ui/" }); res.end(); return; }
       const file = parts.slice(1).join("/") || "index.html";
-      if (!/^[a-z0-9-]+\.(html|js|css|svg)$/.test(file)) return send(res, 404, "Not found.");
+      if (!/^[a-z0-9-]+\.(html|js|css|png)$/.test(file)) return send(res, 404, "Not found.");
       const data = await fs.readFile(path.join(uiDir, file)).catch(() => undefined);
       if (!data) return send(res, 404, "Not found.");
       res.writeHead(200, { "Content-Type": MIME[path.extname(file)]!, "Cache-Control": "no-cache",

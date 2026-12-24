@@ -153,9 +153,9 @@ describe("web page", () => {
     expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
     expect(await page.text()).toContain("Forge Assets");
     expect((await fetch(`${base()}/ui/app.js`)).status).toBe(200);
-    const icon = await fetch(`${base()}/ui/favicon.svg`);
+    const icon = await fetch(`${base()}/ui/favicon-32.png`);
     expect(icon.status).toBe(200);
-    expect(icon.headers.get("content-type")).toBe("image/svg+xml");
+    expect(icon.headers.get("content-type")).toBe("image/png");
     for (const p of ["/ui/..%2Fsrc%2Fmain.ts", "/ui/x.json", "/ui/sub/app.js"]) expect((await fetch(base() + p)).status, p).toBe(404);
     expect((await fetch(`${base()}/api/jobs`)).status).toBe(401);
   });
