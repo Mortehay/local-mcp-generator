@@ -4,6 +4,112 @@ A local service that makes art and sound for *Forge & Fender: Dark Realm Car Ser
 
 Everything runs in Docker. Nothing is installed on the host apart from Docker and the NVIDIA container toolkit.
 
+## Examples
+
+All made by this service on the RTX 3060 with the default house style. The images are versions the owner approved, shown at 256 px; the originals are 1024 px.
+
+### Images
+
+| Grimli, character | Teo, character | Wick, character | Gargi, character |
+|---|---|---|---|
+| ![Grimli, a dwarf blacksmith with a hammer](docs/examples/grimli.webp) | ![Teo, a young mechanic with a wrench](docs/examples/teo.webp) | ![Wick, a lantern-bearer in a long coat](docs/examples/wick.webp) | ![Gargi, a small stone gargoyle imp](docs/examples/gargi.webp) |
+
+| Rivet beetle, creature | Scrap spider, creature | Clockwork golem, creature | Ironhorn beast, creature |
+|---|---|---|---|
+| ![A brass beetle with glowing eyes](docs/examples/rivet-beetle.webp) | ![A spider made of scrap metal](docs/examples/scrap-spider.webp) | ![A golem built from gears and pipes](docs/examples/clockwork-golem.webp) | ![An iron-plated boar with curved horns](docs/examples/ironhorn-beast.webp) |
+
+| Bell wagon, vehicle | Grimli, portrait | Wick, portrait | Engine bay, background |
+|---|---|---|---|
+| ![An old wooden wagon-car with a bell](docs/examples/bell-wagon.webp) | ![Portrait of Grimli](docs/examples/portrait-grimli.webp) | ![Portrait of Wick](docs/examples/portrait-wick.webp) | ![The open engine bay of the bell wagon](docs/examples/repair-bell-wagon.webp) |
+
+| World map, from a layout | Transparent cutout (`transparent.png`) |
+|---|---|
+| ![A world map with a mine, a volcano, a village and a lake](docs/examples/world-map.webp) | ![Grimli with the background removed](docs/examples/grimli-transparent.webp) |
+
+Maps carry no writing: the game draws names and markers itself, at the positions in `layout.json`.
+
+### Sprites
+
+A sprite set made from the Grimli picture above: first a view heading south-east, then the move action in that direction, 8 frames. This set was the sprite tools' first test run, approved during testing rather than by the owner.
+
+| View, SE | Move, SE |
+|---|---|
+| ![Grimli drawn heading south-east](docs/examples/sprite-view-se.webp) | ![Grimli walking south-east, animated](docs/examples/sprite-walk-se.gif) |
+
+The frames as they appear in the downloaded sheet, one row per direction:
+
+![8 walk frames side by side](docs/examples/sprite-walk-se-strip.webp)
+
+Two more actions from the trial runs before the sprite tools were built. They used the same models and steps, by hand:
+
+| Close attack | Run, SE |
+|---|---|
+| ![Grimli swinging his hammer](docs/examples/trial-attack.gif) | ![Grimli running south-east](docs/examples/trial-run-se.gif) |
+
+## Connect Claude Code
+
+The service is an MCP server over HTTP at `http://FORGE_HOST:8765/mcp`, for example `http://192.168.0.217:8765/mcp`. Every request needs the token from `FORGE_TOKEN=` in `.env` on the asset computer.
+
+1. On the asset computer, open the port for the game computer: `make firewall-allow IP=192.168.0.247`.
+2. On the asset computer, run `make mcp-command`. It prints the command below with the token filled in.
+3. Run it on the game computer:
+   ```bash
+   claude mcp add --transport http forge-assets http://192.168.0.217:8765/mcp \
+     --header "Authorization: Bearer <FORGE_TOKEN>"
+   ```
+4. In Claude Code, run `/mcp`: `forge-assets` should show as connected. Then ask *"Call service_status on forge-assets."*
+
+To share the setup through the game's repository instead, put a `.mcp.json` in its root that reads the token from an environment variable, so the token never goes into git:
+
+```json
+{
+  "mcpServers": {
+    "forge-assets": {
+      "type": "http",
+      "url": "http://192.168.0.217:8765/mcp",
+      "headers": { "Authorization": "Bearer ${FORGE_TOKEN}" }
+    }
+  }
+}
+```
+
+The full guide, with adding more computers, the SSH tunnel and what to do when it fails: [docs/mcp-connect.md](docs/mcp-connect.md).
+
+The web page at `http://FORGE_HOST:8765/ui/` does the same things with the same token. `make forge-url` prints both addresses.
+
+## What the MCP server offers
+
+Generating takes minutes, so the generate tools answer at once with a job id. Claude then checks with `job_get`, which says how long to wait before asking again.
+
+| Group | Tool | What it does |
+|---|---|---|
+| Generate | `generate_image` | Characters, creatures, props, vehicles, icons, backgrounds, story panels and portraits. Up to 8 versions per job, up to 4 reference pictures, optional transparent background. |
+| | `generate_map` | A map without writing, from a layout of areas, paths and places. |
+| | `generate_sound` | A sound effect, 0.2–30 s, optionally a seamless loop. |
+| | `generate_music` | An instrumental track, 10–240 s, with key and tempo, optionally a loop cut to whole bars. |
+| | `asset_mirror` | The next version of an image as a left-right flip, in about a second. |
+| Prompts and lore | `expand_prompt` | Turns a short idea into 1–3 detailed prompts to pick from. Nothing is queued. |
+| | `lore_list`, `lore_get`, `lore_write` | Read and store the game's world: places, characters, factions, stories. |
+| | `lore_imagine` | The big text model writes a new lore entry that fits the rest. |
+| Sprites | `sprite_create` | Starts a set from a library picture or an uploaded one. |
+| | `sprite_views` | Draws the character heading in the chosen directions. |
+| | `sprite_animate` | Animates an action in one or more directions, 4–8 frames each. |
+| | `sprite_reframe` | Picks other frames from the same clip, without generating again. |
+| | `sprite_list`, `sprite_get` | The sets, their views and animations, and links to the sheets. |
+| | `sprite_review` | Records the owner's approval or rejection of a view or animation. |
+| Library | `asset_list`, `asset_get` | Every asset and version, with its prompt, seed, models, a preview and download links. |
+| | `asset_review` | Records the owner's approval or rejection of a version. |
+| Queue | `job_get`, `job_list`, `job_cancel` | A job's progress and place in line, recent jobs, and cancelling. |
+| | `service_status` | ComfyUI, the graphics card, free memory and disk, model files present, and the queue. |
+
+Claude records a review only when you've said what you decide; it never approves or rejects on its own, and never approves audio, which it can't hear. Download links and previews need the same token as MCP. Reference pictures are uploaded with `PUT /references/{name}`.
+
+What to ask Claude, for example:
+- *"Generate a creature named rivet-beetle: a dog-sized beetle of riveted brass plates, facing left, transparent background. Show me the preview."*
+- *"Give me three long prompts for a rusty steam truck, then make two versions of the one I pick."*
+- *"Make a 60 s calm garage loop at 90 bpm."*
+- *"Make a sprite set from grimli@v001, walking south-east."* Claude draws the view first and waits for your approval before animating it.
+
 ## What it makes
 
 | Tool | Makes | Files in each version |
@@ -27,8 +133,6 @@ Time per version on the RTX 3060, measured 2026-12-23. Only one model family fit
 A job with transparent backgrounds makes all its versions first, then removes the backgrounds. The removal model pushes the image model off the card, so that swap now happens once per job instead of once per version. For example, 4 transparent versions took 37 s in all. The next image job then waits about 60 s for the image model to load again.
 
 `asset_mirror` makes the next version of an image as a left-right flip, for example to turn a figure that faces right into one that faces left. It takes about a second and doesn't use the graphics card. The web page has a Mirror button for the same thing.
-
-The other tools are `service_status`, `job_get`, `job_list`, `job_cancel`, `asset_list`, `asset_get` and `asset_review`.
 
 ### Sprites
 
@@ -92,7 +196,7 @@ Run `make` on its own to list every command.
 | Check ComfyUI is local-only and sees the card | `make comfy-check` |
 | Web page and MCP addresses | `make forge-url` |
 | Service log, with each request's address and status | `make forge-logs` |
-| Restart the service, for example after editing `.env` | `make forge-restart` |
+| Rebuild and restart the service, after changing its code or `.env` | `make forge-restart` |
 | Free all video memory | `make comfy-restart` |
 | Rebuild after a code change | `make forge-build forge-up` |
 | Which text model is loaded | `make llm-status` |
