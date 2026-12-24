@@ -13,7 +13,7 @@ DATA_DIRS := data/postgres data/comfyui/models data/comfyui/output data/comfyui/
 TEST_PG := forge-test-postgres
 DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo/service forge-assets/node-dev
 
-.PHONY: help dirs models models-image models-music models-sfx models-rmbg \
+.PHONY: help dirs models models-image models-music models-sfx models-rmbg models-turn models-animate \
         comfy-build comfy-up comfy-down comfy-stop comfy-start comfy-restart \
         comfy-logs comfy-ps comfy-check comfy-shell comfy-versions \
         token forge-build forge-up forge-stop forge-restart forge-logs forge-url firewall-help \
@@ -31,7 +31,7 @@ dirs: ## Create data/ folders as you (Docker would create them as root)
 	@mkdir -p $(DATA_DIRS)
 
 ## --- Models ---
-models: dirs ## Download and verify all models (or: make models GROUPS="image music")
+models: dirs ## Download and verify all models except the two trials (or: make models GROUPS="image music")
 	scripts/fetch-models.sh $(GROUPS)
 models-image: dirs ## FLUX.2 klein 4B, its encoder and VAE (12.45 GB)
 	scripts/fetch-models.sh image
@@ -41,6 +41,10 @@ models-sfx: dirs ## Stable Audio 3 small-sfx, after accepting its terms (3.46 GB
 	scripts/fetch-models.sh sfx
 models-rmbg: dirs ## BiRefNet, copied from this computer
 	scripts/fetch-models.sh rmbg
+models-turn: dirs ## Qwen-Image-Edit 2511 and its add-ons, to turn a character (31.3 GB, trial)
+	scripts/fetch-models.sh turn
+models-animate: dirs ## Wan 2.2 14B image-to-video and its 4-step add-ons, to animate a character (38 GB, trial)
+	scripts/fetch-models.sh animate
 
 ## --- ComfyUI ---
 comfy-build: ## Build the ComfyUI image
@@ -77,8 +81,8 @@ forge-up: dirs ## Start the service (and ComfyUI and Postgres) in the background
 	$(COMPOSE) up -d forge
 forge-stop: ## Stop the service (ComfyUI keeps running)
 	$(COMPOSE) stop forge
-forge-restart: ## Restart the service
-	$(COMPOSE) restart forge
+forge-restart: dirs forge-build ## Rebuild the service and start it fresh (picks up code and .env changes)
+	$(COMPOSE) up -d --force-recreate --no-deps forge
 forge-logs: ## Follow the service log (Ctrl+C to leave)
 	$(COMPOSE) logs -f forge
 llm-logs: ## Follow the text-model server's log (Ctrl+C to leave)

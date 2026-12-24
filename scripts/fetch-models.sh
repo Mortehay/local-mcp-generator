@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download Forge Assets' ComfyUI models and verify each against Hugging Face's SHA-256.
-# Usage: scripts/fetch-models.sh [image] [music] [sfx] [rmbg]   (no arguments = all)
+# Usage: scripts/fetch-models.sh [image] [music] [sfx] [rmbg] [turn] [animate]   (no arguments = all except turn and animate)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,7 +48,7 @@ fetch() {
   verify "$dest" "$sha"
 }
 
-mkdir -p "$MODELS"/{diffusion_models,text_encoders,vae,checkpoints,background_removal} \
+mkdir -p "$MODELS"/{diffusion_models,text_encoders,vae,checkpoints,background_removal,loras} \
          "$ROOT"/data/comfyui/{output,input,user,temp}
 
 if want image; then
@@ -62,6 +62,21 @@ fi
 if want sfx; then
   fetch Comfy-Org/stable-audio-3/resolve/main/checkpoints/stable_audio_3_small_sfx.safetensors checkpoints/stable_audio_3_small_sfx.safetensors
   fetch Comfy-Org/stable-audio-3/resolve/main/text_encoders/t5gemma_b_b_ul2.safetensors text_encoders/t5gemma_b_b_ul2.safetensors
+fi
+if want turn; then
+  fetch Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors
+  fetch Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors
+  fetch Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/vae/qwen_image_vae.safetensors vae/qwen_image_vae.safetensors
+  fetch fal/Qwen-Image-Edit-2511-Multiple-Angles-LoRA/resolve/main/qwen-image-edit-2511-multiple-angles-lora.safetensors loras/qwen-image-edit-2511-multiple-angles-lora.safetensors
+  fetch lightx2v/Qwen-Image-Edit-2511-Lightning/resolve/main/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors
+fi
+if want animate; then
+  fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors
+  fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors
+  fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors
+  fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors
+  fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors
+  fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors vae/wan_2.1_vae.safetensors
 fi
 if want rmbg; then
   dest="$MODELS/background_removal/birefnet.safetensors"
