@@ -4,6 +4,9 @@ import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { type Forge, UserError } from "./forge.js";
 import { KEYS, MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { IMAGE_KINDS, ImageRequest } from "./image.js";
+import { ExpandRequest, LoreRequest } from "./imagine.js";
+import { LlmUnavailable } from "./llm.js";
+import { LoreEntryInput, LoreNotFound } from "./lore.js";
 import type { Job } from "./jobs.js";
 import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
@@ -19,7 +22,8 @@ async function guard(tool: string, body: () => Promise<Content[]>) {
   try {
     return { content: await body() };
   } catch (e) {
-    const known = e instanceof UserError || e instanceof NotFound || e instanceof NameTaken || e instanceof ComfyUnavailable || e instanceof ComfyJobError;
+    const known = e instanceof UserError || e instanceof NotFound || e instanceof NameTaken || e instanceof ComfyUnavailable || e instanceof ComfyJobError ||
+      e instanceof LlmUnavailable || e instanceof LoreNotFound;
     if (!known) log("tool.error", { tool, error: e instanceof Error ? e.stack : String(e) });
     return { content: [text(known ? (e as Error).message : `Internal error in ${tool}: ${e instanceof Error ? e.message : String(e)}`)], isError: true };
   }
@@ -30,7 +34,9 @@ export function createMcpServer(forge: Forge): McpServer {
     instructions:
       "Forge Assets makes game art and sound for Forge & Fender on the owner's own GPU. Generation is asynchronous: " +
       "generate_* returns a job id; poll job_get every 10-30 s until the state is done, failed or cancelled. " +
-      "Download files from the links with the same Authorization header. Never approve assets on your own: only the owner decides.",
+      "Download files from the links with the same Authorization header. Never approve assets on your own: only the owner decides. " +
+      "For more varied results from a short idea, pass imagine: true to generate_* (a text model writes a different detailed prompt per version), " +
+      "or call expand_prompt first to read and edit the long prompts. The game's lore lives in lore_*; useLore: true lets it shape prompts.",
   });
 
   const submitted = (job: Job) => {
@@ -100,6 +106,47 @@ export function createMcpServer(forge: Forge): McpServer {
     const job = await forge.submitMusic(args);
     return [submitted(job)];
   }));
+
+  server.registerTool("expand_prompt", {
+    title: "Expand a short prompt",
+    description:
+      "Turn a short idea into 1-3 detailed prompts for generate_image, generate_map, generate_sound or generate_music, each different. " +
+      "Written by a local text model on the processor: about 30-60 s per prompt, longer if the model must load first. Nothing is queued " +
+      "or saved; pass a prompt you like to generate_*. The house style is still added to images and maps.",
+    inputSchema: ExpandRequest,
+    annotations: { readOnlyHint: true },
+  }, async (args) => guard("expand_prompt", async () => [text(await forge.expand(args))]));
+
+  server.registerTool("lore_list", {
+    title: "List lore",
+    description: "The game's lore entries (world, places, characters, factions, creatures, items, events, stories, notes), without their text.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true },
+  }, async () => guard("lore_list", async () => [text(await forge.listLore())]));
+
+  server.registerTool("lore_get", {
+    title: "Get lore entry",
+    description: "One lore entry with its full text.",
+    inputSchema: z.object({ name: Name }),
+    annotations: { readOnlyHint: true },
+  }, async ({ name }) => guard("lore_get", async () => [text(await forge.getLore(name))]));
+
+  server.registerTool("lore_write", {
+    title: "Write lore entry",
+    description:
+      "Create a lore entry, or replace one's title, kind and text. A replaced text is kept in the entry's history on the asset computer. " +
+      "Use it to store lore the owner gives or approves; don't rewrite the owner's entries unless asked.",
+    inputSchema: LoreEntryInput,
+  }, async (args) => guard("lore_write", async () => [text(await forge.writeLore(args))]));
+
+  server.registerTool("lore_imagine", {
+    title: "Imagine lore",
+    description:
+      "Queue the big text model to write a new lore entry that is consistent with all existing lore. Returns a job id; poll job_get. " +
+      "When done, the job's result names the saved entry; read it with lore_get. Runs on the processor and takes a few minutes; it waits " +
+      "in the same queue as generation jobs.",
+    inputSchema: LoreRequest,
+  }, async (args) => guard("lore_imagine", async () => [submitted(await forge.submitLore(args))]));
 
   server.registerTool("job_get", {
     title: "Get job",

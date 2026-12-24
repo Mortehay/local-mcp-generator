@@ -14,19 +14,21 @@ import { ImageRequest } from "../image.js";
 import type { Job } from "../jobs.js";
 import { startService } from "../main.js";
 import { FakeComfy } from "./fake-comfy.js";
+import { FakeLlm } from "./fake-llm.js";
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const TOKEN = "t".repeat(20) + "0123456789abcdefghijklmnopqrstuvwxyz";
 const MODELS = Object.keys(JSON.parse(readFileSync(path.join(REPO, "config/models.json"), "utf8")));
 
 let comfy: FakeComfy;
+let llm: FakeLlm;
 let tmp: string;
 let database: string;
 let svc: Awaited<ReturnType<typeof startService>> | undefined;
 
 function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
-    FORGE_TOKEN: TOKEN, FORGE_HOST: "127.0.0.1", FORGE_PORT: "0", COMFY_URL: comfy.url,
+    FORGE_TOKEN: TOKEN, FORGE_HOST: "127.0.0.1", FORGE_PORT: "0", COMFY_URL: comfy.url, LLM_URL: llm.url,
     FORGE_DATA: path.join(tmp, "data"), FORGE_WORKFLOWS: path.join(REPO, "workflows"),
     FORGE_CONFIG: path.join(REPO, "config"), COMFY_MODELS: path.join(tmp, "models"),
     COMFY_OUTPUT: path.join(tmp, "comfy-output"), FORGE_UI: path.join(REPO, "service/ui"),
@@ -67,8 +69,10 @@ const image = (name: string, extra: Record<string, unknown> = {}) => ({ name, ki
 beforeAll(async () => {
   comfy = new FakeComfy();
   await comfy.start();
+  llm = new FakeLlm();
+  await llm.start();
 });
-afterAll(async () => { await comfy.stop(); });
+afterAll(async () => { await comfy.stop(); await llm.stop(); });
 
 beforeEach(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), "forge-test-"));
@@ -78,7 +82,7 @@ beforeEach(async () => {
     await fs.mkdir(path.dirname(path.join(tmp, "models", m)), { recursive: true });
     await fs.writeFile(path.join(tmp, "models", m), m);
   }
-  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.maxActive = 0; comfy.prompts = [];
+  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.maxActive = 0; comfy.prompts = []; llm.requests = []; llm.loaded = undefined;
   svc = await startService(env());
 });
 afterEach(async () => {
@@ -405,6 +409,10 @@ describe("usage and timeline", () => {
     const restartService = async () => { await svc!.close(); svc = await startService(env()); };
 
     await runOnce("first");
+    // A text-model run in between doesn't hide the last card run.
+    const c = await connect();
+    expect((await call(c, "expand_prompt", { type: "image", prompt: "a lamp" })).isError).toBe(false);
+    await c.close();
     await restartService();
     await runOnce("second");
     await restartService();
@@ -412,7 +420,7 @@ describe("usage and timeline", () => {
     await runOnce("third");
 
     const lines = (await fs.readFile(path.join(tmp, "data/usage.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
-    expect(lines.map((r) => r.cold)).toEqual([true, false, true]);
+    expect(lines.filter((r) => !r.device).map((r) => r.cold)).toEqual([true, false, true]);
   });
 
   it("show waiting, running and finished jobs on the timeline", async () => {
@@ -429,6 +437,85 @@ describe("usage and timeline", () => {
     const done = await (await fetch(`${base()}/api/timeline?hours=abc`, { headers: auth })).json();
     expect(done.jobs.map((j: any) => j.state)).toEqual(["done", "done"]);
     expect(done.jobs.every((j: any) => j.startedAt && j.finishedAt)).toBe(true);
+    await c.close();
+  });
+});
+
+describe("text models", () => {
+  const lore = { name: "brass-quarter", title: "The Brass Quarter", kind: "place", text: "Smoke, copper roofs and the Guild of Gears." };
+
+  it("expand a short idea into different long prompts, with the lore when asked", async () => {
+    const c = await connect();
+    expect((await call(c, "lore_write", lore)).isError).toBe(false);
+    const { data, isError } = await call(c, "expand_prompt", { type: "image", prompt: "goblin mechanic", kind: "character", count: 2, useLore: true });
+    expect(isError, String(data)).toBe(false);
+    expect(data.prompts).toHaveLength(2);
+    expect(data.prompts[0]).toMatch(/^goblin mechanic, imagined detail number \d+, under a cold forge light\.$/);
+    expect(new Set(data.prompts).size).toBe(2);
+    expect(llm.requests.every((r) => r.model === "writer")).toBe(true);
+    expect(llm.requests[0]!.messages[0]!.content).toContain("The Brass Quarter");
+    expect(llm.requests[1]!.messages[1]!.content).toContain("Already written");
+    await c.close();
+  });
+
+  it("give every version of an imagine job its own prompt, kept in its record, and log the tokens", async () => {
+    const c = await connect();
+    const job = await waitJob(c, (await call(c, "generate_image", image("dreamt", { count: 2, imagine: true }))).data.jobId);
+    expect(job.state, job.error).toBe("done");
+    const records = await Promise.all(["v001", "v002"].map(async (v) => (await call(c, "asset_get", { name: "dreamt", version: v })).data.record));
+    expect(records[0].prompt).toMatch(/^a brass beetle, imagined detail number \d+/);
+    expect(records[0].prompt).not.toBe(records[1].prompt);
+    expect(records[0].shortPrompt).toBe("a brass beetle");
+    const sent = comfy.prompts.map((p: any) => p.prompt.inputs.text);
+    expect(sent).toEqual(records.map((r) => r.prompt));
+
+    const u = await (await fetch(`${base()}/api/usage?days=0`, { headers: auth })).json();
+    const writer = u.models.find((m: any) => m.model === "Qwen3-VL 8B");
+    expect(writer).toMatchObject({ device: "processor", runs: 2, loads: 1, tokensIn: 200, tokensOut: 80 });
+    expect(u.totals).toMatchObject({ tokensOut: 80 });
+    expect(u.totals.gpuSeconds).toBeLessThan(u.totals.gpuSeconds + u.totals.textSeconds + 1);
+    await c.close();
+  });
+
+  it("keep lore: write, replace with history, imagine a new entry in the queue, and remove from the web page", async () => {
+    const c = await connect();
+    await call(c, "lore_write", lore);
+    await call(c, "lore_write", { ...lore, text: "Rebuilt after the fire." });
+    expect((await call(c, "lore_get", { name: lore.name })).data).toMatchObject({ text: "Rebuilt after the fire.", source: "owner" });
+    const history = await fs.readFile(path.join(tmp, "data/lore/history/brass-quarter.jsonl"), "utf8");
+    expect(history).toContain("Guild of Gears");
+
+    const taken = await call(c, "lore_imagine", { name: lore.name, title: "Again", kind: "place", request: "more" });
+    expect(taken.isError).toBe(true);
+    expect(taken.data).toMatch(/already exists/);
+
+    const jobId = (await call(c, "lore_imagine", { name: "rust-saint", title: "The Rust Saint", kind: "character", request: "a patron of broken engines", length: "short" })).data.jobId;
+    const done = await waitJob(c, jobId);
+    expect(done.state, done.error).toBe("done");
+    expect(done.result).toEqual({ lore: "rust-saint" });
+    expect(llm.requests.at(-1)!.model).toBe("lore");
+    expect(llm.requests.at(-1)!.messages[0]!.content).toContain("Rebuilt after the fire.");
+    const entry = (await call(c, "lore_get", { name: "rust-saint" })).data;
+    expect(entry).toMatchObject({ title: "The Rust Saint", kind: "character", source: "imagined", jobId });
+    expect((await call(c, "lore_list")).data.map((e: any) => e.name)).toEqual(["brass-quarter", "rust-saint"]);
+
+    expect((await fetch(`${base()}/api/lore/rust-saint`, { method: "DELETE", headers: auth })).status).toBe(200);
+    expect((await fetch(`${base()}/api/lore/rust-saint`, { headers: auth })).status).toBe(404);
+    expect((await fetch(`${base()}/api/lore/brass-quarter`, { method: "DELETE", headers: { ...auth, Origin: "http://evil.example" } })).status).toBe(403);
+    await c.close();
+  });
+
+  it("refuse imagine plainly when the text model server is down", async () => {
+    await svc!.close();
+    svc = await startService(env({ LLM_URL: "http://127.0.0.1:9" }));
+    const c = await connect();
+    const r = await call(c, "generate_image", image("nope", { imagine: true }));
+    expect(r.isError).toBe(true);
+    expect(r.data).toMatch(/text model server/);
+    expect((await call(c, "generate_image", image("fine"))).isError).toBe(false);
+    const s = (await call(c, "service_status")).data;
+    expect(s.textModels.running).toBe(false);
+    expect(s.available).not.toContain("text");
     await c.close();
   });
 });

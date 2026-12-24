@@ -6,16 +6,21 @@ import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { log } from "./log.js";
 import type { AssetType } from "./names.js";
 
+/** Lore jobs use the text model only; the others make library assets on the graphics card. */
+export type JobType = AssetType | "lore";
+
 export type JobState = "queued" | "running" | "processing" | "done" | "failed" | "cancelled";
 const FINAL: JobState[] = ["done", "failed", "cancelled"];
 
 export interface Job {
   id: string;
-  type: AssetType;
+  type: JobType;
   state: JobState;
   request: Record<string, unknown>;
   progress: { done: number; total: number; step: string };
   versions: string[];
+  /** What a job made that isn't a library version, such as a lore entry. */
+  result?: Record<string, unknown>;
   error?: string;
   /** The address that asked for the job; jobs are shared fairly between addresses. */
   client?: string;
@@ -37,6 +42,7 @@ export interface JobContext {
   setState(state: "running" | "processing", step: string): Promise<void>;
   progress(done: number, step: string): Promise<void>;
   addVersion(label: string): Promise<void>;
+  setResult(result: Record<string, unknown>): Promise<void>;
 }
 
 export type Runner = (ctx: JobContext) => Promise<void>;
@@ -45,7 +51,7 @@ export interface QueueOptions {
   dir: string;
   workDir: string;
   databaseUrl: string;
-  runners: Partial<Record<AssetType, Runner>>;
+  runners: Partial<Record<JobType, Runner>>;
   timeoutMs: number;
   onInterrupt: () => Promise<void>;
   pollMs?: number;
@@ -112,7 +118,7 @@ export class JobQueue {
     if (active === this) active = undefined;
   }
 
-  async submit(type: AssetType, request: Record<string, unknown>, total: number, client = "local"): Promise<Job> {
+  async submit(type: JobType, request: Record<string, unknown>, total: number, client = "local"): Promise<Job> {
     const priority = [...this.jobs.values()].filter((j) => j.client === client && !FINAL.includes(j.state)).length;
     const job: Job = {
       id: randomUUID(), type, state: "queued", request, client, priority,
@@ -198,6 +204,7 @@ export class JobQueue {
         if (!job.versions.includes(label)) job.versions.push(label);
         await this.save(job);
       },
+      setResult: async (result) => { job.result = result; await this.save(job); },
     };
     try {
       const runner = this.o.runners[job.type];

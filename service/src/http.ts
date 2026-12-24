@@ -13,6 +13,9 @@ import { currentClient, requestClient } from "./client.js";
 import { type Forge, UserError } from "./forge.js";
 import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
+import { ExpandRequest, LoreRequest } from "./imagine.js";
+import { LlmUnavailable } from "./llm.js";
+import { LoreEntryInput, LoreNotFound } from "./lore.js";
 import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
@@ -60,7 +63,8 @@ function statusFor(e: unknown): [number, string] {
   if (e instanceof z.ZodError) return [400, e.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")];
   if (e instanceof UserError) return [400, e.message];
   if (e instanceof AdminRefused) return [e.status, e.message];
-  if (e instanceof NotFound) return [404, e.message];
+  if (e instanceof NotFound || e instanceof LoreNotFound) return [404, e.message];
+  if (e instanceof LlmUnavailable) return [503, e.message];
   if (e instanceof NameTaken || e instanceof ReferenceConflict) return [409, e.message];
   if (e instanceof BadImage) return [415, e.message];
   if (e instanceof TooLarge) return [413, "The file is larger than 20 MB."];
@@ -202,6 +206,16 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     }
     if (a === "jobs" && b === "music" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitMusic(MusicRequest.parse(await json()))));
+    }
+    if (a === "jobs" && b === "lore" && req.method === "POST") {
+      return send(res, 202, forge.jobView(await forge.submitLore(LoreRequest.parse(await json()))));
+    }
+    if (a === "expand" && !b && req.method === "POST") return send(res, 200, await forge.expand(ExpandRequest.parse(await json())));
+    if (a === "lore" && !b && req.method === "GET") return send(res, 200, await forge.listLore());
+    if (a === "lore" && b && !c && NAME_RE.test(b)) {
+      if (req.method === "GET") return send(res, 200, await forge.getLore(b));
+      if (req.method === "PUT") return send(res, 200, await forge.writeLore(LoreEntryInput.parse({ ...(await json()), name: b })));
+      if (req.method === "DELETE") { await forge.removeLore(b); return send(res, 200, { removed: b }); }
     }
     if (a === "jobs" && b && !c && req.method === "GET") return send(res, 200, forge.getJob(b));
     if (a === "jobs" && b && c === "cancel" && req.method === "POST") return send(res, 200, await forge.cancelJob(b));

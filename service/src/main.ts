@@ -8,6 +8,9 @@ import { Forge } from "./forge.js";
 import { createHttpServer } from "./http.js";
 import { musicRunner, soundRunner } from "./audio-jobs.js";
 import { imageRunner } from "./image.js";
+import { Imaginer, loreRunner } from "./imagine.js";
+import { Llm } from "./llm.js";
+import { Lore } from "./lore.js";
 import { mapRunner } from "./map.js";
 import { JobQueue } from "./jobs.js";
 import { Library } from "./library.js";
@@ -21,17 +24,21 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   await engine.resume();
   const library = new Library(config.dataDir);
   const refs = new References(config.dataDir, library);
+  const imaginer = new Imaginer(new Llm(config.llmUrl, engine.usage), new Lore(config.dataDir));
   const queue = new JobQueue({
     dir: path.join(config.dataDir, "jobs"),
     workDir: path.join(config.dataDir, "work"),
     databaseUrl: config.databaseUrl,
-    runners: { image: imageRunner(engine, library, refs), map: mapRunner(engine, library), sound: soundRunner(engine, library), music: musicRunner(engine, library) },
+    runners: {
+      image: imageRunner(engine, library, refs, imaginer), map: mapRunner(engine, library, imaginer),
+      sound: soundRunner(engine, library, imaginer), music: musicRunner(engine, library, imaginer), lore: loreRunner(imaginer),
+    },
     timeoutMs: config.jobTimeoutMs,
     onInterrupt: () => comfy.interrupt(),
     pollMs: config.queuePollMs,
   });
   await queue.start();
-  const forge = new Forge(engine, queue, library, refs);
+  const forge = new Forge(engine, queue, library, refs, imaginer);
   const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
   const access = new Access(config);
   await access.start();

@@ -3,6 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 import type { Engine } from "./engine.js";
+import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import type { JobContext } from "./jobs.js";
 import type { AssetRecord, Library } from "./library.js";
 import { Name, ReferenceId } from "./names.js";
@@ -28,6 +29,7 @@ export const ImageRequest = z.object({
   seed: z.number().int().min(0).max(MAX_SEED).optional().describe("Omit to let the service choose and record one"),
   transparent: z.boolean().default(false).describe("Also produce a PNG with the background removed, trimmed with 16 px of space"),
   useHouseStyle: z.boolean().default(true),
+  ...imagineFields,
 });
 export type ImageRequest = z.infer<typeof ImageRequest>;
 
@@ -68,12 +70,15 @@ export async function cleanCutout(rgba: Buffer, margin = 16): Promise<Buffer> {
     .toBuffer();
 }
 
-export function imageRunner(engine: Engine, library: Library, refs: References) {
+export function imageRunner(engine: Engine, library: Library, refs: References, imaginer: Imaginer) {
   return async (ctx: JobContext): Promise<void> => {
     const r = ImageRequest.parse(ctx.job.request);
     const seed = r.seed!;
     // The house style can change while a job waits; a resumed job keeps the prompt it started with.
+    const imagined = await imaginedPrompts(ctx, imaginer, "image", r);
     const fullPrompt = await ctx.step("prepare", () => buildImagePrompt(engine, r));
+    const perVersion = imagined && await ctx.step("prepare imagined", () => Promise.all(imagined.map((p) => buildImagePrompt(engine, { ...r, prompt: p }))));
+    const promptOf = (i: number) => perVersion?.[i] ?? fullPrompt;
     const base = await loadWorkflow(engine.config.workflowsDir, "image.json");
     const fragment = r.references?.length ? await loadWorkflow(engine.config.workflowsDir, "image-reference.json") : undefined;
     const rmbg = r.transparent ? await loadWorkflow(engine.config.workflowsDir, "rmbg.json") : undefined;
@@ -94,7 +99,7 @@ export function imageRunner(engine: Engine, library: Library, refs: References) 
       const started = Date.now();
       await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
       const graph = fill(structuredClone(base.graph), {
-        "prompt.text": fullPrompt,
+        "prompt.text": promptOf(i),
         "noise.noise_seed": seed + i,
         "sigmas.width": r.width, "sigmas.height": r.height,
         "latent.width": r.width, "latent.height": r.height,
@@ -143,7 +148,7 @@ export function imageRunner(engine: Engine, library: Library, refs: References) 
 
       const record: AssetRecord = {
         name: r.name, type: "image", kind: r.kind, version, status: "new", note: "",
-        prompt: fullPrompt, avoid: r.avoid, seed: seed + i,
+        prompt: promptOf(i), ...(imagined ? { shortPrompt: r.prompt } : {}), avoid: r.avoid, seed: seed + i,
         size: { width: r.width, height: r.height },
         references: loadedRefs.map((x) => ({ id: x.id, sha256: x.sha256 })),
         models,

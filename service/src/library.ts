@@ -29,6 +29,8 @@ export interface AssetRecord {
   status: AssetStatus;
   note: string;
   prompt: string;
+  /** The short idea the text model wrote this version's prompt from. */
+  shortPrompt?: string;
   avoid?: string;
   seed: number;
   size?: { width: number; height: number };

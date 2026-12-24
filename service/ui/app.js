@@ -89,6 +89,7 @@ function show(name) {
   if (name === "library") loadLibrary();
   if (name === "queue") loadTimeline();
   if (name === "usage") loadUsage();
+  if (name === "lore") loadLore();
   if (name === "admin") loadAdmin();
   hideTip();
 }
@@ -109,6 +110,39 @@ async function loadStatus() {
 }
 
 // ---- generate ----
+const imagineOptions = (f) => ({ imagine: f.get("imagine") === "on", useLore: f.get("useLore") === "on" });
+
+/** Under each prompt: Expand shows long prompts to pick from; Imagine lets the job write one per version. */
+for (const [id, type] of [["#image-form", "image"], ["#map-form", "map"], ["#sound-form", "sound"], ["#music-form", "music"]]) {
+  const form = $(id);
+  const prompt = form.querySelector("[name=prompt]");
+  const count = h("select", { "aria-label": "How many long prompts" }, h("option", {}, "1"), h("option", { selected: true }, "2"), h("option", {}, "3"));
+  const list = h("ol", { class: "proposals", hidden: true });
+  const note = h("span", { class: "hint", role: "status" });
+  const expand = h("button", { type: "button", class: "small secondary", title: "Let the text model write detailed prompts from this idea" }, "Expand");
+  expand.addEventListener("click", async () => {
+    if (prompt.value.trim().length < 3) { prompt.reportValidity(); return; }
+    expand.disabled = true; list.hidden = true;
+    note.textContent = `Writing ${count.value} long prompt${count.value === "1" ? "" : "s"}… about ${Number(count.value) * 40} s, longer if the model must load.`;
+    const kind = form.querySelector("[name=kind]")?.value;
+    try {
+      const r = await json("/api/expand", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type, prompt: prompt.value.slice(0, 1000), kind, count: Number(count.value), useLore: form.querySelector("[name=useLore]").checked }) });
+      list.replaceChildren(...r.prompts.map((p) => h("li", {}, h("p", {}, p),
+        h("button", { type: "button", class: "small", onclick: () => { prompt.value = p.slice(0, Number(prompt.maxLength) || p.length); list.hidden = true; note.textContent = "Prompt replaced. Edit it if you like, then Generate."; } }, "Use this"))));
+      list.hidden = false; note.textContent = "";
+    } catch (err) {
+      note.textContent = err.message;
+    } finally {
+      expand.disabled = false;
+    }
+  });
+  const block = h("div", { class: "imagine" }, expand, h("label", { class: "check" }, count, "long prompts"),
+    h("label", { class: "check", title: "The job writes a different detailed prompt from yours for every version; each is saved with its version" }, h("input", { name: "imagine", type: "checkbox" }), "Imagine a new prompt for each version"),
+    h("label", { class: "check" }, h("input", { name: "useLore", type: "checkbox" }), "Use lore"), note);
+  prompt.closest("label").after(block, list);
+}
+
 $("#image-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -116,7 +150,7 @@ $("#image-form").addEventListener("submit", async (e) => {
   const body = {
     name: f.get("name"), kind: f.get("kind"), prompt: f.get("prompt"),
     width: Number(f.get("width")), height: Number(f.get("height")), count: Number(f.get("count") || 1),
-    transparent: f.get("transparent") === "on", useHouseStyle: f.get("useHouseStyle") === "on",
+    transparent: f.get("transparent") === "on", useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f),
   };
   if (f.get("avoid")) body.avoid = f.get("avoid");
   const refs = String(f.get("references") || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -141,7 +175,7 @@ $("#map-form").addEventListener("submit", async (e) => {
     const body = {
       name: f.get("name"), kind: f.get("kind"), prompt: f.get("prompt"),
       width: Number(f.get("width")), height: Number(f.get("height")), count: Number(f.get("count") || 1),
-      useHouseStyle: f.get("useHouseStyle") === "on",
+      useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f),
       areas: layout.areas ?? [], places: layout.places ?? [], paths: layout.paths ?? [],
     };
     if (f.get("seed") !== "") body.seed = Number(f.get("seed"));
@@ -158,7 +192,7 @@ for (const form of document.querySelectorAll(".audio-form")) {
     e.preventDefault();
     const f = new FormData(form);
     const out = form.querySelector(".result"); out.className = "result"; out.textContent = "Submitting…";
-    const body = { name: f.get("name"), prompt: f.get("prompt"), seconds: Number(f.get("seconds")), count: Number(f.get("count") || 1), loop: f.get("loop") === "on" };
+    const body = { name: f.get("name"), prompt: f.get("prompt"), seconds: Number(f.get("seconds")), count: Number(f.get("count") || 1), loop: f.get("loop") === "on", ...imagineOptions(f) };
     for (const k of ["seed", "bpm"]) if (f.get(k)) body[k] = Number(f.get(k));
     if (f.get("key")) body.key = f.get("key");
     try {
@@ -209,7 +243,8 @@ async function loadJobs() {
       h("td", {}, h("span", { class: `state ${j.state}` }, j.state), j.error ? h("div", { class: "err" }, j.error) : null),
       h("td", {}, `${j.progress.done}/${j.progress.total}`, h("div", { class: "hint" }, waitText(j) || j.progress.step)),
       h("td", {}, h("div", { class: "thumbs" }, j.versions.map((v) =>
-        h("button", { onclick: () => openAsset(v.name, v.version), title: `${v.name}@${v.version}` }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`))))),
+        h("button", { onclick: () => openAsset(v.name, v.version), title: `${v.name}@${v.version}` }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`))),
+        j.result?.lore ? h("button", { class: "link", onclick: () => { show("lore"); openLore(j.result.lore); } }, `lore: ${j.result.lore}`) : null)),
       h("td", {}, active ? h("button", { class: "small secondary", onclick: async () => { await json(`/api/jobs/${j.id}/cancel`, { method: "POST" }).catch((e) => alert(e.message)); loadJobs(); } }, "Cancel") : null),
     );
   });
@@ -337,7 +372,7 @@ function sv(tag, attrs = {}, ...children) {
   return el;
 }
 // Colors are fixed slots: SVG takes them as fill/stroke values, HTML as classes (the page allows no inline styles).
-const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4" };
+const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", lore: "other" };
 const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5"];
 const modelSlot = (m) => (MODELS.includes(m) ? String(MODELS.indexOf(m) + 1) : "other");
 const fill = (slot) => `var(--c${slot === "other" ? "-other" : slot})`;
@@ -507,15 +542,17 @@ async function loadUsage() {
   $("#usage-tiles").replaceChildren(
     tile(duration(t.gpuSeconds), "card time"), tile(String(t.runs), "model runs"), tile(String(t.loads), "model loads"),
     tile(String(t.jobs), "jobs"), tile(String(t.versions), "versions made"), tile(String(t.failedRuns), "failed runs"),
+    tile((t.tokensOut ?? 0).toLocaleString(), "tokens written by text models"), tile(duration(t.textSeconds), "text model time"),
   );
   const made = (m) => [
     m.images ? `${m.images} image${m.images > 1 ? "s" : ""}` : null,
     m.audioSeconds ? `${duration(m.audioSeconds)} of audio` : null,
     m.audioCodes ? `${m.audioCodes.toLocaleString()} audio codes` : null,
+    m.tokensOut ? `${m.tokensOut.toLocaleString()} tokens written, ${m.tokensIn.toLocaleString()} read` : null,
   ].filter(Boolean).join(" · ") || "–";
   $("#usage-models").replaceChildren(...(u.models.length ? u.models.map((m) => h("tr", {},
     h("td", { title: m.files.join("\n") }, swatch(modelSlot(m.model)), m.model),
-    h("td", {}, String(m.runs)), h("td", {}, duration(m.gpuSeconds)), h("td", {}, duration(m.averageSeconds)),
+    h("td", {}, String(m.runs)), h("td", {}, duration(m.gpuSeconds), m.device === "processor" ? h("div", { class: "hint" }, "on the processor") : null), h("td", {}, duration(m.averageSeconds)),
     h("td", {}, String(m.loads)), h("td", {}, m.loadSeconds == null ? "–" : `about ${duration(m.loadSeconds)}`),
     h("td", {}, made(m)), h("td", {}, String(m.failed)),
   )) : [h("tr", {}, h("td", { colspan: 8, class: "empty" }, "No model runs in this period."))]));
@@ -527,7 +564,7 @@ async function loadUsage() {
     u.firstRunLogged ? `Model runs are counted from ${when(u.firstRunLogged)}; earlier runs weren't logged.` : "No model runs logged yet.",
     "Card time is how long ComfyUI worked on each run, including loading models.",
     "A load is a run whose model wasn't on the card yet; load time is how much longer those runs took on average.",
-    "Audio codes are the tokens ACE-Step's planner writes, 5 per second of music. The other models don't write tokens: they draw or render in a few refinement steps.",
+    "Audio codes are the tokens ACE-Step's planner writes, 5 per second of music. The text models (Qwen) write tokens on the processor, not the card, so their time isn't in card time; their loads are counted when the router had to load the model first. The image and sound models don't write tokens: they draw or render in a few refinement steps.",
   ].join(" ");
   drawDays();
 }
@@ -686,3 +723,63 @@ function start() {
   show(tab);
 }
 if (token) start(); else signOut();
+
+// ---- lore ----
+let loreCurrent;
+async function loadLore() {
+  let entries;
+  try { entries = await json("/api/lore"); } catch (err) { $("#lore-result").textContent = err.message; return; }
+  $("#lore-list").replaceChildren(...(entries.length ? entries.map((e) => h("li", {},
+    h("button", { type: "button", "aria-current": String(e.name === loreCurrent), onclick: () => openLore(e.name) },
+      e.title, h("span", { class: "hint" }, `${e.kind} · ${e.words} words${e.source === "imagined" ? " · imagined" : ""}`)))) : [h("li", { class: "empty hint" }, "No lore yet. Write the first entry, or let the big model imagine one.")]));
+}
+function newLore() {
+  loreCurrent = undefined;
+  const f = $("#lore-form"); f.reset();
+  f.elements.name.readOnly = false;
+  $("#lore-heading").textContent = "New entry"; $("#lore-meta").textContent = ""; $("#lore-result").textContent = "";
+  $("#lore-delete").hidden = true;
+  loadLore();
+}
+async function openLore(name) {
+  let e;
+  try { e = await json(`/api/lore/${encodeURIComponent(name)}`); } catch (err) { $("#lore-result").textContent = err.message; return; }
+  loreCurrent = e.name;
+  const f = $("#lore-form");
+  f.elements.name.value = e.name; f.elements.name.readOnly = true;
+  f.elements.title.value = e.title; f.elements.kind.value = e.kind; f.elements.text.value = e.text;
+  $("#lore-heading").textContent = e.title;
+  $("#lore-meta").textContent = `${e.source === "imagined" ? "Imagined by the lore model" : "Written by hand"} · created ${when(e.createdAt)} · changed ${when(e.updatedAt)}`;
+  $("#lore-result").textContent = ""; $("#lore-delete").hidden = false;
+  loadLore();
+}
+$("#lore-new").addEventListener("click", newLore);
+$("#lore-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = new FormData(ev.target), out = $("#lore-result");
+  const name = f.get("name");
+  if (!loreCurrent && (await api(`/api/lore/${encodeURIComponent(name)}`)).ok && !confirm(`An entry named "${name}" exists. Replace it? Its old text is kept in its history file.`)) return;
+  try {
+    await json(`/api/lore/${encodeURIComponent(name)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: f.get("title"), kind: f.get("kind"), text: f.get("text") }) });
+    await openLore(name);
+    out.className = "result"; out.textContent = "Saved.";
+  } catch (err) { out.className = "result bad"; out.textContent = err.message; }
+});
+$("#lore-delete").addEventListener("click", async () => {
+  if (!loreCurrent || !confirm(`Delete "${loreCurrent}"? Its last text stays in data/forge/lore/history on the asset computer.`)) return;
+  try {
+    await json(`/api/lore/${encodeURIComponent(loreCurrent)}`, { method: "DELETE" });
+    newLore();
+    $("#lore-result").textContent = "Deleted.";
+  } catch (err) { $("#lore-result").className = "result bad"; $("#lore-result").textContent = err.message; }
+});
+$("#lore-imagine").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const form = ev.target, f = new FormData(form), out = form.querySelector(".result");
+  out.className = "result"; out.textContent = "Submitting…";
+  try {
+    const job = await json("/api/jobs/lore", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: f.get("name"), title: f.get("title"), kind: f.get("kind"), length: f.get("length"), request: f.get("request") }) });
+    out.textContent = `Queued${job.queue?.estimatedFinishSeconds ? `; ready in about ${roughly(job.queue.estimatedFinishSeconds)}` : ""}. It appears in the list when done; follow it in History.`;
+  } catch (err) { out.className = "result bad"; out.textContent = err.message; }
+});

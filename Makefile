@@ -8,7 +8,7 @@ export GID := $(shell id -g)
 
 COMPOSE := docker compose
 GROUPS ?=
-DATA_DIRS := data/postgres data/comfyui/models data/comfyui/output data/comfyui/input data/comfyui/user data/comfyui/temp data/forge
+DATA_DIRS := data/postgres data/comfyui/models data/comfyui/output data/comfyui/input data/comfyui/user data/comfyui/temp data/forge data/llm/models
 # Runs pnpm, tests and type checks in a Node container; nothing is installed on the host.
 TEST_PG := forge-test-postgres
 DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo/service forge-assets/node-dev
@@ -17,6 +17,7 @@ DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo
         comfy-build comfy-up comfy-down comfy-stop comfy-start comfy-restart \
         comfy-logs comfy-ps comfy-check comfy-shell comfy-versions \
         token forge-build forge-up forge-stop forge-restart forge-logs forge-url firewall-help \
+        llm-logs llm-restart llm-status \
         firewall-allow firewall-remove firewall-status mcp-command \
         dev-image svc-install svc-test svc-typecheck
 
@@ -80,6 +81,12 @@ forge-restart: ## Restart the service
 	$(COMPOSE) restart forge
 forge-logs: ## Follow the service log (Ctrl+C to leave)
 	$(COMPOSE) logs -f forge
+llm-logs: ## Follow the text-model server's log (Ctrl+C to leave)
+	$(COMPOSE) logs -f llm
+llm-restart: ## Restart the text-model server (unloads its model)
+	$(COMPOSE) restart llm
+llm-status: ## Show which text models the server knows and which one is loaded
+	@curl -fsS http://127.0.0.1:8090/models | python3 -I -c 'import json,sys; [print(m["id"].ljust(8), m["status"]["value"]) for m in json.load(sys.stdin)["data"]]' || echo "The text-model server is not answering on 127.0.0.1:8090. Start it with make forge-up."
 forge-url: ## Print the web page and MCP addresses
 	@h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	echo "Web page: http://$$h:$$p/ui/"; echo "MCP:      http://$$h:$$p/mcp"

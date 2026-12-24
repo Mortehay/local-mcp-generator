@@ -1,29 +1,36 @@
 import type { ModelGroup } from "./engine.js";
-import type { Job } from "./jobs.js";
-import type { AssetType } from "./names.js";
+import type { Job, JobType } from "./jobs.js";
 
 // Rough seconds on the RTX 3060, from the stage 5 measurements.
 const LOAD_SECONDS: Record<ModelGroup, number> = { image: 60, sound: 15, music: 35 };
+// Text models run on the processor: a long prompt about 40 s; a lore entry includes about 2 min to load the big model.
+const IMAGINE_SECONDS = 40;
+const LORE_SECONDS: Record<string, number> = { short: 240, medium: 330, long: 450 };
 
-export function groupOf(type: AssetType): ModelGroup {
+/** The model family a job needs on the card; lore jobs need none. */
+export function groupOf(type: JobType): ModelGroup | undefined {
+  if (type === "lore") return undefined;
   return type === "sound" || type === "music" ? type : "image";
 }
 
-/** Seconds of generation for a whole job once its models are loaded. */
+/** Seconds a whole job takes once its models are loaded. */
 export function workSeconds(job: Pick<Job, "type" | "request">): number {
-  const r = job.request as { count?: number; transparent?: boolean; places?: unknown[]; seconds?: number };
+  const r = job.request as { count?: number; transparent?: boolean; places?: unknown[]; seconds?: number; imagine?: boolean; length?: string };
   const count = r.count ?? 1;
+  const imagine = r.imagine ? count * IMAGINE_SECONDS : 0;
   switch (job.type) {
     // Background removal loads its own model once, then about a second per picture.
-    case "image": return count * 10 + (r.transparent ? 5 + count : 0);
-    case "map": return count * (20 + 6 * (r.places?.length ?? 0));
-    case "sound": return count * 2;
-    case "music": return count * (8 + 0.3 * (r.seconds ?? 60));
+    case "image": return imagine + count * 10 + (r.transparent ? 5 + count : 0);
+    case "map": return imagine + count * (20 + 6 * (r.places?.length ?? 0));
+    case "sound": return imagine + count * 2;
+    case "music": return imagine + count * (8 + 0.3 * (r.seconds ?? 60));
+    case "lore": return LORE_SECONDS[r.length ?? "medium"] ?? 240;
   }
 }
 
-/** Background removal pushes the image model off the card, so the next job loads its models again. */
-function groupAfter(job: Pick<Job, "type" | "request">): ModelGroup | undefined {
+/** The family left on the card after a job. Background removal pushes the image model off; lore jobs leave it as it was. */
+function groupAfter(job: Pick<Job, "type" | "request">, before: ModelGroup | undefined): ModelGroup | undefined {
+  if (job.type === "lore") return before;
   return job.type === "image" && (job.request as { transparent?: boolean }).transparent ? undefined : groupOf(job.type);
 }
 
@@ -47,11 +54,11 @@ export function estimate(
   const index = waiting.findIndex((j) => j.id === target.id);
   if (index < 0) return undefined;
   let t = running ? runLeft(running) : 0;
-  let group = running ? groupAfter(running) : loaded;
+  let group = running ? groupAfter(running, loaded) : loaded;
   const cost = (j: Job) => {
     const g = groupOf(j.type);
-    const load = g === group ? 0 : LOAD_SECONDS[g];
-    group = groupAfter(j);
+    const load = g === undefined || g === group ? 0 : LOAD_SECONDS[g];
+    group = groupAfter(j, group);
     return load + workSeconds(j);
   };
   for (const j of waiting.slice(0, index)) t += cost(j);

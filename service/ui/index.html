@@ -27,6 +27,7 @@
         <button role="tab" data-tab="queue" aria-selected="false">Queue</button>
         <button role="tab" data-tab="history" aria-selected="false">History</button>
         <button role="tab" data-tab="library" aria-selected="false">Library</button>
+        <button role="tab" data-tab="lore" aria-selected="false">Lore</button>
         <button role="tab" data-tab="usage" aria-selected="false">Usage</button>
         <button role="tab" data-tab="admin" aria-selected="false">Admin</button>
       </nav>
@@ -212,6 +213,42 @@
         </div>
         <div id="grid" class="grid"></div>
       </section>
+      <section id="tab-lore" class="tab" hidden>
+        <div class="bar"><h2>Lore</h2><button id="lore-new" class="secondary">New entry</button></div>
+        <p class="hint">The game's world: places, characters, factions, stories. "Use lore" on a prompt lets the text model draw on it, and new entries are written to fit it.</p>
+        <div class="lore">
+          <ul id="lore-list" class="lore-list" aria-label="Lore entries"></ul>
+          <form id="lore-form" class="form">
+            <h2 id="lore-heading">New entry</h2>
+            <div class="row">
+              <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="brass-quarter"></label>
+              <label>Title <input name="title" required maxlength="120" placeholder="The Brass Quarter"></label>
+              <label>Kind <select name="kind"><option>world</option><option>place</option><option>character</option><option>faction</option><option>creature</option><option>item</option><option>event</option><option>story</option><option>note</option></select></label>
+            </div>
+            <label>Text <textarea name="text" required maxlength="20000" rows="14"></textarea></label>
+            <p id="lore-meta" class="hint"></p>
+            <div class="row actions">
+              <button type="submit">Save</button>
+              <button id="lore-delete" type="button" class="secondary" hidden>Delete</button>
+            </div>
+            <p id="lore-result" class="result" role="status"></p>
+          </form>
+        </div>
+        <form id="lore-imagine" class="form">
+          <h2>Imagine a new entry</h2>
+          <div class="row">
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="rust-saint"></label>
+            <label>Title <input name="title" required maxlength="120" placeholder="The Rust Saint"></label>
+            <label>Kind <select name="kind"><option>world</option><option>place</option><option selected>character</option><option>faction</option><option>creature</option><option>item</option><option>event</option><option>story</option><option>note</option></select></label>
+            <label>Length <select name="length"><option value="short">short (~150 words)</option><option value="medium" selected>medium (~400 words)</option><option value="long">long (~800 words)</option></select></label>
+          </div>
+          <label>What to write <textarea name="request" required minlength="3" maxlength="4000" rows="3" placeholder="a patron saint of broken engines that mechanics pray to before a hard repair"></textarea></label>
+          <p class="hint">Written by the big text model so it fits all the lore above. It takes a few minutes and waits in the queue with the other jobs; the entry appears in the list when done.</p>
+          <button type="submit">Queue</button>
+          <p class="result" role="status"></p>
+        </form>
+      </section>
+
       <section id="tab-usage" class="tab" hidden>
         <div class="bar">
           <h2>Usage</h2>

@@ -23,6 +23,10 @@ export interface UsageRun {
   audioSeconds?: number;
   /** Tokens written by the music model's planner: 5 per second of music. */
   audioCodes?: number;
+  /** Text models run on the processor; everything else on the graphics card. */
+  device?: "processor";
+  tokensIn?: number;
+  tokensOut?: number;
 }
 
 const NAMES: [RegExp, string][] = [
@@ -103,13 +107,15 @@ export function summarize(runs: UsageRun[], jobs: Job[], since: number | undefin
     const ok = list.filter((r) => r.ok);
     const warm = mean(ok.filter((r) => !r.cold).map((r) => r.seconds));
     const cold = mean(ok.filter((r) => r.cold).map((r) => r.seconds));
-    const sum = (k: "images" | "audioSeconds" | "audioCodes") => list.reduce((a, r) => a + (r.ok ? r[k] ?? 0 : 0), 0);
+    const sum = (k: "images" | "audioSeconds" | "audioCodes" | "tokensIn" | "tokensOut") => list.reduce((a, r) => a + (r.ok ? r[k] ?? 0 : 0), 0);
     return {
       model,
+      device: list[0]!.device ?? "card",
       files: [...new Set(list.flatMap((r) => r.files))].sort(),
       runs: list.length,
       failed: list.length - ok.length,
       loads: list.filter((r) => r.cold).length,
+      /** Seconds the model worked, on the card or, for text models, the processor. */
       gpuSeconds: round(list.reduce((a, r) => a + r.seconds, 0)),
       averageSeconds: warm === undefined ? undefined : round(warm),
       averageSecondsWithLoad: cold === undefined ? undefined : round(cold),
@@ -117,11 +123,15 @@ export function summarize(runs: UsageRun[], jobs: Job[], since: number | undefin
       images: sum("images"),
       audioSeconds: round(sum("audioSeconds")),
       audioCodes: sum("audioCodes"),
+      tokensIn: sum("tokensIn"),
+      tokensOut: sum("tokensOut"),
     };
   }).sort((a, b) => b.gpuSeconds - a.gpuSeconds);
 
+  const card = rs.filter((r) => r.device !== "processor");
+  const text = rs.filter((r) => r.device === "processor");
   const gpuByJob = new Map<string, number>();
-  for (const r of rs) gpuByJob.set(r.jobId, (gpuByJob.get(r.jobId) ?? 0) + r.seconds);
+  for (const r of card) gpuByJob.set(r.jobId, (gpuByJob.get(r.jobId) ?? 0) + r.seconds);
   const clients = new Map<string, Job[]>();
   // Jobs from before the queue recorded addresses have no client.
   const who = (j: Job) => j.client ?? "not recorded";
@@ -144,7 +154,7 @@ export function summarize(runs: UsageRun[], jobs: Job[], since: number | undefin
 
   const dayOf = (iso: string) => new Date(Date.parse(iso) - tzOffsetMinutes * 60_000).toISOString().slice(0, 10);
   const days = new Map<string, { day: string; runs: number; gpuSeconds: Record<string, number> }>();
-  for (const r of rs) {
+  for (const r of card) {
     const d = dayOf(r.at);
     const e = days.get(d) ?? { day: d, runs: 0, gpuSeconds: {} };
     e.runs++;
@@ -159,7 +169,10 @@ export function summarize(runs: UsageRun[], jobs: Job[], since: number | undefin
       runs: rs.length,
       failedRuns: rs.filter((r) => !r.ok).length,
       loads: rs.filter((r) => r.cold).length,
-      gpuSeconds: round(rs.reduce((a, r) => a + r.seconds, 0)),
+      gpuSeconds: round(card.reduce((a, r) => a + r.seconds, 0)),
+      textSeconds: round(text.reduce((a, r) => a + r.seconds, 0)),
+      tokensIn: text.reduce((a, r) => a + (r.tokensIn ?? 0), 0),
+      tokensOut: text.reduce((a, r) => a + (r.tokensOut ?? 0), 0),
       jobs: js.length,
       versions: js.reduce((a, j) => a + j.versions.length, 0),
     },

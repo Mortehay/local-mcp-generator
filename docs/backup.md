@@ -5,6 +5,7 @@
 | What | Where | Size now | How to get it back without a backup |
 |---|---|---|---|
 | **The asset library** | `data/forge/library/` | about 0.4 GB | You can't. Same request and seed gives the same file, but only with the same models and ComfyUI version, and your review decisions are lost. **Back this up.** |
+| **The lore** | `data/forge/lore/` | tiny | You can't: it's your writing and the lore model's. **Back this up** with the library. Its `history/` folder keeps older texts. |
 | **`.env`** | project root | tiny | Partly. `make token` makes a new token, and then the game computer needs the new one. The Hugging Face token has to be copied again from your account. |
 | The code, workflows and house style | the git repository | small | From git. Commit your changes, and push the repo to a private remote if you want a copy off this computer. |
 | Job history | `data/forge/jobs/` | tiny | Only history. Safe to skip. |
@@ -12,6 +13,7 @@
 | Admin tab entries | `data/forge/access.json` | tiny | Add the computers again in the Admin tab. Worth backing up with `.env`. |
 | The queue database | `data/postgres/` | small | Not needed. Without it, jobs that were waiting or running are marked failed with a plain message; finished assets are unaffected. If you restore it, restore `.env` with it: the database only opens with the `POSTGRES_PASSWORD` it was created with. |
 | The models | `data/comfyui/models/` | about 26 GB | `make models`. It downloads the same files and checks each one's SHA-256. Stable Audio and T5Gemma need your Hugging Face account to have accepted their terms. |
+| The text models | `data/llm/models/` | 22.7 GB | Copy the two `.gguf` files from another copy, or download them from Unsloth's Hugging Face pages: Qwen3-VL-8B-Instruct-GGUF (Q4_K_M) and Qwen3.6-35B-A3B-GGUF (UD-IQ4_XS). The file names must match [config/llm-models.ini](../config/llm-models.ini). |
 | ComfyUI's own output and temp files | `data/comfyui/output/`, `temp/`, `input/` | small | Not needed. The service copies everything it keeps into the library. |
 
 `.env` holds secrets. Keep its backup somewhere private, like an encrypted drive or a password manager, not a shared folder or a cloud drive in plain text.
@@ -24,6 +26,7 @@ Library files are written only once, so a copy is safe while the service runs. A
 
 ```bash
 rsync -a --info=progress2 data/forge/library/ /media/backup/forge-assets/library/
+rsync -a data/forge/lore/ /media/backup/forge-assets/lore/
 cp .env /media/backup/forge-assets/env.backup     # only if the drive is private
 ```
 
@@ -32,7 +35,7 @@ cp .env /media/backup/forge-assets/env.backup     # only if the drive is private
 **As one archive**:
 
 ```bash
-tar -czf ~/forge-library-$(date +%F).tar.gz -C data/forge library
+tar -czf ~/forge-library-$(date +%F).tar.gz -C data/forge library lore
 ```
 
 Including the models is optional. They take 26 GB, but save a download when Hugging Face or a model page goes away:
@@ -46,11 +49,12 @@ rsync -a --info=progress2 data/comfyui/models/ /media/backup/forge-assets/models
 1. Clone the repository and `cd` into it.
 2. Put `.env` back in the project root. Or run `make token` for a new token, admin password and database password, then add `HF_TOKEN`, `FORGE_HOST` and `MCP_RECEIVERS` by hand. With a new database password, start with an empty `data/postgres/`.
 3. `make dirs`
-4. Restore the library:
+4. Restore the library and the lore:
    ```bash
    rsync -a /media/backup/forge-assets/library/ data/forge/library/
+   rsync -a /media/backup/forge-assets/lore/ data/forge/lore/
    ```
-5. Restore the models from the backup the same way, or download them with `make models`.
+5. Restore the models from the backup the same way, or download them with `make models`. Put the two text models in `data/llm/models/`.
 6. Build and start: `make comfy-build forge-build forge-up`.
 7. Check: `make comfy-check`, then open the web page (`make forge-url`) and look at the Library tab.
 8. If the token changed, run the connect step again on the game computer; see [mcp-connect.md](mcp-connect.md).

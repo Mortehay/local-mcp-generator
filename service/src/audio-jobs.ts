@@ -6,6 +6,7 @@ import {
   seconds, slice, trimSilence, waveformPng,
 } from "./audio.js";
 import type { Engine } from "./engine.js";
+import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import { MAX_SEED } from "./image.js";
 import type { JobContext } from "./jobs.js";
 import type { AssetRecord, Library } from "./library.js";
@@ -26,6 +27,7 @@ export const SoundRequest = z.object({
   count: z.number().int().min(1).max(8).default(1),
   seed: z.number().int().min(0).max(MAX_SEED).optional(),
   loop: z.boolean().default(false).describe("Make a seamless loop (ambience, engine hum). Also saves loop-test.webm that plays it three times."),
+  ...imagineFields,
 });
 export type SoundRequest = z.infer<typeof SoundRequest>;
 
@@ -38,6 +40,7 @@ export const MusicRequest = z.object({
   count: z.number().int().min(1).max(4).default(1),
   seed: z.number().int().min(0).max(MAX_SEED).optional(),
   loop: z.boolean().default(false).describe("Make a seamless loop. Also saves loop-test.webm that plays it three times."),
+  ...imagineFields,
 });
 export type MusicRequest = z.infer<typeof MusicRequest>;
 
@@ -114,7 +117,7 @@ export async function encodeWithin(pcm: Pcm, file: string, encode: (p: Pcm, f: s
 
 type Kind = "sound" | "music";
 
-function audioRunner(kind: Kind, engine: Engine, library: Library) {
+function audioRunner(kind: Kind, engine: Engine, library: Library, imaginer: Imaginer) {
   const workflowFile = kind === "sound" ? "sound.json" : "music.json";
   return async (ctx: JobContext): Promise<void> => {
     const r = kind === "sound" ? SoundRequest.parse(ctx.job.request) : MusicRequest.parse(ctx.job.request);
@@ -122,7 +125,11 @@ function audioRunner(kind: Kind, engine: Engine, library: Library) {
     const comfyVersions = await engine.comfyVersions();
     const bpm = kind === "music" ? (r as MusicRequest).bpm ?? 90 : undefined;
     const key = kind === "music" ? (r as MusicRequest).key ?? "A minor" : undefined;
-    const prompt = kind === "music" ? musicTags(r.prompt) : r.prompt.trim();
+    const imagined = await imaginedPrompts(ctx, imaginer, kind, r);
+    const promptOf = (i: number) => {
+      const p = imagined?.[i] ?? r.prompt;
+      return kind === "music" ? musicTags(p) : p.trim();
+    };
     const genSeconds = kind === "sound" ? soundGenerateSeconds(r as SoundRequest) : musicGenerateSeconds(r as MusicRequest);
     await engine.useGroup(kind);
 
@@ -131,6 +138,7 @@ function audioRunner(kind: Kind, engine: Engine, library: Library) {
         const started = Date.now();
         const seed = r.seed! + i;
         await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
+        const prompt = promptOf(i);
         const values: Record<string, unknown> = kind === "sound"
           ? { "prompt.text": prompt, "latent.seconds": genSeconds, "sample.seed": seed, "save.filename_prefix": `forge/${ctx.job.id}/${i}` }
           : { "prompt.tags": prompt, "prompt.seed": seed, "prompt.bpm": bpm, "prompt.duration": genSeconds, "prompt.keyscale": key,
@@ -162,6 +170,7 @@ function audioRunner(kind: Kind, engine: Engine, library: Library) {
           name: r.name, type: kind, kind: r.loop ? "loop" : kind === "sound" ? "one-shot" : "track",
           version, status: "new", note: "",
           prompt: kind === "music" ? `${prompt} | lyrics: [Instrumental] | ${bpm} bpm | ${key}` : prompt,
+          ...(imagined ? { shortPrompt: r.prompt } : {}),
           seed, seconds: Math.round(seconds(pcm) * 100) / 100,
           audio: {
             loop: r.loop, requestedSeconds: r.seconds, generatedSeconds: genSeconds,
@@ -189,5 +198,5 @@ function audioRunner(kind: Kind, engine: Engine, library: Library) {
 
 const round1 = (n: number) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : n);
 
-export const soundRunner = (engine: Engine, library: Library) => audioRunner("sound", engine, library);
-export const musicRunner = (engine: Engine, library: Library) => audioRunner("music", engine, library);
+export const soundRunner = (engine: Engine, library: Library, imaginer: Imaginer) => audioRunner("sound", engine, library, imaginer);
+export const musicRunner = (engine: Engine, library: Library, imaginer: Imaginer) => audioRunner("music", engine, library, imaginer);

@@ -39,7 +39,7 @@ export class Engine {
 
   /** After a service restart, picks up the last run's models; run() checks ComfyUI still has them. */
   async resume(): Promise<void> {
-    const last = (await this.usage.all()).at(-1);
+    const last = (await this.usage.all()).filter((r) => r.device !== "processor").at(-1);
     if (!last?.ok || !last.promptId) return;
     this.onCard = new Set(last.files);
     this.marker = last.promptId;

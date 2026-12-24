@@ -4,6 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 import type { Engine } from "./engine.js";
+import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import { MAX_SEED } from "./image.js";
 import type { JobContext } from "./jobs.js";
 import type { AssetRecord, Library } from "./library.js";
@@ -40,6 +41,7 @@ export const MapRequest = z.object({
   count: z.number().int().min(1).max(8).default(1),
   seed: z.number().int().min(0).max(MAX_SEED).optional(),
   useHouseStyle: z.boolean().default(true),
+  ...imagineFields,
 }).superRefine((r, ctx) => {
   const ids = [...r.areas, ...r.places, ...r.paths].map((x) => x.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);
@@ -187,7 +189,7 @@ export async function pastePlace(art: Buffer, painted: Buffer, l: Layout, p: { x
   return sharp(art).composite([{ input: patch, left: c.left, top: c.top }]).png().toBuffer();
 }
 
-export function mapRunner(engine: Engine, library: Library) {
+export function mapRunner(engine: Engine, library: Library, imaginer: Imaginer) {
   return async (ctx: JobContext): Promise<void> => {
     const r = MapRequest.parse(ctx.job.request);
     const layout: Layout = { width: r.width, height: r.height, areas: r.areas, places: r.places, paths: r.paths };
@@ -195,10 +197,13 @@ export function mapRunner(engine: Engine, library: Library) {
     const fragment = await loadWorkflow(engine.config.workflowsDir, "image-reference.json");
     const placeWf = await loadWorkflow(engine.config.workflowsDir, "map-place.json");
     // The house style can change while a job waits; a resumed job keeps the prompts it started with.
+    const imagined = await imaginedPrompts(ctx, imaginer, "map", r);
     const { fullPrompt, placePrompts } = await ctx.step("prepare", async () => ({
       fullPrompt: await buildMapPrompt(engine, r),
       placePrompts: await Promise.all(r.places.map((p) => buildPlacePrompt(engine, r, p))),
     }));
+    const perVersion = imagined && await ctx.step("prepare imagined", () => Promise.all(imagined.map((p) => buildMapPrompt(engine, { ...r, prompt: p }))));
+    const promptOf = (i: number) => perVersion?.[i] ?? fullPrompt;
     const comfyVersions = await engine.comfyVersions();
 
     await ctx.setState("running", "drawing the guide");
@@ -212,7 +217,7 @@ export function mapRunner(engine: Engine, library: Library) {
       // Each step leaves the map so far in the work folder: painted-0 is the layout pass, painted-k has k places.
       const painted = (k: number) => path.join(ctx.workDir, `${i}-painted-${k}.png`);
       const graph = fill(structuredClone(base.graph), {
-        "prompt.text": fullPrompt,
+        "prompt.text": promptOf(i),
         "noise.noise_seed": seed,
         "sigmas.width": r.width, "sigmas.height": r.height,
         "latent.width": r.width, "latent.height": r.height,
@@ -270,7 +275,7 @@ export function mapRunner(engine: Engine, library: Library) {
 
         const record: AssetRecord = {
           name: r.name, type: "map", kind: r.kind, version, status: "new", note: "",
-          prompt: fullPrompt, seed, size: { width: r.width, height: r.height },
+          prompt: promptOf(i), ...(imagined ? { shortPrompt: r.prompt } : {}), seed, size: { width: r.width, height: r.height },
           places: placeRuns.map(({ id, seed, prompt }) => ({ id, seed, prompt })),
           references: [{ id: "guide.png", sha256: guideHash }],
           models: await engine.models(graph),

@@ -127,6 +127,7 @@ Which option to use:
 1. In Claude Code on the game computer, run `/mcp`. `forge-assets` should be listed as connected.
 2. Ask: *"Call service_status on forge-assets."* It should report ComfyUI running and the RTX 3060.
 3. Ask for an image, for example: *"Generate a creature named rivet-beetle: a dog-sized beetle built from riveted brass plates, facing left, transparent background. Show me the preview when it's done."*
+4. For more varied results from a short idea, ask for *"two versions with imagine on"*, or ask Claude to call `expand_prompt` first and show you the long prompts. To keep the game's world in one place, ask it to store lore with `lore_write`, or to write new lore with `lore_imagine`.
 
 **If it fails:**
 
@@ -136,6 +137,8 @@ Which option to use:
 | `401` | Wrong token, or extra spaces or quotes around it |
 | `403` | The game computer's address isn't allowed (Admin tab or `MCP_RECEIVERS`), or its address changed |
 | "ComfyUI is not running" | Run `make comfy-up` on the asset computer |
+| "The text model server is not running" | Run `make forge-up` on the asset computer; `make llm-status` shows it |
+| "The text model is busy" | A lore job or another long prompt is using it; try again in a few minutes |
 
 Run `make forge-logs` on the asset computer to see each request with its address and status. The token is never logged.
 
@@ -158,11 +161,12 @@ The two lists work like this:
 Both still need the token. The page can do everything MCP can (generate, review, mirror), so only list devices you trust.
 
 Give each device a fixed address in your router, or add it by computer name. If its address changes, the service refuses it until you update the list. The page has these tabs:
-- **Generate:** a form for new images, plus reference uploads.
+- **Generate:** forms for new images, maps, sound and music, plus reference uploads. Under each prompt, **Expand** shows long prompts written from yours to pick from, **Imagine** writes a different one for every version, and **Use lore** lets the lore shape them.
 - **Queue:** a live timeline of waiting and running jobs.
 - **History:** every job, from you or the assistant, with its state, errors and thumbnails.
 - **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject.
-- **Usage:** card time, runs, model loads and output, per model, per computer and per day.
+- **Lore:** the game's world, one entry each: write and edit entries, or let the big text model imagine a new one that fits.
+- **Usage:** card time, runs, model loads and output, per model, per computer and per day, and the tokens the text models read and wrote.
 - **Admin:** who may use the service; see below.
 
 The token is kept only for that browser tab.

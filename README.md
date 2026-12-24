@@ -30,6 +30,24 @@ A job with transparent backgrounds makes all its versions first, then removes th
 
 The other tools are `service_status`, `job_get`, `job_list`, `job_cancel`, `asset_list`, `asset_get` and `asset_review`.
 
+### Long prompts and lore
+
+Two text models run on the processor, because ComfyUI has the graphics card. A llama.cpp server holds them and loads one at a time.
+
+| Model | Used for | Speed on this computer, measured 2026-12-24 |
+|---|---|---|
+| Qwen3-VL 8B (5 GB) | long prompts | about 30 s per prompt; about 4 s per 20 words |
+| Qwen3.6 35B-A3B (17.7 GB) | lore | about 2 min to load, then about 7 tokens a second |
+
+What they do:
+- **`expand_prompt`**, and the **Expand** button on each Generate form, turn a short idea into 1–3 detailed prompts, each different. You read them, pick one and edit it before generating. Nothing is queued.
+- **`imagine: true`** on any `generate_*` tool, or the **Imagine a new prompt for each version** box, lets the job write a different detailed prompt for every version. Each version's record keeps the prompt it used and the short idea, as `shortPrompt`. It adds about 40 s per version.
+- **`useLore: true`** lets the game's lore shape those prompts.
+- **Lore** is the game's world: places, characters, factions, stories. `lore_list`, `lore_get` and `lore_write` read and store entries; the web page's **Lore** tab does the same. A replaced or deleted text is kept in `data/forge/lore/history/`.
+- **`lore_imagine`**, and **Imagine a new entry** in the Lore tab, let the big model write a new entry that fits all the lore so far. It is a queued job of a few minutes, so it never competes with generation for memory.
+
+The first request after a while waits for its model to load: up to about 2 minutes for the big model, and the switch between the two models costs the same. A model unloads after 10 idle minutes to give the memory back.
+
 Every version keeps:
 - its prompt, seed and models, with file hashes;
 - the exact ComfyUI workflow it ran.
@@ -59,16 +77,18 @@ Run `make` on its own to list every command.
 | Restart the service, for example after editing `.env` | `make forge-restart` |
 | Free all video memory | `make comfy-restart` |
 | Rebuild after a code change | `make forge-build forge-up` |
+| Which text model is loaded | `make llm-status` |
+| Text-model server log | `make llm-logs` |
 | Run the automatic tests (no graphics card needed) | `make svc-test` |
 | Type-check | `make svc-typecheck` |
 
-**Start at boot.** Docker starts with the computer, and all three containers (ComfyUI, Postgres, the service) use `restart: unless-stopped`. So they come back after a reboot or a crash. A container you stopped yourself with `make forge-stop` or `make comfy-stop` stays stopped until you start it again.
+**Start at boot.** Docker starts with the computer, and all four containers (ComfyUI, Postgres, the text-model server, the service) use `restart: unless-stopped`. So they come back after a reboot or a crash. A container you stopped yourself with `make forge-stop` or `make comfy-stop` stays stopped until you start it again.
 
 ## The job queue
 
 Several computers can use the service at once. They share one graphics card through one queue:
 - **No waiting on an open connection.** The generate tools answer at once with a job id. Claude or the web page then checks with `job_get` until the job is done.
-- **One job at a time.** Only one job uses the card, so jobs can't run out of memory by competing.
+- **One job at a time.** Only one job uses the card, so jobs can't run out of memory by competing. Lore jobs wait in the same line: they use the processor, but the big model needs most of the free memory.
 - **Fair between computers.** A computer's first waiting job goes ahead of another computer's second and third. Within the same turn, older jobs go first.
 - **Place in line and a rough wait.** `job_get` and the History tab show each waiting job's position, the jobs ahead, and estimates in seconds. The estimates include loading models when the kind of job changes, about 15–60 s. `job_get` also says how long to wait before checking again.
 - **Survives restarts.** A job that was running when the service or computer restarted continues where it stopped: at the unfinished version, or for maps, at the place being painted. Finished versions aren't made again.
@@ -80,11 +100,11 @@ The web page's **Queue** tab draws the queue as a live timeline:
 - below it, a table of what is running and waiting now.
 
 The **Usage** tab sums up the card's work for the last day, week, month or everything logged:
-- **Per model:** runs, card time, the average run, how often the model had to load and the time that cost, and what it made: images, seconds of audio, audio codes.
+- **Per model:** runs, card time, the average run, how often the model had to load and the time that cost, and what it made: images, seconds of audio, audio codes, and for the text models the tokens they read and wrote. Text-model time is processor time and isn't counted in card time.
 - **Per computer:** jobs, results, card time and the time spent waiting.
 - **Per day:** card time, as a chart by model.
 
-Audio codes are the tokens ACE-Step's planner writes, 5 per second of music. The other models write no tokens, so the tab doesn't count tokens for them. Every ComfyUI run is logged to `data/forge/usage.jsonl`. Model runs before this log existed aren't counted.
+Audio codes are the tokens ACE-Step's planner writes, 5 per second of music. The image and sound models write no tokens. Every ComfyUI and text-model run is logged to `data/forge/usage.jsonl`. Model runs before this log existed aren't counted.
 
 The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an MIT library inside the service. It keeps its state in the Postgres container.
 
@@ -94,7 +114,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 |---|---|---|
 | [service/](service/) | The service: TypeScript, Node 24 | yes |
 | [workflows/](workflows/) | ComfyUI workflows the service fills in | yes |
-| [config/](config/) | House style texts and the model list with licences | yes |
+| [config/](config/) | House style texts, the model list with licences, and [config/llm-models.ini](config/llm-models.ini) for the text models | yes |
 | [docker/](docker/), [docker-compose.yml](docker-compose.yml) | Container definitions | yes |
 | `.env` | Token, addresses, Hugging Face token | **no**, secret |
 | `data/forge/library/` | Every asset version: `{type}/{name}/v001/…` | no |
@@ -103,7 +123,9 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | `data/forge/work/` | In-between files of running jobs; emptied when a job ends | no |
 | `data/forge/usage.jsonl` | One line per ComfyUI run, for the Usage tab | no |
 | `data/forge/access.json` | Addresses and names added in the Admin tab | no |
+| `data/forge/lore/` | Lore entries, one JSON file each; older texts in `history/` | no |
 | `data/comfyui/models/` | Models, about 26 GB, downloadable again | no |
+| `data/llm/models/` | The two text models, 22.7 GB | no |
 
 **House style.** Unless a request turns it off, the style texts are added to every prompt:
 - [config/house-style.txt](config/house-style.txt) for all images;
@@ -116,6 +138,7 @@ The service reads them at each job, so edits take effect without a restart.
 
 - ComfyUI listens on `127.0.0.1:8188` only. Never open port 8188.
 - Postgres listens on `127.0.0.1:5432` only, with a random password from `.env`.
+- The text-model server listens on `127.0.0.1:8090` only. It has no login, so never open that port.
 - The service listens on `FORGE_HOST:8765`, a home-network address.
 - Every request needs the token from `.env`. The service won't start without a token of at least 32 bytes.
 - Requests are refused when they come from an address the service doesn't allow, or carry a foreign `Host` or `Origin`. Allowed addresses come from `MCP_RECEIVERS` and `WEB_RECEIVERS` in `.env`, plus those added in the web page's Admin tab. "Web page only" addresses get the web page but not MCP.
@@ -133,6 +156,9 @@ Traffic on the home network isn't encrypted. If you don't trust the network, use
 | BiRefNet | transparent backgrounds | MIT |
 | ACE-Step 1.5 turbo | music | MIT |
 | Stable Audio 3 small-sfx, T5Gemma encoder | sound effects | Stability AI Community Licence, Gemma terms |
+| Qwen3-VL 8B Instruct, Q4_K_M by Unsloth | long prompts | Apache 2.0 |
+| Qwen3.6 35B-A3B, UD-IQ4_XS by Unsloth | lore | Apache 2.0 |
+| llama.cpp server | runs the text models | MIT |
 
 Sound effects carry obligations when the game ships:
 - show "Powered by Stability AI";

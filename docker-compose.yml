@@ -52,6 +52,20 @@ services:
       timeout: 3s
       retries: 20
 
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:f023d5250214d4f28efa3edba6d095d8fe60cd8717d18f195135bf51827c4170
+    container_name: forge-llm
+    restart: unless-stopped
+    user: "${UID:-1000}:${GID:-1000}"
+    # One text model at a time, loaded on first use; unloaded after 10 idle minutes to give the memory back.
+    command: ["--models-preset", "/config/llm-models.ini", "--models-max", "1", "--sleep-idle-seconds", "600", "--host", "0.0.0.0", "--port", "8080", "--no-webui"]
+    # Local only: the service reaches it over host networking.
+    ports:
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - ./data/llm/models:/models:ro
+      - ./config/llm-models.ini:/config/llm-models.ini:ro
+
   forge:
     build:
       context: service
@@ -73,6 +87,7 @@ services:
       WEB_RECEIVERS: ${WEB_RECEIVERS:-}
       JOB_TIMEOUT_MINUTES: ${JOB_TIMEOUT_MINUTES:-15}
       COMFY_URL: http://127.0.0.1:8188
+      LLM_URL: http://127.0.0.1:8090
       FORGE_DATABASE_URL: postgresql://forge:${POSTGRES_PASSWORD:-}@127.0.0.1:5432/forge_jobs
       FORGE_DATA: /data
       FORGE_WORKFLOWS: /app/workflows
@@ -90,3 +105,5 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      llm:
+        condition: service_started
