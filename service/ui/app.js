@@ -360,7 +360,10 @@ for (const id of ["#lib-type", "#lib-status"]) $(id).addEventListener("change", 
 // ---- 3D models ----
 let viewer, viewerTurn = 0, modelPicture = "", modelUploadUrl = "", modelTimer;
 function closeViewer() { viewerTurn++; viewer?.spin(false); viewer?.dispose(); viewer = undefined; }
-$("#detail").addEventListener("close", closeViewer);
+/** Sound goes on playing after its player is taken off the page, so it has to be paused. */
+function stopDetail() { closeViewer(); for (const a of document.querySelectorAll("#detail audio")) a.pause(); }
+$("#detail").addEventListener("close", stopDetail);
+$("#detail").addEventListener("play", (e) => { for (const a of document.querySelectorAll("#detail audio")) if (a !== e.target) a.pause(); }, true);
 
 /** The model to turn around, with the rendered sides and the picture it came from a click away. */
 function modelPane(name, version) {
@@ -478,7 +481,7 @@ const modelPages = pager("model", loadModels);
 // ---- detail ----
 async function openAsset(name, version) {
   const body = $("#detail-body");
-  closeViewer();
+  stopDetail();
   body.replaceChildren(h("p", {}, "Loading…"));
   if (!$("#detail").open) $("#detail").showModal();
   let data;
@@ -1158,7 +1161,7 @@ $("#sprite-create").elements.file.addEventListener("change", (e) => {
 /** Lets the user pick a library picture; `pick(name, version)` gets it. */
 async function choosePicture(title, chosen, pick) {
   const body = $("#detail-body");
-  closeViewer();
+  stopDetail();
   body.replaceChildren(h("p", {}, "Loading…"));
   $("#detail").showModal();
   let assets;
