@@ -30,18 +30,40 @@ async function json(path, opts) {
 }
 
 /** Files need the token, so they are fetched and shown through blob URLs. */
+const fetching = new Map();
 async function blobUrl(path) {
   if (blobUrls.has(path)) return blobUrls.get(path);
-  const res = await api(path);
-  if (!res.ok) throw new Error(`${res.status}`);
-  const url = URL.createObjectURL(await res.blob());
-  blobUrls.set(path, url);
-  return url;
+  if (!fetching.has(path)) fetching.set(path, (async () => {
+    const res = await api(path);
+    if (!res.ok) throw new Error(`${res.status}`);
+    const url = URL.createObjectURL(await res.blob());
+    blobUrls.set(path, url);
+    return url;
+  })().finally(() => fetching.delete(path)));
+  return fetching.get(path);
 }
 
-function img(path, alt) {
-  const el = h("img", { alt, loading: "lazy" });
-  blobUrl(path).then((u) => { el.src = u; }, () => { el.alt = `${alt} (preview unavailable)`; });
+/** A turning ring shown until a picture has loaded; it stands still for people who asked for less motion. */
+const PRELOADER = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" fill="none" stroke="#8a8a84" stroke-width="4">
+<style>path{transform-origin:48px 48px;animation:t .9s linear infinite}@keyframes t{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){path{animation:none}}</style>
+<circle cx="48" cy="48" r="16" opacity=".25"/><path d="M48 32a16 16 0 0 1 16 16" stroke-linecap="round"/></svg>`)}`;
+
+const loadingBox = (text) => h("div", { class: "loading", role: "status" }, h("img", { src: PRELOADER, alt: "" }), text);
+
+/** Fetches a picture only once it is on the screen or close to it. */
+const nearScreen = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) if (isIntersecting) { nearScreen.unobserve(target); target.load(); }
+}, { rootMargin: "300px", scrollMargin: "300px" });
+
+function img(path, alt, attrs = {}) {
+  const el = h("img", { alt, ...attrs });
+  if (blobUrls.has(path)) { el.src = blobUrls.get(path); return el; }
+  el.src = PRELOADER;
+  el.setAttribute("aria-busy", "true");
+  el.load = () => blobUrl(path)
+    .then((u) => { el.src = u; }, () => { el.removeAttribute("src"); el.alt = `${alt} (preview unavailable)`; })
+    .finally(() => el.removeAttribute("aria-busy"));
+  nearScreen.observe(el);
   return el;
 }
 
@@ -380,7 +402,7 @@ function modelPane(name, version) {
   const turnable = (look) => async () => {
     if (viewer) return viewer.look(look);
     const mine = ++viewerTurn;
-    stage.replaceChildren(h("p", { class: "hint", role: "status" }, "Loading the 3D model…"));
+    stage.replaceChildren(loadingBox("Loading the 3D model…"));
     try {
       const [{ showModel }, glb] = await Promise.all([import("/ui/viewer.js"), api(filePath(name, version, "model.glb")).then((r) => r.arrayBuffer())]);
       if (mine !== viewerTurn) return;
@@ -490,7 +512,7 @@ const modelPages = pager("model", loadModels);
 async function openAsset(name, version) {
   const body = $("#detail-body");
   stopDetail();
-  body.replaceChildren(h("p", {}, "Loading…"));
+  body.replaceChildren(loadingBox("Loading…"));
   if (!$("#detail").open) $("#detail").showModal();
   let data;
   try { data = await json(`/api/assets/${name}/${version}`); } catch (e) { body.replaceChildren(h("p", { class: "error" }, e.message)); return; }
@@ -1254,7 +1276,7 @@ $("#sprite-create").elements.file.addEventListener("change", (e) => {
 async function choosePicture(title, chosen, pick) {
   const body = $("#detail-body");
   stopDetail();
-  body.replaceChildren(h("p", {}, "Loading…"));
+  body.replaceChildren(loadingBox("Loading…"));
   $("#detail").showModal();
   let assets;
   try { assets = await json("/api/assets?type=image"); } catch (e) { body.replaceChildren(h("p", { class: "error" }, e.message)); return; }
@@ -1407,7 +1429,7 @@ function openCell(action, d) {
         v.cutOff ? h("p", { class: "error" }, "Part of the character may be cut off at the edge of the picture.") : null,
         v.viewChanged ? h("p", { class: "error" }, "The approved view has changed since this was made. Redo it if they no longer match.") : null,
         v.seam > 1 ? h("p", { class: "error" }, "The loop probably jumps where it starts again. Redo it, or pick other frames.") : null,
-        action ? h("img", { class: "strip", alt: "The frames side by side" }) : null,
+        action ? img(pathOf(v.strip), "The frames side by side", { class: "strip" }) : null,
         note,
         h("div", { class: "row" },
           h("button", { disabled: v.status === "approved", onclick: () => act("review", { version: v.version, status: "approved", note: note.value }) }, "Approve"),
@@ -1420,6 +1442,5 @@ function openCell(action, d) {
     h("h2", {}, `${name} · ${title} ${ARROWS[d]} ${d}`),
     h("p", {}, h("button", { class: "small", onclick: () => { $("#detail").close(); prefill(action, d, versions[0]?.detail); } }, "Redo with a correction")),
     ...versions.map(block));
-  versions.forEach((v, i) => { if (action) blobUrl(pathOf(v.strip)).then((u) => { const el = $("#detail-body").querySelectorAll(".strip")[i]; if (el) el.src = u; }); });
   if (!$("#detail").open) $("#detail").showModal();
 }
