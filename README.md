@@ -48,6 +48,29 @@ Two more actions from the trial runs before the sprite tools were built. They us
 |---|---|
 | ![Grimli swinging his hammer](docs/examples/trial-attack.gif) | ![Grimli running south-east](docs/examples/trial-run-se.gif) |
 
+### 3D models
+
+Grimli as a 3D model, made with `generate_model` from the Grimli picture above, detail game: 30,000 triangles, 2048 px textures, 12 MB. These are the model's own four sides (`views.webp`), not a drawing. Approved by the owner.
+
+![Grimli in 3D from the front, left, back and right](docs/examples/grimli-3d-views.webp)
+
+### Sound effects
+
+Approved by the owner. GitHub can't play sound inside the page: click a name to open the file.
+
+| Sound | Prompt | Length |
+|---|---|---|
+| [coin](docs/examples/sound-coin.m4a) | A few thick gold coins dropped on a wooden bench | 0.6 s |
+| [barrier](docs/examples/sound-barrier.m4a) | Deep soft magical hum rising quickly into a solid shield closing, dull resonant thud | 0.6 s |
+| [frost-bomb](docs/examples/sound-frost-bomb.m4a) | Glass flask shattering, then ice crackling and spreading quickly across metal | 2.6 s |
+| [repair-perfect](docs/examples/sound-repair-perfect.m4a) | Bright clear bell-like ring on tuned steel, part locking perfectly into place, ring fading out | 2 s |
+| [lantern-travel](docs/examples/sound-lantern-travel.m4a) | Small metal lantern swinging and squeaking softly over light footsteps walking on a dirt road | 1.6 s |
+| [warn-charge-up](docs/examples/sound-warn-charge-up.m4a) | Electric hum from a copper coil that starts quiet and low and steadily rises in pitch and loudness, continuous | 2 s |
+| [victory](docs/examples/sound-victory.m4a) | Short warm fanfare on low brass and hammered dulcimer, three rising notes, ends cleanly | 2.6 s |
+| [defeat](docs/examples/sound-defeat.m4a) | Slow falling low strings with a clockwork mechanism winding down to silence | 2.2 s |
+
+No music track and no lore entry has been approved yet, so there are no examples of those.
+
 ## Connect Claude Code
 
 The service is an MCP server over HTTP at `http://FORGE_HOST:8765/mcp`, for example `http://192.168.0.217:8765/mcp`. Every request needs the token from `FORGE_TOKEN=` in `.env` on the asset computer.
@@ -115,6 +138,28 @@ What to ask Claude, for example (many more, for every part of the service, in [d
 - *"Make a 60 s calm garage loop at 90 bpm."*
 - *"Make a 3D model named grimli-3d from grimli@v001."*
 - *"Make a sprite set from grimli@v001, walking south-east."* Claude draws the view first and waits for your approval before animating it.
+
+## What the web page offers
+
+Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at the top right. When the service has been updated, a bar asks you to **Reload** the page.
+
+| Tab | What you can do |
+|---|---|
+| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background, house style). Make a map from a JSON layout of areas, places and paths. Make a sound effect (0.2–30 s, optional seamless loop). Make music (10–240 s, BPM, key, 1–4 versions, optional loop). Upload a reference picture to use in References. Under every prompt: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
+| **Queue** | A live timeline of the last 15 minutes to 7 days: one row per computer and a Card row, with estimated start and finish for waiting jobs. Below it, the jobs running and waiting now. |
+| **Actions** | Everything that made or changed something, with where it came from (MCP, web page, script, direct to ComfyUI). Search, filter by source, choose the time span, page through. |
+| **History** | Every job with its state, progress, place in line and results. Search, filter by state, **Cancel** a waiting or running job, open a result, or jump to its sprite set or lore entry. |
+| **Library** | Every asset as a card with its review status and check verdict. Search, filter by type, status and check. Open a version to see its prompt, seed, size, sound details, models and check result, then: download any of its files, **Approve** or **Reject** with a note, and for images **Mirror** or **Make 3D**. |
+| **3D** | Make a 3D model from a prompt or a picture (choose from the library or upload one), with kind, model (TRELLIS.2 or Pixal3D), detail, triangles, 1–4 versions and seed. Below, the 3D models, searchable. Open one to turn it in the viewer: **Play** to spin, **Colour**, **Shape only**, **Triangles**, **Four sides**, **Source picture**, **Reset view**. **Download STL** at a height in millimetres, with the printing check. |
+| **Sprites** | **New sprite set** from a library picture or an uploaded one, with a description and a height in pixels. In a set: a grid of actions × directions; click a picture to review it, or an empty cell to fill it. **Make** views or an action in chosen directions, 4–8 frames, 1–3 versions each, with a correction note. In a version: **Approve**, **Reject**, **Make version with these** frames, **Redo with a correction**. Per action: download the **Sheet** (PNG) and its **JSON**. |
+| **Lore** | List, read, write and **Delete** entries (name, title, kind, text). **Imagine a new entry**: the big text model writes one that fits the rest, as a queued job. |
+| **Usage** | Card time for the last day, week, month or everything: by model, by computer, and a chart per day, or per hour of one day. |
+| **Admin** | Only on the asset computer, with the admin password. **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. Each change shows the `make firewall-…` command to run. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
+
+### Only on one side
+
+- **Only in the web page:** uploading pictures (MCP takes them through `PUT /references/{name}`), the Queue timeline, the Actions log, Usage, Admin, the 3D viewer, searching, and making a 3D model straight from a library image's window.
+- **Only through MCP:** the full `service_status` report with every model file. The web page shows a short version in its top line: ComfyUI, free card memory and the job running. Everything else in the MCP table has a button in the web page.
 
 ## What it makes
 
@@ -318,6 +363,7 @@ The service reads them at each job, so edits take effect without a restart.
 - Postgres listens on `127.0.0.1:5432` only, with a random password from `.env`.
 - The text-model server listens on `127.0.0.1:8090` only. It has no login, so never open that port.
 - The service listens on `FORGE_HOST:8765`, a home-network address.
+- The fake camera, when started with `make cam-up`, listens on ports 8554 (RTSP) and 8888 (HLS) on every network address. It has no token: it lets only the listed IP addresses watch, and only this computer publish. With ufw on, open both ports to a viewer: `sudo ufw allow from 192.168.0.247 to any port 8554,8888 proto tcp`.
 - Every request needs a token: the main one from `.env`, or a person's own token made in the Admin tab, which can be limited to the web page, regenerated or revoked. Only fingerprints of those are stored. The service won't start without a main token of at least 32 bytes.
 - Requests are refused when they come from an address the service doesn't allow, or carry a foreign `Host` or `Origin`. Allowed addresses come from `MCP_RECEIVERS` and `WEB_RECEIVERS` in `.env`, plus those added in the web page's Admin tab. "Web page only" addresses get the web page but not MCP.
 - The Admin tab works only on the asset computer itself, and needs `ADMIN_TOKEN` from `.env` on top of the normal token.
@@ -331,7 +377,6 @@ Traffic on the home network isn't encrypted. If you don't trust the network, use
 This project's own code is under the MIT licence; see [LICENSE](LICENSE). The models it downloads keep their own licences:
 
 | Model | Used for | Licence |
-- The fake camera, when started with `make cam-up`, listens on ports 8554 (RTSP) and 8888 (HLS) on every network address. It has no token: it lets only the listed IP addresses watch, and only this computer publish. With ufw on, open both ports to a viewer: `sudo ufw allow from 192.168.0.247 to any port 8554,8888 proto tcp`.
 |---|---|---|
 | FLUX.2 klein 4B fp8, Qwen3 4B encoder, FLUX.2 VAE | images, maps | Apache 2.0 |
 | BiRefNet | transparent backgrounds | MIT |
