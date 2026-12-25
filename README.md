@@ -75,7 +75,7 @@ No music track and no lore entry has been approved yet, so there are no examples
 
 The service is an MCP server over HTTP at `http://FORGE_HOST:8765/mcp`, for example `http://192.168.0.217:8765/mcp`. Every request needs the token from `FORGE_TOKEN=` in `.env` on the asset computer.
 
-1. On the asset computer, open the port for the game computer: `make firewall-allow IP=192.168.0.247`.
+1. On the asset computer, let the game computer through the firewall: in the web page's Admin tab, Firewall section, once `make firewall-install` is done. Without the helper, use `make firewall-allow IP=192.168.0.247`. If it can't connect, the error or the [troubleshooting table](docs/mcp-connect.md) points to the Admin tab.
 2. On the asset computer, run `make mcp-command`. It prints the command below with the token filled in.
 3. Run it on the game computer:
    ```bash
@@ -154,7 +154,7 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 | **Sprites** | **New sprite set** from a library picture or an uploaded one, with a description and a height in pixels. In a set: a grid of actions × directions; click a picture to review it, or an empty cell to fill it. **Make** views or an action in chosen directions, 4–8 frames, 1–3 versions each, with a correction note. In a version: **Approve**, **Reject**, **Make version with these** frames, **Redo with a correction**. Per action: download the **Sheet** (PNG) and its **JSON**. |
 | **Lore** | List, read, write and **Delete** entries (name, title, kind, text). **Imagine a new entry**: the big text model writes one that fits the rest, as a queued job. |
 | **Usage** | Card time for the last day, week, month or everything: by model, by computer, and a chart per day, or per hour of one day. |
-| **Admin** | Only on the asset computer, with the admin password. **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. Each change shows the `make firewall-…` command to run. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
+| **Admin** | Only on the asset computer, with the admin password. **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. **Firewall:** turn it on or off, and choose who may reach the service, the fake camera, SSH and vision-service, then **Save**. Without the firewall helper, each list change shows the `make firewall-…` command to run instead. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
 
 ### Only on one side
 
@@ -300,6 +300,8 @@ Run `make` on its own to list every command.
 | Text-model server log | `make llm-logs` |
 | Start a fake camera for testing video input: `rtsp://FORGE_HOST:8554/test`, or HLS at `http://FORGE_HOST:8888/test/index.m3u8`. This computer and the IP addresses in `MCP_RECEIVERS` and `WEB_RECEIVERS` may watch | `make cam-up` (`CAM_SIZE=640x480 CAM_FPS=15`, or `CAM_READERS=192.168.0.50` for other viewers) |
 | Stop the fake camera | `make cam-down` |
+| Let the Admin tab's Firewall section change the firewall (once; asks for your password) | `make firewall-install` |
+| What the firewall helper did last | `make firewall-log` |
 | Run the automatic tests (no graphics card needed) | `make svc-test` |
 | Type-check | `make svc-typecheck` |
 
@@ -345,6 +347,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | `data/forge/usage.jsonl` | One line per ComfyUI run, for the Usage tab | no |
 | `data/forge/check-rules.json` | Your own limits and texts for the automatic check, saved in the Admin tab | no |
 | `data/forge/access.json` | Addresses and names added in the Admin tab | no |
+| `data/forge/firewall.json`, `firewall-status.json` | The Firewall section's choices, and what the root helper last did with them | no |
 | `data/forge/lore/` | Lore entries, one JSON file each; older texts in `history/` | no |
 | `data/comfyui/models/` | Models, about 26 GB, plus 69 GB for sprites and 16 GB for 3D; downloadable again | no |
 | `data/llm/models/` | The two text models, 22.7 GB | no |
@@ -363,10 +366,11 @@ The service reads them at each job, so edits take effect without a restart.
 - Postgres listens on `127.0.0.1:5432` only, with a random password from `.env`.
 - The text-model server listens on `127.0.0.1:8090` only. It has no login, so never open that port.
 - The service listens on `FORGE_HOST:8765`, a home-network address.
-- The fake camera, when started with `make cam-up`, listens on ports 8554 (RTSP) and 8888 (HLS) on every network address. It has no token: it lets only the listed IP addresses watch, and only this computer publish. With ufw on, open both ports to a viewer: `sudo ufw allow from 192.168.0.247 to any port 8554,8888 proto tcp`.
+- The fake camera, when started with `make cam-up`, listens on ports 8554 (RTSP) and 8888 (HLS) on every network address. It has no token: it lets only the listed IP addresses watch, and only this computer publish. With the firewall on, open it in the Admin tab's Firewall section.
 - Every request needs a token: the main one from `.env`, or a person's own token made in the Admin tab, which can be limited to the web page, regenerated or revoked. Only fingerprints of those are stored. The service won't start without a main token of at least 32 bytes.
 - Requests are refused when they come from an address the service doesn't allow, or carry a foreign `Host` or `Origin`. Allowed addresses come from `MCP_RECEIVERS` and `WEB_RECEIVERS` in `.env`, plus those added in the web page's Admin tab. "Web page only" addresses get the web page but not MCP.
 - The Admin tab works only on the asset computer itself, and needs `ADMIN_TOKEN` from `.env` on top of the normal token.
+- The firewall (ufw) is changed by a small root helper, installed once with `make firewall-install`. The service only saves the Firewall section's choices to a file; the helper, a root-owned copy in `/usr/local/lib/forge-firewall/`, applies them. It opens only the service, fake camera, SSH and vision-service ports, only to home-network addresses, and leaves other ufw rules alone. `make firewall-uninstall` removes it.
 - Names are checked, and every file path must stay inside the library.
 - Tokens are never logged.
 
