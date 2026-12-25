@@ -265,7 +265,7 @@ export function createMcpServer(forge: Forge): McpServer {
 
   server.registerTool("asset_list", {
     title: "List assets",
-    description: "Assets in the library with their versions and review status.",
+    description: "Assets in the library with their versions, review status, and what the automatic check found (see asset_check).",
     inputSchema: z.object({
       type: z.enum(ASSET_TYPES).optional(),
       kind: z.string().max(32).optional(),
@@ -283,10 +283,22 @@ export function createMcpServer(forge: Forge): McpServer {
     annotations: { readOnlyHint: true },
   }, async ({ name, version }) => guard("asset_get", async () => {
     const a = await forge.getAsset(name, version);
-    const out: Content[] = [text({ record: a.record, links: a.links })];
+    const out: Content[] = [text({ record: a.record, check: a.check, links: a.links })];
     if (a.preview) out.push({ type: "image", data: a.preview.toString("base64"), mimeType: "image/webp" });
     return out;
   }));
+
+  server.registerTool("asset_check", {
+    title: "Check a version for flaws",
+    description:
+      "What measuring a picture, map, sound or music version found: verdict (ok, warn, bad), a summary that says why in plain words, and problems with a code each. " +
+      "Every new version is checked by itself, and job_get and asset_get carry the result as check; asset_list and job_list carry it without the summary. Pictures: size, blank, and for cutouts of " +
+      "one subject: cut off, background left inside or beside it, erased drawing, loose bits, halo. Sound: length, silence, distortion, loudness, abrupt end, " +
+      "loop join. These are measurements, not taste: they can't tell whether it matches the prompt or looks or sounds good, and warn can be a false alarm. " +
+      "Never review a version because of it; tell the owner what it says.",
+    inputSchema: z.object({ name: Name, version: Version }),
+    annotations: { readOnlyHint: true },
+  }, async ({ name, version }) => guard("asset_check", async () => [text(await forge.checkAsset(name, version))]));
 
   server.registerTool("asset_review", {
     title: "Record the owner's review",

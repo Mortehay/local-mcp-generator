@@ -241,6 +241,7 @@
           <h2>Library</h2>
           <select id="lib-type" aria-label="Type"><option value="">all types</option><option>image</option><option>map</option><option>sound</option><option>music</option><option value="model">3D model</option></select>
           <select id="lib-status" aria-label="Status"><option value="">any status</option><option>new</option><option>approved</option><option>rejected</option></select>
+          <select id="lib-check" aria-label="Check"><option value="">any check</option><option value="ok">no problems</option><option value="warn">worth a look</option><option value="bad">clearly wrong</option></select>
           <input id="lib-search" type="search" placeholder="search names and prompts" aria-label="Search names and prompts">
         </div>
         <div id="grid" class="grid"></div>
@@ -516,6 +517,16 @@
           </form>
           <div id="admin-lists"></div>
           <p class="hint">Changes apply at once, without a restart. Entries from .env and the built-in ones can only be changed in .env, followed by <span class="mono">make forge-restart</span>. Computer names are looked up every minute and let in only home-network addresses. The firewall lets in single IP addresses only: run the shown command once on this computer for each new address.</p>
+          <form id="rules-form" class="form rules-form">
+            <h2>Automatic check: limits and explanations</h2>
+            <p class="hint">Every new picture, map, sound and music version is measured by the program, not by an AI. This JSON decides what it says. For each rule: <b>about</b> says what the number means, <b>on</b> turns it on or off, <b>warn</b> and <b>bad</b> are the limits (<span class="mono">null</span> for never), <b>text</b> is the explanation when a limit is reached, <b>passed</b> the words when it is fine. <span class="mono">{value}</span> becomes the measured number. Saving applies to the whole library at once; it never approves or rejects anything.</p>
+            <textarea id="rules-json" class="mono" rows="22" spellcheck="false" aria-label="Check rules as JSON"></textarea>
+            <div class="row">
+              <button type="submit">Save</button>
+              <button id="rules-default" class="secondary" type="button">Set default</button>
+            </div>
+            <p id="rules-result" class="result" role="status"></p>
+          </form>
         </div>
       </section>
     </main>

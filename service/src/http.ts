@@ -7,6 +7,7 @@ import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcon
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
+import { DEFAULT_RULES, RulesInput } from "./check-rules.js";
 import { type Access, LISTS, type ListName, parseEntry } from "./access.js";
 import type { Config } from "./config.js";
 import { currentClient, requestClient, requestSource, requestUser, type Source } from "./client.js";
@@ -261,6 +262,16 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
         return send(res, 200, accessView());
       }
     }
+    if (a === "admin" && b === "check-rules" && !c) {
+      requireAdmin(req);
+      const { rules } = forge.checker;
+      if (req.method === "PUT") {
+        const next = RulesInput.parse(await json());
+        await forge.actions.record("change check rules", undefined, () => rules.save(next));
+      } else if (req.method === "DELETE") await forge.actions.record("reset check rules", undefined, () => rules.reset());
+      else if (req.method !== "GET") return send(res, 404, "Not found.");
+      return send(res, 200, { rules: rules.current, defaults: DEFAULT_RULES, own: rules.own, error: rules.error, totals: forge.checker.totals() });
+    }
     if (a === "history" && !b && req.method === "GET") {
       const state = z.enum(["queued", "running", "processing", "done", "failed", "cancelled"]).optional().parse(url.searchParams.get("state") || undefined);
       return send(res, 200, forge.jobHistory({ ...pageOf(url), state }));
@@ -268,7 +279,8 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (a === "library" && !b && req.method === "GET") {
       const type = z.enum(ASSET_TYPES).optional().parse(url.searchParams.get("type") || undefined);
       const status = z.enum(["new", "approved", "rejected"]).optional().parse(url.searchParams.get("status") || undefined);
-      return send(res, 200, await forge.libraryPage({ ...pageOf(url), type, status }));
+      const check = z.enum(["ok", "warn", "bad"]).optional().parse(url.searchParams.get("check") || undefined);
+      return send(res, 200, await forge.libraryPage({ ...pageOf(url), type, status, check }));
     }
     if (a === "timeline" && !b && req.method === "GET") {
       return send(res, 200, await forge.timeline(clampNumber(url.searchParams.get("hours"), 0.25, 24 * 7, 1)));
@@ -331,9 +343,10 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     }
     if (a === "assets" && b && c && NAME_RE.test(b) && VERSION_RE.test(c)) {
       if (!d && req.method === "GET") {
-        const { record, links } = await forge.getAsset(b, c);
-        return send(res, 200, { record, links });
+        const { record, check, links } = await forge.getAsset(b, c);
+        return send(res, 200, { record, check, links });
       }
+      if (d === "check" && req.method === "GET") return send(res, 200, await forge.checkAsset(b, c));
       if (d === "preview" && req.method === "GET") {
         const { preview } = await forge.getAsset(b, c, true);
         if (!preview) return send(res, 404, "No preview for this asset.");

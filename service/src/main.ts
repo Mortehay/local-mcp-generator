@@ -2,6 +2,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Access } from "./access.js";
 import { ActionLog } from "./actions.js";
+import { Checker } from "./check.js";
+import { CheckRules } from "./check-rules.js";
 import { Comfy } from "./comfy.js";
 import { loadConfig } from "./config.js";
 import { Engine } from "./engine.js";
@@ -29,6 +31,11 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const engine = new Engine(comfy, config, path.resolve(env.COMFY_OUTPUT ?? "/comfy-output"));
   await engine.resume();
   const library = new Library(config.dataDir);
+  const rules = new CheckRules(path.join(config.dataDir, "check-rules.json"));
+  await rules.start();
+  if (rules.error) log("check.rules", { error: rules.error });
+  const checker = new Checker(library, rules);
+  await checker.start();
   const refs = new References(config.dataDir, library);
   const imaginer = new Imaginer(new Llm(config.llmUrl, engine.usage), new Lore(config.dataDir));
   const sprites = new Sprites(config.dataDir);
@@ -46,12 +53,13 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
     },
     timeoutMs: config.jobTimeoutMs,
     onInterrupt: () => comfy.interrupt(),
+    onVersion: async (type, label) => { if (Checker.covers(type)) await checker.after(label); },
     pollMs: config.queuePollMs,
   });
   await queue.start();
   const actions = new ActionLog(path.join(config.dataDir, "actions.jsonl"), comfy);
   actions.start();
-  const forge = new Forge(engine, queue, library, refs, imaginer, actions, sprites, leases);
+  const forge = new Forge(engine, queue, library, refs, imaginer, actions, sprites, leases, checker);
   const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
   const access = new Access(config);
   await access.start();
@@ -73,6 +81,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
       server.closeAllConnections();
       await closed;
       await queue.stop();
+      await checker.stop();
       access.stop();
       await tokens.stop();
       await actions.stop();

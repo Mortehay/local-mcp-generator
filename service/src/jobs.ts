@@ -60,6 +60,8 @@ export interface QueueOptions {
   runners: Partial<Record<JobType, Runner>>;
   timeoutMs: number;
   onInterrupt: () => Promise<void>;
+  /** Runs on each finished version before the job lists it. Must not throw. */
+  onVersion?: (type: JobType, label: string) => Promise<void>;
   pollMs?: number;
 }
 
@@ -207,6 +209,7 @@ export class JobQueue {
       setState: async (state, step) => { job.state = state; job.progress.step = step; await this.save(job); },
       progress: async (done, step) => { job.progress.done = done; job.progress.step = step; await this.save(job); },
       addVersion: async (label) => {
+        await this.o.onVersion?.(job.type, label);
         if (!job.versions.includes(label)) job.versions.push(label);
         await this.save(job);
       },

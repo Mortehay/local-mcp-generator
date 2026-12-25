@@ -121,6 +121,15 @@ dialog .close button { background: none; color: var(--muted); font-size: 1.4rem;
 .print { border-top: 1px solid var(--line); padding: .8rem 0; margin-bottom: .6rem; }
 .print h3 { margin: 0 0 .5rem; font-size: .95rem; }
 .print .row { align-items: end; }
+.check { border-top: 1px solid var(--line); padding: .8rem 0; margin-bottom: .6rem; }
+.check h3 { margin: 0 0 .5rem; font-size: .95rem; }
+.check ul { margin: 0; padding-left: 1.2rem; }
+.check p { margin: .3rem 0; }
+.badge.check-ok { color: var(--ok); }
+.badge.check-warn { color: var(--warn); }
+.badge.check-bad { color: var(--bad); }
+.rules-form { max-width: none; margin-top: 1.4rem; }
+.rules-form textarea { white-space: pre; overflow: auto; }
 .review textarea { margin-bottom: .5rem; }
 .review .row { gap: .5rem; }
 

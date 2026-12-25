@@ -206,7 +206,9 @@ Tools: `asset_review`, and `sprite_review` for sprites. Claude records your deci
 
 ## Finding and downloading
 
-Tools: `asset_list`, `asset_get`.
+Tools: `asset_list`, `asset_get`, `asset_check`.
+
+> Which new sounds did the automatic check flag, and why?
 
 > List all approved creatures in forge-assets.
 

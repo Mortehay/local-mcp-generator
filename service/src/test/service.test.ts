@@ -221,7 +221,7 @@ describe("jobs", () => {
     for (const id of ids) done.push(await waitJob(c, id));
     expect(done.map((d) => d.state)).toEqual(["done", "done", "done"]);
     expect(comfy.maxActive).toBe(1);
-    expect(done[0].versions).toEqual([{ name: "beetle-0", version: "v001" }, { name: "beetle-0", version: "v002" }]);
+    expect(done[0].versions).toMatchObject([{ name: "beetle-0", version: "v001" }, { name: "beetle-0", version: "v002" }]);
     const a = await call(c, "asset_get", { name: "beetle-0", version: "v002" });
     expect(a.data.record.seed).toBe(1);
     expect(a.data.record.prompt).toContain("plain flat grey background");
@@ -248,7 +248,7 @@ describe("jobs", () => {
     c = await connect();
     const f = await waitJob(c, first);
     expect(f.state).toBe("done");
-    expect(f.versions).toEqual([{ name: "first", version: "v001" }, { name: "first", version: "v002" }]);
+    expect(f.versions).toMatchObject([{ name: "first", version: "v001" }, { name: "first", version: "v002" }]);
     // Version 1 ran once; version 2 was cut off and ran again; nothing ran a third time.
     expect(comfy.prompts.filter((p) => JSON.stringify(p).includes(`forge/${first}/0`)).length).toBe(1);
     expect(comfy.prompts.filter((p) => JSON.stringify(p).includes(`forge/${first}/1`)).length).toBe(2);
@@ -907,6 +907,78 @@ describe("admin panel", () => {
     const r = await fetch(`${base()}/api/admin/access`, { headers: { ...auth, "X-Forge-Admin": "x" } });
     expect(r.status).toBe(503);
     expect((await r.json()).error).toMatch(/make token/);
+  });
+});
+
+describe("automatic check", () => {
+  it("explains every new version, over MCP and the web page, without touching its review status", async () => {
+    const c = await connect();
+    const id = (await call(c, "generate_image", image("checked", { transparent: true, kind: "prop" }))).data.jobId;
+    const j = await waitJob(c, id);
+    const { check } = j.versions[0];
+    // The fake pictures are one flat colour.
+    expect(check).toMatchObject({ verdict: "bad", summary: expect.stringContaining("one flat colour"), problems: expect.arrayContaining([expect.objectContaining({ code: "blank" })]) });
+    expect((await call(c, "asset_check", { name: "checked", version: "v001" })).data).toEqual(check);
+    const got = (await call(c, "asset_get", { name: "checked", version: "v001" })).data;
+    expect([got.check, got.record.status]).toEqual([check, "new"]);
+    expect((await call(c, "asset_list", { search: "checked" })).data[0].versions[0].check).toEqual({ verdict: check.verdict, problems: check.problems });
+    const library = async (verdict: string) => (await (await fetch(`${base()}/api/library?check=${verdict}`, { headers: auth })).json() as any).total;
+    expect([await library("bad"), await library("ok")]).toEqual([1, 0]);
+    await call(c, "asset_mirror", { name: "checked", version: "v001" });
+    expect((await call(c, "asset_get", { name: "checked", version: "v002" })).data.check.verdict).toBe("bad");
+
+    const sound = (await call(c, "generate_sound", { name: "checked-sound", prompt: "steel hit", seconds: 1 })).data.jobId;
+    expect((await waitJob(c, sound)).versions[0].check.summary.length).toBeGreaterThan(10);
+    expect((await call(c, "asset_check", { name: "nothing", version: "v001" })).isError).toBe(true);
+    await c.close();
+  });
+
+  it("catches up after a restart on versions made before it", async () => {
+    let c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("older"))).data.jobId);
+    await c.close();
+    await svc!.close();
+    const file = path.join(tmp, "data/library/images/older/v001/check.json");
+    await fs.rm(file);
+    svc = await startService(env());
+    await expect.poll(() => fs.access(file).then(() => true, () => false)).toBe(true);
+    c = await connect();
+    expect((await call(c, "asset_get", { name: "older", version: "v001" })).data.check.verdict).toBe("bad");
+    await c.close();
+  });
+
+  it("uses rules the owner edits in the admin panel, at once and after a restart, until they are reset", async () => {
+    await svc!.close();
+    const key = "a".repeat(44);
+    svc = await startService(env({ ADMIN_TOKEN: key }));
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("judged"))).data.jobId);
+    await c.close();
+    const admin = async (method: string, body?: unknown, headers: Record<string, string> = { "X-Forge-Admin": key }) => {
+      const r = await fetch(`${base()}/api/admin/check-rules`, { method, headers: { ...auth, "Content-Type": "application/json", ...headers }, body: body && JSON.stringify(body) });
+      return { status: r.status, data: await r.json() as any };
+    };
+    const now = async () => (await (await fetch(`${base()}/api/assets/judged/v001/check`, { headers: auth })).json() as any);
+    for (const method of ["GET", "PUT", "DELETE"]) expect((await admin(method, method === "PUT" ? {} : undefined, {})).status).toBe(403);
+    const first = (await admin("GET")).data;
+    expect(first).toMatchObject({ own: false, totals: { ok: 0, warn: 0, bad: 1 } });
+    expect(first.rules).toEqual(first.defaults);
+
+    expect((await admin("PUT", { ...first.rules, blank: { ...first.rules.blank, text: "Nothing drawn." } })).data.own).toBe(true);
+    expect((await now()).summary).toContain("Nothing drawn.");
+    const refused = await admin("PUT", { blnk: {} });
+    expect([refused.status, refused.data.error]).toEqual([400, expect.stringContaining("blnk")]);
+    expect((await now()).summary).toContain("Nothing drawn.");
+
+    await svc!.close(); svc = await startService(env({ ADMIN_TOKEN: key }));
+    expect((await now()).summary).toContain("Nothing drawn.");
+    expect((await admin("DELETE")).data).toMatchObject({ own: false });
+    expect((await now()).summary).toContain("one flat colour");
+
+    await svc!.close();
+    await fs.writeFile(path.join(tmp, "data/check-rules.json"), "{ broken");
+    svc = await startService(env({ ADMIN_TOKEN: key }));
+    expect((await admin("GET")).data).toMatchObject({ own: false, error: expect.stringMatching(/can't be used/) });
   });
 });
 

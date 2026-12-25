@@ -5,6 +5,7 @@ import sharp from "sharp";
 import type { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import type { ActionLog, ActionState } from "./actions.js";
 import { currentClient, currentSource, type Source } from "./client.js";
+import { brief, type BriefCheck, type Check, Checker, type Verdict } from "./check.js";
 import { ComfyUnavailable } from "./comfy.js";
 import type { Engine } from "./engine.js";
 import { checkAgainSeconds, estimate } from "./estimate.js";
@@ -48,6 +49,7 @@ export class Forge {
     readonly actions: ActionLog,
     readonly sprites: Sprites,
     readonly leases: Leases,
+    readonly checker: Checker,
   ) {}
 
   private get publicUrl() { return this.engine.config.publicUrl; }
@@ -145,7 +147,8 @@ export class Forge {
     return this.queue.submit(type, request, req.count, currentClient(), currentSource());
   }
 
-  jobView(job: Job) {
+  /** `checks` says how much to tell about each version's automatic check; lists stay short. */
+  jobView(job: Job, checks: "full" | "brief" | "none" = "full") {
     const q = estimate(job, this.queue.running(), this.queue.waiting(), this.engine.currentGroup);
     return {
       id: job.id, type: job.type, state: job.state, error: job.error,
@@ -154,7 +157,8 @@ export class Forge {
       ...(q ? { queue: q, checkAgainInSeconds: checkAgainSeconds(q.estimatedFinishSeconds) } : {}),
       versions: job.versions.map((v) => {
         const [name, version] = v.split("@") as [string, string];
-        return { name, version };
+        const check = checks === "none" ? undefined : this.checker.of(name, version);
+        return { name, version, ...(check ? { check: checks === "full" ? check : brief(check) } : {}) };
       }),
       ...(job.result ? { result: job.result } : {}),
       request: job.request,
@@ -169,12 +173,12 @@ export class Forge {
   }
 
   listJobs(state?: JobState, limit?: number) {
-    return this.queue.list(state, limit).map((j) => this.jobView(j));
+    return this.queue.list(state, limit).map((j) => this.jobView(j, "brief"));
   }
 
   /** One page of all jobs, newest first, for the web page's History tab. */
   jobHistory({ state, search, limit, offset }: Page & { state?: JobState }) {
-    const rows = this.queue.list(state, Number.MAX_SAFE_INTEGER).map((j) => this.jobView(j)).filter((j) => {
+    const rows = this.queue.list(state, Number.MAX_SAFE_INTEGER).map((j) => this.jobView(j, "none")).filter((j) => {
       const r = j.request as Record<string, unknown>;
       return matches(search, j.id, j.type, j.state, j.client, j.user, j.error, r.name, r.kind, r.part, r.action, r.directions, r.prompt, r.detail, j.result?.lore);
     });
@@ -186,7 +190,7 @@ export class Forge {
     const now = Date.now(), from = now - hours * 3_600_000;
     const active = (j: Job) => !j.finishedAt || Date.parse(j.finishedAt) >= from;
     const jobs = this.queue.list(undefined, Number.MAX_SAFE_INTEGER).filter(active).map((j) => {
-      const v = this.jobView(j);
+      const v = this.jobView(j, "none");
       const r = j.request as { name?: string; kind?: string; count?: number };
       return {
         id: v.id, type: v.type, state: v.state, client: v.client ?? "local", name: r.name, kind: r.kind ?? (spriteDetail(j) || undefined), count: r.count ?? 1,
@@ -207,7 +211,7 @@ export class Forge {
     const from = Date.now() - hours * 3_600_000;
     const jobs = this.queue.list(undefined, Number.MAX_SAFE_INTEGER).map((j) => {
       const r = j.request as { name?: string; kind?: string; count?: number };
-      const v = this.jobView(j);
+      const v = this.jobView(j, "none");
       return {
         at: j.createdAt, finishedAt: j.finishedAt, source: j.source as Source | "direct" | undefined, client: j.client, user: j.user, action: `generate ${j.type}`,
         target: r.name, detail: [r.kind, spriteDetail(j), (r.count ?? 1) > 1 ? `×${r.count}` : ""].filter(Boolean).join(" "), state: j.state as ActionState,
@@ -364,25 +368,26 @@ export class Forge {
 
   async listAssets(filter: { type?: AssetType; kind?: string; status?: AssetStatus; search?: string }) {
     const records = await this.library.list(filter);
-    const byName = new Map<string, { name: string; type: AssetType; kind: string; versions: { version: string; status: AssetStatus; createdAt: string }[] }>();
+    const byName = new Map<string, { name: string; type: AssetType; kind: string; versions: { version: string; status: AssetStatus; createdAt: string; check?: BriefCheck }[] }>();
     for (const r of records) {
       const e = byName.get(r.name) ?? { name: r.name, type: r.type, kind: r.kind, versions: [] };
-      e.versions.push({ version: r.version, status: r.status, createdAt: r.createdAt });
+      e.versions.push({ version: r.version, status: r.status, createdAt: r.createdAt, check: brief(this.checker.of(r.name, r.version)) });
       byName.set(r.name, e);
     }
     return [...byName.values()];
   }
 
   /** One page of versions for the web page's Library tab: by name, each name's newest version first. */
-  async libraryPage({ type, status, search, limit, offset }: Page & { type?: AssetType; status?: AssetStatus }) {
+  async libraryPage({ type, status, check, search, limit, offset }: Page & { type?: AssetType; status?: AssetStatus; check?: Verdict }) {
     const byName = new Map<string, AssetRecord[]>();
     for (const r of await this.library.list({ type, status })) {
+      if (check && this.checker.of(r.name, r.version)?.verdict !== check) continue;
       if (matches(search, `${r.name}@${r.version}`, r.type, r.kind, r.status, r.prompt, r.note)) byName.set(r.name, [r, ...(byName.get(r.name) ?? [])]);
     }
     const rows = [...byName.values()].flat();
     return {
       total: rows.length,
-      versions: rows.slice(offset, offset + limit).map((r) => ({ name: r.name, version: r.version, type: r.type, kind: r.kind, status: r.status, createdAt: r.createdAt })),
+      versions: rows.slice(offset, offset + limit).map((r) => ({ name: r.name, version: r.version, type: r.type, kind: r.kind, status: r.status, createdAt: r.createdAt, check: this.checker.of(r.name, r.version) })),
     };
   }
 
@@ -400,7 +405,7 @@ export class Forge {
   }
 
   /** `card` asks for the picture on a library card: for a 3D model its front, not all four sides. */
-  async getAsset(name: string, version: string, card = false): Promise<{ record: AssetRecord; links: Record<string, string>; preview?: Buffer }> {
+  async getAsset(name: string, version: string, card = false): Promise<{ record: AssetRecord; check?: Check; links: Record<string, string>; preview?: Buffer }> {
     const { record, dir } = await this.library.record(name, version);
     const links = Object.fromEntries(record.files.map((f) => [f, this.fileUrl(name, version, f)]));
     let preview: Buffer | undefined;
@@ -412,7 +417,14 @@ export class Forge {
     } else if (record.files.includes("waveform.png")) {
       preview = await sharp(path.join(dir, "waveform.png")).webp({ quality: 82 }).toBuffer();
     }
-    return { record, links, preview };
+    return { record, check: this.checker.of(name, version), links, preview };
+  }
+
+  /** What measuring this version found, measuring it now if that hasn't happened yet. */
+  async checkAsset(name: string, version: string): Promise<Check> {
+    const { record } = await this.library.record(name, version);
+    if (!Checker.covers(record.type)) throw new UserError(`Only pictures, maps, sounds and music are checked; "${name}" is a ${record.type}.`);
+    return this.checker.run(name, version);
   }
 
   review(name: string, version: string, status: "approved" | "rejected", note?: string) {
@@ -445,6 +457,7 @@ export class Forge {
       secondsTaken: 0,
     };
     await this.library.writeRecord(dir, mirrored);
+    await this.checker.after(`${name}@${next}`);
     return mirrored;
   }
 }

@@ -343,19 +343,27 @@ async function loadActions() {
 const actPages = pager("act", loadActions);
 for (const id of ["#act-hours", "#act-source"]) $(id).addEventListener("change", actPages.first);
 
+// ---- automatic check ----
+const VERDICTS = { ok: "no problems", warn: "worth a look", bad: "clearly wrong" };
+const checkBadge = (c) => c ? h("span", { class: `badge check-${c.verdict}`, title: c.summary }, VERDICTS[c.verdict]) : null;
+const checkBox = (c) => h("div", { class: "check" },
+  h("h3", {}, "Automatic check ", checkBadge(c)),
+  c.problems.length ? h("ul", {}, c.problems.map((p) => h("li", {}, p.detail))) : h("p", {}, c.summary),
+  h("p", { class: "hint" }, "Measured by the program, not judged by an AI. It can't tell whether this matches the prompt or looks or sounds good; you decide."));
+
 // ---- library ----
 const libraryCard = (v) => h("button", { class: "card", onclick: () => openAsset(v.name, v.version) },
     h("div", { class: "pic" }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`)),
-    h("div", { class: "meta" }, h("strong", {}, `${v.name}@${v.version}`), `${v.kind} · `, h("span", { class: `badge ${v.status}` }, v.status), h("div", { class: "hint" }, when(v.createdAt))),
+    h("div", { class: "meta" }, h("strong", {}, `${v.name}@${v.version}`), `${v.kind} · `, h("span", { class: `badge ${v.status}` }, v.status), v.check ? h("div", {}, checkBadge(v.check)) : null, h("div", { class: "hint" }, when(v.createdAt))),
   );
 async function loadLibrary() {
-  const data = await libPages.fetch("/api/library", { type: $("#lib-type").value, status: $("#lib-status").value });
+  const data = await libPages.fetch("/api/library", { type: $("#lib-type").value, status: $("#lib-status").value, check: $("#lib-check").value });
   if (!data) return;
   const cards = data.versions.map(libraryCard);
   $("#grid").replaceChildren(...(cards.length ? cards : [h("p", { class: "empty" }, libPages.searching() ? "Nothing matches the search." : "Nothing here yet.")]));
 }
 const libPages = pager("lib", loadLibrary);
-for (const id of ["#lib-type", "#lib-status"]) $(id).addEventListener("change", libPages.first);
+for (const id of ["#lib-type", "#lib-status", "#lib-check"]) $(id).addEventListener("change", libPages.first);
 
 // ---- 3D models ----
 let viewer, viewerTurn = 0, modelPicture = "", modelUploadUrl = "", modelTimer;
@@ -554,6 +562,7 @@ async function openAsset(name, version) {
         ),
         h("div", { class: "files" }, r.files.map((f) => h("button", { class: "small secondary", onclick: () => download(filePath(name, version, f), `${name}-${version}-${f}`) }, f))),
         r.type === "model" ? printBox(name, version) : null,
+        data.check ? checkBox(data.check) : null,
         h("div", { class: "review" },
           note,
           h("div", { class: "row" },
@@ -873,6 +882,7 @@ async function loadAdmin() {
   try { drawAdmin(await adminJson("/api/admin/access")); } catch (e) { adminSignOut(e.message); }
 }
 function adminSignOut(message) {
+  $("#rules-json").value = "";
   sessionStorage.removeItem(ADMIN_KEY);
   hideNewToken();
   $("#admin-body").hidden = true; $("#admin-signin").hidden = false;
@@ -970,6 +980,7 @@ $("#token-add").addEventListener("submit", async (e) => {
 
 function drawAdmin(data) {
   $("#admin-body").hidden = false;
+  if (!$("#rules-json").value) loadRules();
   drawTokens(data);
   const blocks = Object.entries(LIST_INFO).map(([list, [title, about]]) => {
     const rows = data.lists[list].map((r) => {
@@ -1025,6 +1036,31 @@ $("#admin-add").addEventListener("submit", async (e) => {
     if (err.message.startsWith("Wrong admin password")) adminSignOut(err.message);
     out.className = "result bad"; out.textContent = err.message;
   }
+});
+
+// ---- admin: check rules ----
+function drawRules(data, message = "") {
+  const { ok, warn, bad } = data.totals, out = $("#rules-result");
+  $("#rules-json").value = JSON.stringify(data.rules, null, 2);
+  $("#rules-default").disabled = !data.own && !data.error;
+  out.className = data.error ? "result bad" : "result";
+  out.textContent = `${data.error || message || (data.own ? "Your own rules are in use." : "The defaults are in use.")} Library now: ${ok} no problems, ${warn} worth a look, ${bad} clearly wrong.`;
+}
+async function changeRules(message, opts) {
+  try { drawRules(await adminJson("/api/admin/check-rules", opts), message); } catch (e) { $("#rules-result").className = "result bad"; $("#rules-result").textContent = e.message; }
+}
+const loadRules = () => changeRules();
+$("#rules-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  let rules;
+  try { rules = JSON.parse($("#rules-json").value); } catch (err) {
+    $("#rules-result").className = "result bad"; $("#rules-result").textContent = `Not saved: this isn't valid JSON. ${err.message}`;
+    return;
+  }
+  changeRules("Saved.", { method: "PUT", body: JSON.stringify(rules) });
+});
+$("#rules-default").addEventListener("click", () => {
+  if (confirm("Put back the default rules? Your changes will be lost.")) changeRules("The defaults are back.", { method: "DELETE" });
 });
 
 let resizeTimer;

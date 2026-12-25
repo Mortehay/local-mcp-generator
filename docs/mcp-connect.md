@@ -170,10 +170,10 @@ Give each device a fixed address in your router, or add it by computer name. If 
 - **Queue:** a live timeline of waiting and running jobs.
 - **Actions:** everything that made or changed something, and where it came from.
 - **History:** every job, from you or the assistant, with its state, errors and thumbnails.
-- **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject. Actions, History and Library have a search box and show 30 rows a page; you can choose another number below the list.
+- **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject. The automatic check says on each version what it found and why; you can filter by it. Actions, History and Library have a search box and show 30 rows a page; you can choose another number below the list.
 - **Lore:** the game's world, one entry each: write and edit entries, or let the big text model imagine a new one that fits.
 - **Usage:** card time, runs, model loads and output, per model, per computer and per day, and the tokens the text models read and wrote. It also explains what each model is used for, and what else it could do.
-- **Admin:** who may use the service; see below.
+- **Admin:** who may use the service, and the rules of the automatic check; see below.
 
 The token is kept only for that browser tab.
 
@@ -206,6 +206,31 @@ The first two lists take IP addresses or computer names, for example `game-pc.la
 The firewall only takes IP addresses. For each address, the tab shows the `make firewall-allow IP=…` command to run once on the asset computer. If a name starts pointing to a new address, run the command again for that address.
 
 Entries added in the tab are kept in `data/forge/access.json`. Entries from `.env` and the built-in ones are shown, but can only be changed in `.env`.
+
+### Check rules
+
+**Automatic check: limits and explanations**, at the bottom of the Admin tab, is a JSON with one entry per thing that is checked. For example:
+
+```json
+"cut_off": {
+  "about": "Cutouts: percent of a picture side that the subject runs into.",
+  "on": true,
+  "warn": 2,
+  "bad": 15,
+  "text": "The subject is cut off at the {side} edge, along {value}% of that side.",
+  "passed": "the whole subject is in the picture"
+}
+```
+
+| Part | What it does |
+|---|---|
+| `about` | Says what the number means. Changes nothing. |
+| `on` | `false` turns this rule off. |
+| `warn`, `bad` | The limits for "worth a look" and "clearly wrong". `null` means never. |
+| `text` | The explanation when a limit is reached. `{value}` becomes the measured number. |
+| `passed` | The words used when it is fine. Leave it empty to say nothing. |
+
+**Save** applies to the whole library at once, without measuring again, and shows how many versions now have each verdict. Mistakes such as an unknown name or a wrong limit are refused with the reason, and nothing changes. An entry you leave out gets its default. **Set default** puts everything back. Your rules are kept in `data/forge/check-rules.json`.
 
 ## 5. Files over HTTP
 

@@ -102,6 +102,7 @@ Generating takes minutes, so the generate tools answer at once with a job id. Cl
 | | `sprite_list`, `sprite_get` | The sets, their views and animations, and links to the sheets. |
 | | `sprite_review` | Records the owner's approval or rejection of a view or animation. |
 | Library | `asset_list`, `asset_get` | Every asset and version, with its prompt, seed, models, a preview and download links. |
+| | `asset_check` | What the automatic check found on a version, and why. |
 | | `asset_review` | Records the owner's approval or rejection of a version. |
 | Queue | `job_get`, `job_list`, `job_cancel` | A job's progress and place in line, recent jobs, and cancelling. |
 | | `service_status` | ComfyUI, the graphics card, free memory and disk, model files present, and the queue. |
@@ -142,6 +143,17 @@ Time per version on the RTX 3060, measured 2026-12-23. Only one model family fit
 A job with transparent backgrounds makes all its versions first, then removes the backgrounds. The removal model pushes the image model off the card, so that swap now happens once per job instead of once per version. For example, 4 transparent versions took 37 s in all. The next image job then waits about 60 s for the image model to load again.
 
 `asset_mirror` makes the next version of an image as a left-right flip, for example to turn a figure that faces right into one that faces left. It takes about a second and doesn't use the graphics card. The web page has a Mirror button for the same thing.
+
+### Automatic check
+
+Every new picture, map, sound and music version is measured right after it is made, and older versions are measured when the service starts. The result is one of three verdicts with an explanation in plain words, also when nothing is wrong: **no problems**, **worth a look**, or **clearly wrong**. It shows on the library cards, in the detail window, and in `job_get`, `asset_get` and `asset_check`.
+
+- **Pictures and maps:** the size, and whether it is blank. For a transparent character, creature, prop, vehicle or icon also: cut off at an edge, background left inside or beside it, drawing erased by mistake, loose bits, a pale rim.
+- **Sound and music:** length, silence at the start, end or middle, distortion, loudness, an abrupt end, and the join of a loop.
+
+It is measuring, not an AI's opinion. It can't tell whether a picture matches the prompt, has six fingers, or whether a sound is pleasant. It never approves, rejects or remakes anything, and "worth a look" can be a false alarm. 3D models and sprites are not checked.
+
+The limits and the explanations are one JSON you can edit in the web page's Admin tab, with a button to set the defaults back (see [docs/mcp-connect.md](docs/mcp-connect.md#check-rules)).
 
 ### 3D models
 
@@ -286,6 +298,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | `data/postgres/` | The job queue's database: order, checkpoints, time limits | no |
 | `data/forge/work/` | In-between files of running jobs; emptied when a job ends | no |
 | `data/forge/usage.jsonl` | One line per ComfyUI run, for the Usage tab | no |
+| `data/forge/check-rules.json` | Your own limits and texts for the automatic check, saved in the Admin tab | no |
 | `data/forge/access.json` | Addresses and names added in the Admin tab | no |
 | `data/forge/lore/` | Lore entries, one JSON file each; older texts in `history/` | no |
 | `data/comfyui/models/` | Models, about 26 GB, plus 69 GB for sprites and 16 GB for 3D; downloadable again | no |
