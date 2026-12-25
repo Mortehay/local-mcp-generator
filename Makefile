@@ -18,7 +18,7 @@ DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo
         comfy-logs comfy-ps comfy-check comfy-shell comfy-versions \
         token forge-build forge-up forge-stop forge-restart forge-logs forge-url firewall-help \
         llm-logs llm-restart llm-status cam-up cam-down cam-logs \
-        firewall-allow firewall-remove firewall-status mcp-command \
+        firewall-allow firewall-remove firewall-status firewall-install firewall-uninstall firewall-log mcp-command \
         dev-image svc-install svc-test svc-typecheck
 
 help: ## List commands
@@ -112,6 +112,7 @@ firewall-help: ## Print the ufw commands that open the port to the .env lists (t
 	for ip in $$(grep -E '^(MCP|WEB)_RECEIVERS=' .env | cut -d= -f2 | tr ',' ' '); do \
 	  echo "sudo ufw allow from $$ip to any port $$p proto tcp comment 'forge-assets'"; done
 firewall-allow: ## Open the service port to one computer: make firewall-allow IP=192.168.0.247 (asks for sudo)
+	@[ ! -f /etc/forge-firewall/config.json ] || { echo "The Admin tab manages the firewall now (make firewall-install). Open the port there, in the Firewall section."; exit 1; }
 	@[ -n "$(IP)" ] || { echo "Say which computer: make firewall-allow IP=192.168.0.247"; exit 1; }
 	@python3 -I -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.is_private and not a.is_loopback else "IP must be a home-network address")' "$(IP)"
 	@grep -qE '^(MCP|WEB)_RECEIVERS=(.*,)?$(IP)(,.*)?$$' .env || grep -qF '"$(IP)"' data/forge/access.json 2>/dev/null || echo "Note: $(IP) is not allowed by the service yet, so it will still be refused. Add it in the web page's Admin tab."
@@ -125,6 +126,16 @@ firewall-remove: ## Close the service port for one computer: make firewall-remov
 firewall-status: ## Show the firewall rules for the service port (asks for sudo)
 	@p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	sudo ufw status | grep -E "$$p|Status"
+firewall-install: dirs ## Let the Admin tab's Firewall section change ufw: installs a small root helper once (asks for sudo)
+	sudo scripts/firewall-install.sh
+firewall-uninstall: ## Remove that helper; ufw keeps its current rules (asks for sudo)
+	sudo systemctl disable --now forge-firewall.path || true
+	sudo rm -f /etc/systemd/system/forge-firewall.path /etc/systemd/system/forge-firewall.service
+	sudo rm -rf /usr/local/lib/forge-firewall /etc/forge-firewall
+	sudo systemctl daemon-reload
+firewall-log: ## Show what the firewall helper did last
+	@cat data/forge/firewall-status.json 2>/dev/null || echo "The helper hasn't run. Install it with make firewall-install."
+	@journalctl -u forge-firewall.service -n 20 --no-pager 2>/dev/null || true
 mcp-command: ## Print the `claude mcp add` command for the game computer (shows the token on screen)
 	@h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	t=$$(grep -E '^FORGE_TOKEN=' .env | cut -d= -f2); [ -n "$$t" ] || { echo "No FORGE_TOKEN in .env. Run: make token"; exit 1; }; \
