@@ -1,6 +1,6 @@
 # Vision service: recognise what a camera sees, with models you can switch and compare
 
-Status: **approved; stage 1 (the test bench) is built** in [local-vision-service](../../../local-vision-service/README.md), and Forge Assets lends it the card. Live cameras (stage 3) and MCP tools (stage 4) are not started.
+Status: **approved; stages 1 and 2 are built, and stage 3 (live camera) works with a test clip** in [local-vision-service](../../../local-vision-service/README.md). small-vision-llm draws the boxes on its `vision-service` branch, tested with a clip. Still open: a real camera, the laptop, and MCP tools (stage 4).
 
 ## Goal
 

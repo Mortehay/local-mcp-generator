@@ -106,7 +106,7 @@ Generating takes minutes, so the generate tools answer at once with a job id. Cl
 
 Claude records a review only when you've said what you decide; it never approves or rejects on its own, and never approves audio, which it can't hear. Download links and previews need the same token as MCP. Reference pictures are uploaded with `PUT /references/{name}`.
 
-What to ask Claude, for example:
+What to ask Claude, for example (many more, for every part of the service, in [docs/prompt-examples.md](docs/prompt-examples.md)):
 - *"Generate a creature named rivet-beetle: a dog-sized beetle of riveted brass plates, facing left, transparent background. Show me the preview."*
 - *"Give me three long prompts for a rusty steam truck, then make two versions of the one I pick."*
 - *"Make a 60 s calm garage loop at 90 bpm."*
