@@ -9,7 +9,7 @@ command -v ufw >/dev/null || { echo "ufw is not installed."; exit 1; }
 root=$(pwd)
 data="$root/data/forge"
 [ -d "$data" ] || { echo "No $data. Run make dirs first."; exit 1; }
-port=$(grep -E '^FORGE_PORT=' .env 2>/dev/null | cut -d= -f2)
+port=$(grep -E '^FORGE_PORT=' .env 2>/dev/null | cut -d= -f2 || true)
 port=${port:-8765}
 case "$port" in ''|*[!0-9]*) echo "FORGE_PORT in .env must be a number."; exit 1;; esac
 
@@ -56,4 +56,4 @@ systemctl daemon-reload
 systemctl enable --now forge-firewall.path
 systemctl start forge-firewall.service || true
 echo "Installed. The Admin tab's Firewall section now changes ufw."
-cat "$data/firewall-status.json"
+cat "$data/firewall-status.json" 2>/dev/null || echo "No status yet. Check it with make firewall-log."
