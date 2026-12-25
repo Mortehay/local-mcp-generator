@@ -241,7 +241,7 @@ Run `make` on its own to list every command.
 | Rebuild after a code change | `make forge-build forge-up` |
 | Which text model is loaded | `make llm-status` |
 | Text-model server log | `make llm-logs` |
-| Start a fake camera for testing video input: `rtsp://127.0.0.1:8554/test`, or HLS at `http://127.0.0.1:8888/test/index.m3u8` | `make cam-up` (`CAM_SIZE=640x480 CAM_FPS=15` to change it) |
+| Start a fake camera for testing video input: `rtsp://FORGE_HOST:8554/test`, or HLS at `http://FORGE_HOST:8888/test/index.m3u8`. This computer and the IP addresses in `MCP_RECEIVERS` and `WEB_RECEIVERS` may watch | `make cam-up` (`CAM_SIZE=640x480 CAM_FPS=15`, or `CAM_READERS=192.168.0.50` for other viewers) |
 | Stop the fake camera | `make cam-down` |
 | Run the automatic tests (no graphics card needed) | `make svc-test` |
 | Type-check | `make svc-typecheck` |
@@ -318,6 +318,7 @@ Traffic on the home network isn't encrypted. If you don't trust the network, use
 This project's own code is under the MIT licence; see [LICENSE](LICENSE). The models it downloads keep their own licences:
 
 | Model | Used for | Licence |
+- The fake camera, when started with `make cam-up`, listens on ports 8554 (RTSP) and 8888 (HLS) on every network address. It has no token: it lets only the listed IP addresses watch, and only this computer publish. With ufw on, open both ports to a viewer: `sudo ufw allow from 192.168.0.247 to any port 8554,8888 proto tcp`.
 |---|---|---|
 | FLUX.2 klein 4B fp8, Qwen3 4B encoder, FLUX.2 VAE | images, maps | Apache 2.0 |
 | BiRefNet | transparent backgrounds | MIT |

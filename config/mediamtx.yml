@@ -1,0 +1,24 @@
+# Fake camera (make cam-up): RTSP on 8554 and HLS on 8888, nothing else.
+rtsp: yes
+rtspAddress: :8554
+rtspTransports: [tcp]
+hls: yes
+hlsAddress: :8888
+rtmp: no
+webrtc: no
+srt: no
+moq: no
+
+# Only this computer may publish. Viewers: this computer, plus the addresses
+# make cam-up puts in MTX_AUTHINTERNALUSERS_1_IPS (from .env, or CAM_READERS).
+authInternalUsers:
+  - user: any
+    ips: [127.0.0.1/32, ::1/128]
+    permissions: [{action: publish}, {action: read}]
+  - user: any
+    ips: [127.0.0.1/32]
+    permissions: [{action: read}]
+
+paths:
+  test:
+    runOnInitRestart: yes

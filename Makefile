@@ -93,9 +93,13 @@ llm-restart: ## Restart the text-model server (unloads its model)
 	$(COMPOSE) restart llm
 llm-status: ## Show which text models the server knows and which one is loaded
 	@curl -fsS http://127.0.0.1:8090/models | python3 -I -c 'import json,sys; [print(m["id"].ljust(8), m["status"]["value"]) for m in json.load(sys.stdin)["data"]]' || echo "The text-model server is not answering on 127.0.0.1:8090. Start it with make forge-up."
-cam-up: ## Start a fake camera on this computer: a test pattern over RTSP and HLS (CAM_SIZE=640x480 CAM_FPS=15 to change it)
-	CAM_SIZE=$(or $(CAM_SIZE),1280x720) CAM_FPS=$(or $(CAM_FPS),30) $(COMPOSE) --profile cam up -d --force-recreate cam
-	@echo "RTSP: rtsp://127.0.0.1:8554/test"; echo "HLS:  http://127.0.0.1:8888/test/index.m3u8 (or open http://127.0.0.1:8888/test in a browser)"
+cam-up: ## Start a fake camera: a test pattern over RTSP and HLS, for this computer and the .env receivers (CAM_SIZE=640x480 CAM_FPS=15 CAM_READERS=192.168.0.50 to change it)
+	@r="$(CAM_READERS)"; [ -n "$$r" ] || r=$$(grep -E '^(MCP|WEB)_RECEIVERS=|^FORGE_HOST=' .env | cut -d= -f2 | tr ',' ' '); \
+	r=$$(python3 -I scripts/cam-readers.py $$r); \
+	h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); \
+	CAM_READERS=$$r CAM_SIZE=$(or $(CAM_SIZE),1280x720) CAM_FPS=$(or $(CAM_FPS),30) $(COMPOSE) --profile cam up -d --force-recreate cam && \
+	echo "Viewers allowed: $$r" && \
+	echo "RTSP: rtsp://$$h:8554/test" && echo "HLS:  http://$$h:8888/test/index.m3u8 (or open http://$$h:8888/test in a browser)"
 cam-down: ## Stop and remove the fake camera
 	$(COMPOSE) --profile cam rm -sf cam
 cam-logs: ## Follow the fake camera's log (Ctrl+C to leave)
