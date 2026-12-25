@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-version="{{version}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -23,6 +23,10 @@
   </section>
 
   <div id="app" hidden>
+    <div id="stale" class="stale" role="status" hidden>
+      <span>This page has been updated. Reload it to get the new version; anything typed in a form is lost.</span>
+      <button id="stale-reload" type="button" class="small">Reload</button>
+    </div>
     <header class="top">
       <strong>Forge Assets</strong>
       <nav role="tablist">

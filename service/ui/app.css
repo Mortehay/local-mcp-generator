@@ -90,7 +90,8 @@ table.jobs { width: 100%; border-collapse: collapse; background: var(--panel); b
 .mono { font-family: ui-monospace, monospace; font-size: .85em; }
 .views { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: .5rem; }
 .views button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
-.model-pane { width: 100%; padding: .5rem; }
+.stale { display: flex; gap: .8rem; align-items: center; justify-content: center; flex-wrap: wrap; padding: .5rem 1.2rem; background: var(--panel); border-bottom: 2px solid var(--warn); }
+.model-pane { align-self: start; width: 100%; padding: .5rem; }
 .stage { position: relative; height: min(60vh, 32rem); display: grid; place-items: center; overflow: hidden; }
 .stage canvas { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 .stage canvas:active { cursor: grabbing; }

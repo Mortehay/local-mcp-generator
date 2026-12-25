@@ -31,8 +31,20 @@ export async function showModel(holder, glb, label) {
   controls.minDistance = radius * 1.1;
   controls.maxDistance = radius * 12;
 
+  controls.autoRotateSpeed = 6;
+  const clock = new THREE.Timer();
+  let spinning = () => {};
+  const spin = (on = !controls.autoRotate) => {
+    if (on === controls.autoRotate) return;
+    controls.autoRotate = on;
+    clock.update();
+    spinning(on);
+    draw();
+  };
+  controls.addEventListener("start", () => spin(false));
+
   let drawn = 0;
-  const draw = () => { drawn ||= requestAnimationFrame(() => { drawn = 0; if (controls.update()) draw(); renderer.render(scene, camera); }); };
+  const draw = () => { drawn ||= requestAnimationFrame(() => { drawn = 0; clock.update(); if (controls.update(clock.getDelta()) || controls.autoRotate) draw(); renderer.render(scene, camera); }); };
   controls.addEventListener("change", draw);
   const place = (around, up, distance) => {
     camera.position.setFromSphericalCoords(distance, THREE.MathUtils.clamp(up, 0.05, Math.PI - 0.05), around);
@@ -45,6 +57,7 @@ export async function showModel(holder, glb, label) {
     const [around, up, zoom] = { ArrowLeft: [-TURN_STEP, 0, 1], ArrowRight: [TURN_STEP, 0, 1], ArrowUp: [0, -TURN_STEP, 1], ArrowDown: [0, TURN_STEP, 1],
       "+": [0, 0, 0.85], "=": [0, 0, 0.85], "-": [0, 0, 1.18] }[e.key] ?? [];
     if (around === undefined) return;
+    spin(false);
     e.preventDefault();
     place(s.theta + around, s.phi + up, THREE.MathUtils.clamp(s.radius * zoom, controls.minDistance, controls.maxDistance));
   });
@@ -70,6 +83,9 @@ export async function showModel(holder, glb, label) {
   };
   return {
     reset,
+    /** Starts or stops a slow spin; without an argument it switches. Dragging or an arrow key stops it. */
+    spin,
+    onSpin(tell) { spinning = tell; },
     /** colour: as it looks in a game. shape: plain grey. triangles: the wire frame. */
     look(name) { for (const [mesh, own] of meshes) mesh.material = looks[name] ?? own; draw(); },
     dispose() {

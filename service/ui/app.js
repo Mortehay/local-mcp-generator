@@ -98,9 +98,11 @@ function show(name) {
 }
 
 // ---- status line ----
+$("#stale-reload").addEventListener("click", () => location.reload());
 async function loadStatus() {
   try {
     const s = await json("/api/status");
+    $("#stale").hidden = s.page === document.documentElement.dataset.version;
     const el = $("#status"); el.replaceChildren();
     if (!s.comfyui.running) el.append(h("span", { class: "bad" }, "ComfyUI is not running (make comfy-up)"));
     else {
@@ -357,7 +359,7 @@ for (const id of ["#lib-type", "#lib-status"]) $(id).addEventListener("change", 
 
 // ---- 3D models ----
 let viewer, viewerTurn = 0, modelPicture = "", modelUploadUrl = "", modelTimer;
-function closeViewer() { viewerTurn++; viewer?.dispose(); viewer = undefined; }
+function closeViewer() { viewerTurn++; viewer?.spin(false); viewer?.dispose(); viewer = undefined; }
 $("#detail").addEventListener("close", closeViewer);
 
 /** The model to turn around, with the rendered sides and the picture it came from a click away. */
@@ -373,6 +375,7 @@ function modelPane(name, version) {
       if (mine !== viewerTurn) return;
       const made = await showModel(stage, glb, `${name}@${version} in 3D`);
       if (mine !== viewerTurn) return made.dispose();
+      made.onSpin((on) => { play.textContent = on ? "Pause" : "Play"; });
       viewer = made;
       viewer.look(look);
     } catch (e) {
@@ -381,9 +384,13 @@ function modelPane(name, version) {
   };
   const views = [["Colour", turnable("colour")], ["Shape only", turnable("shape")], ["Triangles", turnable("triangles")], ["Four sides", still("views.webp")], ["Source picture", still("picture.png")]]
     .map(([label, open]) => h("button", { class: "small secondary", "aria-pressed": "false", onclick: (e) => { for (const b of views) b.setAttribute("aria-pressed", String(b === e.currentTarget)); open(); } }, label));
+  const play = h("button", { class: "small", title: "Spin the model slowly", onclick: async () => {
+    if (!viewer) { for (const b of views) b.setAttribute("aria-pressed", String(b === views[0])); await turnable("colour")(); }
+    viewer?.spin();
+  } }, "Play");
   queueMicrotask(() => views[0].click());
-  return h("div", { class: "model-pane" }, h("div", { class: "views" }, views, h("button", { class: "small secondary", onclick: () => viewer?.reset() }, "Reset view")),
-    stage, h("p", { class: "hint" }, "Drag to turn, scroll or pinch to zoom."));
+  return h("div", { class: "model-pane" }, h("div", { class: "views" }, play, views, h("button", { class: "small secondary", onclick: () => viewer?.reset() }, "Reset view")),
+    stage, h("p", { class: "hint" }, "Play spins the model. Drag to turn it yourself, scroll or pinch to zoom."));
 }
 /** Checks the shape at a height in millimetres, then downloads it as STL. */
 function printBox(name, version) {

@@ -145,7 +145,7 @@ A job with transparent backgrounds makes all its versions first, then removes th
 
 ### 3D models
 
-A picture becomes a 3D model you can turn around, with colours, metal, roughness and fine surface detail in its textures. The **3D** tab and `generate_model` do the same things.
+A picture becomes a 3D model you can turn around or let spin with **Play**, with colours, metal, roughness and fine surface detail in its textures. The **3D** tab and `generate_model` do the same things.
 
 - **From a prompt:** FLUX.2 draws the object on a plain background, then a 3D model is built from that picture. **From a picture:** any library image or uploaded one with a single whole subject. To keep a look you like, get the picture approved first, then use it.
 - **Two models** to choose from: TRELLIS.2 (the default) turns the subject to face straight ahead. Pixal3D keeps closer to the picture's colours, but the model stays turned the way the picture shows it. Try the other one when a result isn't good enough. `make models-3d` downloads both (16 GB).

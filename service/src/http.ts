@@ -22,6 +22,7 @@ import { LeaseRequest } from "./lease.js";
 import { MapRequest } from "./map.js";
 import { ModelRequest } from "./model.js";
 import { PrintHeight } from "./print.js";
+import { sha256 } from "./hashes.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
 import { ASSET_TYPES, FILE_RE, NAME_RE, TYPE_DIRS, VERSION_RE, safeJoin } from "./names.js";
@@ -101,6 +102,10 @@ const NewToken = z.object({
 });
 
 export function createHttpServer(config: Config, forge: Forge, uiDir: string, access: Access, tokens: Tokens): Server {
+  // The page carries this, and compares it with the status to notice that it is older than the service.
+  let uiVersion: Promise<string> | undefined;
+  const pageVersion = () => uiVersion ??= fs.readdir(uiDir).then(async (files) =>
+    sha256(Buffer.concat(await Promise.all(files.sort().map((f) => fs.readFile(path.join(uiDir, f)))))).slice(0, 12));
   // The Host and Origin checks take a fixed list, so they are rebuilt when the admin panel changes it.
   let validHost = hostHeaderValidation(access.hostnames());
   let validOrigin = originValidation(access.hostnames());
@@ -139,7 +144,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       res.writeHead(200, { "Content-Type": MIME[path.extname(file)]!, "Cache-Control": "no-cache",
         "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self' blob:; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff" });
-      res.end(data);
+      res.end(file === "index.html" ? data.toString().replace("{{version}}", await pageVersion()) : data);
       return;
     }
 
@@ -217,7 +222,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
   const api = async (req: IncomingMessage, res: ServerResponse, parts: string[], url: URL): Promise<void> => {
     const json = async () => JSON.parse((await readBody(req, 1 << 20)).toString("utf8") || "{}");
     const [a, b, c, d] = parts;
-    if (req.method === "GET" && a === "status") return send(res, 200, await forge.status());
+    if (req.method === "GET" && a === "status") return send(res, 200, { ...await forge.status(), page: await pageVersion() });
     if (a === "admin" && !b && req.method === "GET") {
       return send(res, 200, { thisComputer: access.isThisComputer(currentClient()), configured: !!config.adminToken, url: `${config.publicUrl}/ui/` });
     }

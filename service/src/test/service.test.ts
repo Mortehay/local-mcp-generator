@@ -152,7 +152,11 @@ describe("web page", () => {
     const page = await fetch(`${base()}/ui/`);
     expect(page.status).toBe(200);
     expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
-    expect(await page.text()).toContain("Forge Assets");
+    const html = await page.text();
+    expect(html).toContain("Forge Assets");
+    const { page: version }: any = await (await fetch(`${base()}/api/status`, { headers: auth })).json();
+    expect(version).toMatch(/^[0-9a-f]{12}$/);
+    expect(html).toContain(`data-version="${version}"`);
     expect((await fetch(`${base()}/ui/app.js`)).status).toBe(200);
     const icon = await fetch(`${base()}/ui/favicon-32.png`);
     expect(icon.status).toBe(200);
