@@ -15,7 +15,7 @@ export function groupOf(job: Pick<Job, "type" | "request">): ModelGroup | undefi
   const { type } = job;
   if (type === "sprite" && spriteAction(job).reverseOf) return undefined;
   if (type === "sprite") return (job.request as { part?: string }).part === "views" ? "turn" : "animate";
-  if (type === "lore") return undefined;
+  if (type === "lore" || type === "vision") return undefined;
   return type === "sound" || type === "music" ? type : "image";
 }
 
@@ -35,12 +35,14 @@ export function workSeconds(job: Pick<Job, "type" | "request">): number {
       if (spriteAction(job).reverseOf) return 5 * (r.directions?.length ?? 1);
       if (spriteAction(job).pose) return LOAD_SECONDS.turn + (r.directions?.length ?? 1) * count * 265;
       return (r.directions?.length ?? 1) * count * (r.part === "views" ? 40 : 225) + (r.part === "views" ? 40 : 0);
+    case "vision": return (job.request as { expectSeconds?: number }).expectSeconds ?? 300;
     case "lore": return LORE_SECONDS[r.length ?? "medium"] ?? 240;
   }
 }
 
 /** The family left on the card after a job. Background removal pushes the image model off; lore jobs leave it as it was. */
 function groupAfter(job: Pick<Job, "type" | "request">, before: ModelGroup | undefined): ModelGroup | undefined {
+  if (job.type === "vision") return undefined;
   if (groupOf(job) === undefined) return before;
   return job.type === "image" && (job.request as { transparent?: boolean }).transparent ? undefined : groupOf(job);
 }

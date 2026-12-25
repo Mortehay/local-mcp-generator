@@ -634,6 +634,51 @@ describe("sprites", () => {
   });
 });
 
+describe("card leases", () => {
+  const post = async (path: string, body = {}) => (await fetch(`${base()}/api/${path}`, { method: "POST", headers: auth, body: JSON.stringify(body) })).json() as Promise<any>;
+  const until = async (id: string, states: string[]) => {
+    for (let i = 0; i < 100; i++) {
+      const job: any = await (await fetch(`${base()}/api/jobs/${id}`, { headers: auth })).json();
+      if (states.includes(job.state)) return job;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`job ${id} never got to ${states}`);
+  };
+
+  it("lend the card to another service in turn, and hold other jobs until it is given back", async () => {
+    const c = await connect();
+    const lease = await post("leases", { name: "camera" });
+    await until(lease.id, ["running"]);
+    expect(comfy.frees).toBeGreaterThan(0);
+    const picture = (await call(c, "generate_image", image("waits"))).data.jobId;
+    await post(`leases/${lease.id}/beat`);
+    await new Promise((r) => setTimeout(r, 400));
+    expect((await call(c, "job_get", { jobId: picture })).data.state).toBe("queued");
+    await post(`leases/${lease.id}/release`);
+    expect((await until(lease.id, ["done"])).type).toBe("vision");
+    expect((await waitJob(c, picture)).state).toBe("done");
+    // Released while still waiting: it ends as soon as its turn comes.
+    const [first, second] = [await post("leases", { name: "one" }), await post("leases", { name: "two" })];
+    await until(first.id, ["running"]);
+    await post(`leases/${second.id}/release`);
+    await post(`leases/${first.id}/release`);
+    await until(second.id, ["done"]);
+    expect((await fetch(`${base()}/api/leases/${picture}/release`, { method: "POST", headers: auth })).status).toBe(404);
+    await c.close();
+  });
+
+  it("take the card back from a holder that went silent, and can be cancelled", async () => {
+    await svc.close();
+    svc = await startService(env({ FORGE_LEASE_SILENCE_MS: "600" }));
+    const silent = await post("leases", { name: "crashed" });
+    expect(await until(silent.id, ["failed"])).toMatchObject({ error: expect.stringMatching(/stopped answering/) });
+    const other = await post("leases", { name: "stopped by hand" });
+    await until(other.id, ["running"]);
+    await post(`jobs/${other.id}/cancel`);
+    expect((await until(other.id, ["cancelled"])).state).toBe("cancelled");
+  });
+});
+
 describe("text models", () => {
   const lore = { name: "brass-quarter", title: "The Brass Quarter", kind: "place", text: "Smoke, copper roofs and the Guild of Gears." };
 

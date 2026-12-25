@@ -7,8 +7,8 @@ import type { Source } from "./client.js";
 import { log } from "./log.js";
 import type { AssetType } from "./names.js";
 
-/** Lore jobs use the text model only; sprite jobs add to a sprite set; the others make library assets. */
-export type JobType = AssetType | "lore" | "sprite";
+/** Lore jobs use the text model only; sprite jobs add to a sprite set; vision jobs lend the card to the vision service; the others make library assets. */
+export type JobType = AssetType | "lore" | "sprite" | "vision";
 
 export type JobState = "queued" | "running" | "processing" | "done" | "failed" | "cancelled";
 const FINAL: JobState[] = ["done", "failed", "cancelled"];

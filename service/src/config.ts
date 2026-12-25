@@ -21,6 +21,8 @@ export interface Config {
   configDir: string;
   modelsDir: string;
   jobTimeoutMs: number;
+  /** How long a service that borrowed the card may stay silent before it loses it. */
+  leaseSilenceMs: number;
   publicUrl: string;
 }
 
@@ -62,6 +64,7 @@ const EnvSchema = z.object({
   FORGE_DATABASE_URL: z.string({ error: "FORGE_DATABASE_URL is missing: the job queue needs its Postgres database." })
     .regex(/^postgres(ql)?:\/\/[^:]+:[^@]+@/, "FORGE_DATABASE_URL must be postgresql://user:password@host:port/database. Run `make token` for the password."),
   FORGE_QUEUE_POLL_MS: z.coerce.number().int().min(50).max(10_000).default(500),
+  FORGE_LEASE_SILENCE_MS: z.coerce.number().int().min(100).default(60_000),
   FORGE_DATA: z.string().default("/data"),
   FORGE_WORKFLOWS: z.string().default("/app/workflows"),
   FORGE_CONFIG: z.string().default("/app/config"),
@@ -92,6 +95,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     configDir: path.resolve(e.FORGE_CONFIG),
     modelsDir: path.resolve(e.COMFY_MODELS),
     jobTimeoutMs: e.JOB_TIMEOUT_MINUTES * 60_000,
+    leaseSilenceMs: e.FORGE_LEASE_SILENCE_MS,
     publicUrl: `http://${e.FORGE_HOST.includes(":") ? `[${e.FORGE_HOST}]` : e.FORGE_HOST}:${e.FORGE_PORT}`,
   };
 }

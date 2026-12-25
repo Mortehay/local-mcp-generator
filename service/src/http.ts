@@ -18,6 +18,7 @@ import { LlmUnavailable } from "./llm.js";
 import { LoreEntryInput, LoreNotFound } from "./lore.js";
 import { DIRECTIONS, SPRITE_ACTIONS } from "./sprite-actions.js";
 import { SpriteAnimate, SpriteCreate, SpriteNotFound, SpriteRefused, SpriteReframe, SpriteReview, SpriteViews } from "./sprites.js";
+import { LeaseRequest } from "./lease.js";
 import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
@@ -244,6 +245,13 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     }
     if (a === "jobs" && b === "lore" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitLore(LoreRequest.parse(await json()))));
+    }
+    if (a === "leases" && !b && req.method === "POST") return send(res, 202, forge.jobView(await forge.submitLease(LeaseRequest.parse(await json()))));
+    if (a === "leases" && b && (c === "beat" || c === "release") && req.method === "POST") {
+      const job = forge.getJob(b);
+      if (job.type !== "vision") return send(res, 404, "Not a card lease.");
+      if (["queued", "running"].includes(job.state)) forge.leases[c](b);
+      return send(res, 200, job);
     }
     if (a === "expand" && !b && req.method === "POST") return send(res, 200, await forge.expand(ExpandRequest.parse(await json())));
     if (a === "sprites" && !b && req.method === "GET") return send(res, 200, await forge.listSprites());

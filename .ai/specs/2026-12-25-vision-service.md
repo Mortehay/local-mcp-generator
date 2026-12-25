@@ -1,6 +1,6 @@
 # Vision service: recognise what a camera sees, with models you can switch and compare
 
-Status: **draft, waiting for the owner's approval**. Nothing is built or downloaded.
+Status: **approved; stage 1 (the test bench) is built** in [local-vision-service](../../../local-vision-service/README.md), and Forge Assets lends it the card. Live cameras (stage 3) and MCP tools (stage 4) are not started.
 
 ## Goal
 

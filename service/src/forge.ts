@@ -11,6 +11,7 @@ import { checkAgainSeconds, estimate } from "./estimate.js";
 import { type ImageRequest, MAX_SEED } from "./image.js";
 import type { ExpandRequest, Imaginer, LoreRequest } from "./imagine.js";
 import { TEXT_MODELS, type TextModel } from "./llm.js";
+import type { LeaseRequest, Leases } from "./lease.js";
 import type { LoreEntryInput } from "./lore.js";
 import type { Job, JobQueue, JobState } from "./jobs.js";
 import type { MapRequest } from "./map.js";
@@ -35,6 +36,7 @@ export class Forge {
     readonly imaginer: Imaginer,
     readonly actions: ActionLog,
     readonly sprites: Sprites,
+    readonly leases: Leases,
   ) {}
 
   private get publicUrl() { return this.engine.config.publicUrl; }
@@ -257,6 +259,12 @@ export class Forge {
       actions: Object.fromEntries(SPRITE_ACTIONS.map((a) => [a, ACTION_TEXT[a].title])),
       reversedActions: Object.fromEntries(SPRITE_ACTIONS.filter((a) => ACTION_TEXT[a].reverseOf).map((a) => [a, ACTION_TEXT[a].reverseOf])),
     };
+  }
+
+  /** Lends the card to another service on this computer; its turn comes through the same queue. */
+  async submitLease(req: LeaseRequest): Promise<Job> {
+    await this.requireComfy();
+    return this.queue.submit("vision", req, 1, currentClient(), currentSource(), req.maxMinutes * 60_000);
   }
 
   async listSprites() {
