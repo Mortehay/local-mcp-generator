@@ -3,13 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local MCP service that makes game art and sound with ComfyUI",
+  "description": "Local MCP service that makes game art, 3D models and sound with ComfyUI",
   "engines": {
     "node": ">=22"
   },
   "packageManager": "pnpm@12.30.1",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && pnpm build:viewer",
+    "build:viewer": "esbuild ui-src/viewer.js --bundle --minify --format=esm --legal-comments=eof --outfile=dist/ui/viewer.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/main.js",
     "test": "vitest run"
@@ -24,6 +25,8 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "^24.19.5",
+    "esbuild": "0.28.2",
+    "three": "0.188.0",
     "typescript": "^5.9.3",
     "vitest": "5.1.2"
   }

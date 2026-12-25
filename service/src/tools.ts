@@ -10,6 +10,8 @@ import { LoreEntryInput, LoreNotFound } from "./lore.js";
 import type { Job } from "./jobs.js";
 import { SpriteAnimate, SpriteCreate, SpriteNotFound, SpriteRefused, SpriteReframe, SpriteReview, SpriteViews } from "./sprites.js";
 import { MapRequest } from "./map.js";
+import { MODEL_TIME, ModelRequest } from "./model.js";
+import { PrintHeight } from "./print.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
 import { ASSET_TYPES, Name, Version } from "./names.js";
@@ -33,7 +35,7 @@ async function guard(tool: string, body: () => Promise<Content[]>) {
 export function createMcpServer(forge: Forge): McpServer {
   const server = new McpServer({ name: "forge-assets", version: "0.1.0" }, {
     instructions:
-      "Forge Assets makes game art and sound for Forge & Fender on the owner's own GPU. Generation is asynchronous: " +
+      "Forge Assets makes game art, 3D models and sound for Forge & Fender on the owner's own GPU. Generation is asynchronous: " +
       "generate_* returns a job id; poll job_get every 10-30 s until the state is done, failed or cancelled. " +
       "Download files from the links with the same Authorization header. Never approve assets on your own: only the owner decides. " +
       "For more varied results from a short idea, pass imagine: true to generate_* (a text model writes a different detailed prompt per version), " +
@@ -110,10 +112,35 @@ export function createMcpServer(forge: Forge): McpServer {
     return [submitted(job)];
   }));
 
+  server.registerTool("generate_model", {
+    title: "Generate 3D model",
+    description:
+      "Queue a textured 3D model (GLB) from a prompt, or from a picture that is already in the library. Give exactly one of prompt and picture. " +
+      "From a prompt, FLUX.2 draws the object first and that picture is turned into 3D. Returns a job id; poll job_get. Each version gets " +
+      "model.glb (Y up, one mesh, one material with colour, metal, roughness and normal maps), picture.png it was made from, and views.webp: " +
+      "the model from the front, one side, the back and the other side, which is asset_get's preview. " +
+      "To reuse a good look, make the picture with generate_image, let the owner approve it, then pass it as picture. " +
+      "The model has no skeleton and no animation. Sides the picture doesn't show are guessed. " + MODEL_TIME,
+    inputSchema: ModelRequest,
+  }, async (args) => guard("generate_model", async () => [submitted(await forge.submitModel(args))]));
+
+  server.registerTool("model_print", {
+    title: "3D model as a print file",
+    description:
+      "Get any 3D model version as an STL for a 3D printer, at the height you choose: millimetres, Z up, standing on the plate. " +
+      "Returns its size, whether the surface is closed, how many separate pieces it has, warnings, and the download link. " +
+      "STL has no colour. Best with models made with detail \"print\".",
+    inputSchema: z.object({ name: Name, version: Version, heightMm: PrintHeight }),
+    annotations: { readOnlyHint: true },
+  }, async ({ name, version, heightMm }) => guard("model_print", async () => {
+    const { info, warnings, url } = await forge.modelPrint(name, version, heightMm);
+    return [text({ info, warnings, file: url })];
+  }));
+
   server.registerTool("expand_prompt", {
     title: "Expand a short prompt",
     description:
-      "Turn a short idea into 1-3 detailed prompts for generate_image, generate_map, generate_sound or generate_music, each different. " +
+      "Turn a short idea into 1-3 detailed prompts for generate_image, generate_map, generate_sound, generate_music or generate_model, each different. " +
       "Written by a local text model on the processor: about 30-60 s per prompt, longer if the model must load first. Nothing is queued " +
       "or saved; pass a prompt you like to generate_*. The house style is still added to images and maps.",
     inputSchema: ExpandRequest,

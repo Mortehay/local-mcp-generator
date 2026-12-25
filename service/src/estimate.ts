@@ -3,9 +3,10 @@ import type { Job } from "./jobs.js";
 import { ACTION_TEXT, type SpriteAction } from "./sprite-actions.js";
 
 // Rough seconds on the RTX 3060, from the stage 5 measurements.
-const LOAD_SECONDS: Record<ModelGroup, number> = { image: 60, sound: 15, music: 35, turn: 130, animate: 120 };
+const LOAD_SECONDS: Record<ModelGroup, number> = { image: 60, sound: 15, music: 35, turn: 130, animate: 120, model: 60 };
 // Text models run on the processor: a long prompt about 40 s; a lore entry includes about 2 min to load the big model.
 const IMAGINE_SECONDS = 40;
+const MODEL_SECONDS: Record<string, number> = { low: 180, game: 200, high: 480, print: 480 };
 const LORE_SECONDS: Record<string, number> = { short: 240, medium: 330, long: 450 };
 
 const spriteAction = (job: Pick<Job, "request">) => ACTION_TEXT[(job.request as { action?: SpriteAction }).action ?? "move"];
@@ -16,12 +17,12 @@ export function groupOf(job: Pick<Job, "type" | "request">): ModelGroup | undefi
   if (type === "sprite" && spriteAction(job).reverseOf) return undefined;
   if (type === "sprite") return (job.request as { part?: string }).part === "views" ? "turn" : "animate";
   if (type === "lore" || type === "vision") return undefined;
-  return type === "sound" || type === "music" ? type : "image";
+  return type === "sound" || type === "music" || type === "model" ? type : "image";
 }
 
 /** Seconds a whole job takes once its models are loaded. */
 export function workSeconds(job: Pick<Job, "type" | "request">): number {
-  const r = job.request as { count?: number; transparent?: boolean; places?: unknown[]; seconds?: number; imagine?: boolean; length?: string; part?: string; directions?: unknown[] };
+  const r = job.request as { count?: number; transparent?: boolean; places?: unknown[]; seconds?: number; imagine?: boolean; length?: string; part?: string; directions?: unknown[]; picture?: string; detail?: string };
   const count = r.count ?? 1;
   const imagine = r.imagine ? count * IMAGINE_SECONDS : 0;
   switch (job.type) {
@@ -30,6 +31,8 @@ export function workSeconds(job: Pick<Job, "type" | "request">): number {
     case "map": return imagine + count * (20 + 6 * (r.places?.length ?? 0));
     case "sound": return imagine + count * 2;
     case "music": return imagine + count * (8 + 0.3 * (r.seconds ?? 60));
+    // From a prompt, the picture is drawn first with the image model.
+    case "model": return imagine + (r.picture ? 0 : LOAD_SECONDS.image + count * 10) + count * (MODEL_SECONDS[r.detail ?? "game"] ?? 200);
     // One more view when the front isn't drawn yet; a clip that loops badly is made twice.
     case "sprite":
       if (spriteAction(job).reverseOf) return 5 * (r.directions?.length ?? 1);

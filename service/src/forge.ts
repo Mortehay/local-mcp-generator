@@ -15,7 +15,9 @@ import type { LeaseRequest, Leases } from "./lease.js";
 import type { LoreEntryInput } from "./lore.js";
 import type { Job, JobQueue, JobState } from "./jobs.js";
 import type { MapRequest } from "./map.js";
-import type { AssetRecord, AssetStatus, Library } from "./library.js";
+import { printFile } from "./print.js";
+import { MODEL_WORKFLOWS, type ModelRequest } from "./model.js";
+import type { AssetRecord, AssetStatus, Library, PrintInfo } from "./library.js";
 import type { AssetType } from "./names.js";
 import type { References } from "./references.js";
 import { ACTION_TEXT, DIRECTIONS, type SpriteAction, SPRITE_ACTIONS } from "./sprite-actions.js";
@@ -83,7 +85,7 @@ export class Forge {
     return {
       comfyui: comfy, textModels, disk, models,
       queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
-      available: ["image", "map", "sound", "music", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...(text ? ["text"] : [])],
+      available: ["image", "map", "sound", "music", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...((await missingModels(this.engine, MODEL_WORKFLOWS.trellis2)).length ? [] : ["model"]), ...(text ? ["text"] : [])],
     };
   }
 
@@ -114,6 +116,17 @@ export class Forge {
     await this.library.assertNameFree(req.name, "map");
     const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
     return this.queue.submit("map", request, req.count, currentClient(), currentSource());
+  }
+
+  async submitModel(req: ModelRequest): Promise<Job> {
+    await this.requireComfy();
+    await this.requireText(req);
+    const missing = await missingModels(this.engine, MODEL_WORKFLOWS[req.model]);
+    if (missing.length) throw new UserError(`3D models need ${missing.length} model files that aren't on this computer. Run make models-3d on the asset computer.`);
+    await this.library.assertNameFree(req.name, "model");
+    if (req.picture) await this.refs.load(req.picture);
+    const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    return this.queue.submit("model", request, req.count, currentClient(), currentSource(), (10 + 20 * req.count) * 60_000);
   }
 
   async submitSound(req: SoundRequest): Promise<Job> {
@@ -373,13 +386,29 @@ export class Forge {
     };
   }
 
-  async getAsset(name: string, version: string): Promise<{ record: AssetRecord; links: Record<string, string>; preview?: Buffer }> {
+  /** A 3D model as an STL of the asked height, made when asked for, so any model in the library can be printed. */
+  async modelPrint(name: string, version: string, heightMm: number): Promise<{ stl: Buffer; info: PrintInfo; url: string; warnings: string[] }> {
+    const { record, dir } = await this.library.record(name, version);
+    if (record.type !== "model") throw new UserError(`Only 3D models can be printed; "${name}" is a ${record.type}.`);
+    const { stl, info } = printFile(await fs.readFile(path.join(dir, "model.glb")), heightMm);
+    const warnings = [
+      info.closed ? undefined : `The surface has holes (${info.openEdges} open edges). Most slicers can repair it; check the preview there.`,
+      info.pieces > 1 ? `It is ${info.pieces} separate pieces. A loose one may float; check the preview in the slicer.` : undefined,
+      info.hollows ? `It has ${info.hollows} hollow space${info.hollows > 1 ? "s" : ""} inside. That prints fine on a filament printer; on a resin printer, uncured resin stays trapped in there.` : undefined,
+    ].filter((w) => w !== undefined);
+    return { stl, info, warnings, url: `${this.publicUrl}/api/assets/${name}/${version}/print.stl?height=${heightMm}` };
+  }
+
+  /** `card` asks for the picture on a library card: for a 3D model its front, not all four sides. */
+  async getAsset(name: string, version: string, card = false): Promise<{ record: AssetRecord; links: Record<string, string>; preview?: Buffer }> {
     const { record, dir } = await this.library.record(name, version);
     const links = Object.fromEntries(record.files.map((f) => [f, this.fileUrl(name, version, f)]));
     let preview: Buffer | undefined;
     if (record.type === "image" || record.type === "map") {
       const src = ["overlay.png", "transparent.png", "original.png"].find((f) => record.files.includes(f))!;
       preview = await sharp(path.join(dir, src)).resize(768, 768, { fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+    } else if (record.type === "model") {
+      preview = await fs.readFile(path.join(dir, card ? "preview.webp" : "views.webp"));
     } else if (record.files.includes("waveform.png")) {
       preview = await sharp(path.join(dir, "waveform.png")).webp({ quality: 82 }).toBuffer();
     }

@@ -21,6 +21,16 @@ export interface AudioInfo {
   note?: string;
 }
 
+export interface MeshInfo { triangles: number; vertices: number; textureSize: number; megabytes: number }
+
+/** A model as a file for a 3D printer. `closed` means no holes, so a slicer knows inside from outside. */
+export interface PrintInfo {
+  widthMm: number; depthMm: number; heightMm: number;
+  triangles: number; closed: boolean; openEdges: number; pieces: number;
+  /** Closed hollow spaces inside, which a slicer leaves empty. */
+  hollows: number;
+}
+
 export interface AssetRecord {
   name: string;
   type: AssetType;
@@ -36,6 +46,8 @@ export interface AssetRecord {
   size?: { width: number; height: number };
   seconds?: number;
   audio?: AudioInfo;
+  /** 3D models: what the GLB file holds. */
+  mesh?: MeshInfo;
   /** Maps: each place painted into its circle after the layout pass, with its own seed and prompt. */
   places?: { id: string; seed: number; prompt: string }[];
   references: { id: string; sha256: string }[];

@@ -20,6 +20,8 @@ import { DIRECTIONS, SPRITE_ACTIONS } from "./sprite-actions.js";
 import { SpriteAnimate, SpriteCreate, SpriteNotFound, SpriteRefused, SpriteReframe, SpriteReview, SpriteViews } from "./sprites.js";
 import { LeaseRequest } from "./lease.js";
 import { MapRequest } from "./map.js";
+import { ModelRequest } from "./model.js";
+import { PrintHeight } from "./print.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
 import { ASSET_TYPES, FILE_RE, NAME_RE, TYPE_DIRS, VERSION_RE, safeJoin } from "./names.js";
@@ -29,7 +31,7 @@ import { createMcpServer } from "./tools.js";
 
 const MIME: Record<string, string> = {
   ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".json": "application/json",
-  ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4",
+  ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4", ".glb": "model/gltf-binary",
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
 };
 
@@ -135,7 +137,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       const data = await fs.readFile(path.join(uiDir, file)).catch(() => undefined);
       if (!data) return send(res, 404, "Not found.");
       res.writeHead(200, { "Content-Type": MIME[path.extname(file)]!, "Cache-Control": "no-cache",
-        "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+        "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self' blob:; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff" });
       res.end(data);
       return;
@@ -280,6 +282,9 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (a === "jobs" && b === "map" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitMap(MapRequest.parse(await json()))));
     }
+    if (a === "jobs" && b === "model" && req.method === "POST") {
+      return send(res, 202, forge.jobView(await forge.submitModel(ModelRequest.parse(await json()))));
+    }
     if (a === "jobs" && b === "sound" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitSound(SoundRequest.parse(await json()))));
     }
@@ -325,10 +330,20 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
         return send(res, 200, { record, links });
       }
       if (d === "preview" && req.method === "GET") {
-        const { preview } = await forge.getAsset(b, c);
+        const { preview } = await forge.getAsset(b, c, true);
         if (!preview) return send(res, 404, "No preview for this asset.");
         res.writeHead(200, { "Content-Type": "image/webp", "Cache-Control": "private, max-age=3600" });
         res.end(preview);
+        return;
+      }
+      if (d === "print" && req.method === "GET") {
+        const { info, warnings } = await forge.modelPrint(b, c, PrintHeight.parse(url.searchParams.get("height")));
+        return send(res, 200, { info, warnings });
+      }
+      if (d === "print.stl" && req.method === "GET") {
+        const { stl } = await forge.modelPrint(b, c, PrintHeight.parse(url.searchParams.get("height")));
+        res.writeHead(200, { "Content-Type": "model/stl", "Content-Disposition": `attachment; filename="${b}-${c}.stl"` });
+        res.end(stl);
         return;
       }
       if (d === "review" && req.method === "POST") {

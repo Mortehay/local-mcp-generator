@@ -14,9 +14,9 @@ export const ReferenceId = z.string().max(70).regex(
   "use an uploaded reference name, or an image version like teo@v001",
 );
 
-export const ASSET_TYPES = ["image", "map", "sound", "music"] as const;
+export const ASSET_TYPES = ["image", "map", "sound", "music", "model"] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
-export const TYPE_DIRS: Record<AssetType, string> = { image: "images", map: "maps", sound: "sounds", music: "music" };
+export const TYPE_DIRS: Record<AssetType, string> = { image: "images", map: "maps", sound: "sounds", music: "music", model: "models" };
 
 export function versionLabel(n: number): string {
   return `v${String(n).padStart(3, "0")}`;

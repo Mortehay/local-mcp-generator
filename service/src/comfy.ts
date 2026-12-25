@@ -117,7 +117,7 @@ export class Comfy {
       if (status?.completed) {
         const files: OutputFile[] = [];
         for (const out of Object.values<any>(entry.outputs ?? {})) {
-          for (const f of [...(out.images ?? []), ...(out.audio ?? [])]) {
+          for (const f of [...(out.images ?? []), ...(out.audio ?? []), ...(out["3d"] ?? [])]) {
             if (f.type === "output") files.push({ filename: f.filename, subfolder: f.subfolder, type: f.type });
           }
         }

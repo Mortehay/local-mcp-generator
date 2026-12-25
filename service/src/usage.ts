@@ -21,6 +21,8 @@ export interface UsageRun {
   ok: boolean;
   images?: number;
   audioSeconds?: number;
+  /** 3D models; the pictures rendered of them are not counted as images. */
+  models3d?: number;
   /** Tokens written by the music model's planner: 5 per second of music. */
   audioCodes?: number;
   /** Text models run on the processor; everything else on the graphics card. */
@@ -36,6 +38,8 @@ const NAMES: [RegExp, string][] = [
   [/stable_audio/i, "Stable Audio 3 small SFX"],
   [/qwen_image_edit/i, "Qwen-Image-Edit 2511"],
   [/wan2\.2_i2v/i, "Wan 2.2 14B"],
+  [/trellis_2/i, "TRELLIS.2 4B"],
+  [/pixal3d/i, "Pixal3D"],
 ];
 /** The first folder with a match wins, so a run that also cuts out the background is named after what drew it. */
 const MAIN_DIRS = ["diffusion_models/", "checkpoints/", "background_removal/"];
@@ -47,10 +51,12 @@ export function mainModel(files: string[]): string {
 }
 
 /** What a run made, read from the graph that was sent and the files that came back. */
-export function runOutputs(graph: Graph, files: OutputFile[]): Pick<UsageRun, "images" | "audioSeconds" | "audioCodes"> {
-  const out: Pick<UsageRun, "images" | "audioSeconds" | "audioCodes"> = {};
+export function runOutputs(graph: Graph, files: OutputFile[]): Pick<UsageRun, "images" | "audioSeconds" | "audioCodes" | "models3d"> {
+  const out: Pick<UsageRun, "images" | "audioSeconds" | "audioCodes" | "models3d"> = {};
   const images = files.filter((f) => /\.(png|webp|jpe?g)$/i.test(f.filename)).length;
-  if (images) out.images = images;
+  const models3d = files.filter((f) => /\.glb$/i.test(f.filename)).length;
+  if (models3d) out.models3d = models3d;
+  else if (images) out.images = images;
   for (const n of Object.values(graph)) {
     const batch = Number(n.inputs.batch_size ?? 1) || 1;
     if (n.class_type === "EmptyLatentAudio" || n.class_type === "EmptyAceStep1.5LatentAudio") {
@@ -110,7 +116,7 @@ export function summarize(runs: UsageRun[], jobs: Job[], since: number | undefin
     const ok = list.filter((r) => r.ok);
     const warm = mean(ok.filter((r) => !r.cold).map((r) => r.seconds));
     const cold = mean(ok.filter((r) => r.cold).map((r) => r.seconds));
-    const sum = (k: "images" | "audioSeconds" | "audioCodes" | "tokensIn" | "tokensOut") => list.reduce((a, r) => a + (r.ok ? r[k] ?? 0 : 0), 0);
+    const sum = (k: "images" | "audioSeconds" | "audioCodes" | "models3d" | "tokensIn" | "tokensOut") => list.reduce((a, r) => a + (r.ok ? r[k] ?? 0 : 0), 0);
     return {
       model,
       device: list[0]!.device ?? "card",
@@ -125,6 +131,7 @@ export function summarize(runs: UsageRun[], jobs: Job[], since: number | undefin
       loadSeconds: warm !== undefined && cold !== undefined ? round(Math.max(0, cold - warm)) : undefined,
       images: sum("images"),
       audioSeconds: round(sum("audioSeconds")),
+      models3d: sum("models3d"),
       audioCodes: sum("audioCodes"),
       tokensIn: sum("tokensIn"),
       tokensOut: sum("tokensOut"),

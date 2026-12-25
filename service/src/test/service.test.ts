@@ -1,3 +1,4 @@
+import { printFile } from "../print.js";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
@@ -13,7 +14,7 @@ import { Access } from "../access.js";
 import { ImageRequest } from "../image.js";
 import type { Job } from "../jobs.js";
 import { startService } from "../main.js";
-import { FakeComfy } from "./fake-comfy.js";
+import { FakeComfy, glbFile } from "./fake-comfy.js";
 import { FakeLlm } from "./fake-llm.js";
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
@@ -82,7 +83,7 @@ beforeEach(async () => {
     await fs.mkdir(path.dirname(path.join(tmp, "models", m)), { recursive: true });
     await fs.writeFile(path.join(tmp, "models", m), m);
   }
-  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.maxActive = 0; comfy.prompts = []; llm.requests = []; llm.loaded = undefined;
+  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.emptyMesh = false; comfy.maxActive = 0; comfy.prompts = []; llm.requests = []; llm.loaded = undefined;
   svc = await startService(env());
 });
 afterEach(async () => {
@@ -188,6 +189,7 @@ describe("names", () => {
       expect((await call(c, "generate_map", worldMap({ name }))).isError, name).toBe(true);
       expect((await call(c, "generate_sound", { name, prompt: "clang", seconds: 1 })).isError, name).toBe(true);
       expect((await call(c, "generate_music", { name, prompt: "drums", seconds: 30 })).isError, name).toBe(true);
+      expect((await call(c, "generate_model", { name, kind: "prop", prompt: "an anvil" })).isError, name).toBe(true);
     }
     expect((await call(c, "asset_get", { name: "ok", version: "../v001" })).isError).toBe(true);
     await c.close();
@@ -1035,6 +1037,102 @@ describe("review", () => {
     expect(r.data.status).toBe("approved");
     const list = await call(c, "asset_list", { status: "approved" });
     expect(list.data[0].name).toBe("judge");
+    await c.close();
+  });
+});
+
+describe("3D models", () => {
+  const make = (c: Client, extra: Record<string, unknown>) => call(c, "generate_model", { name: "anvil", kind: "prop", ...extra });
+
+  it("draw every picture from the prompt first, then build the models", async () => {
+    const c = await connect();
+    const job = await waitJob(c, (await make(c, { prompt: "a rune anvil", detail: "low", count: 2, seed: 7 })).data.jobId);
+    expect(job.state).toBe("done");
+    const sent = comfy.prompts as any[];
+    expect(sent.map((g) => (g.save.class_type === "SaveGLB" ? "model" : "picture"))).toEqual(["picture", "picture", "model", "model"]);
+    expect(sent[0].prompt.inputs.text).toMatch(/^a rune anvil\. A single subject/);
+    expect(sent[3].structure.inputs.seed).toBe(8);
+    expect(sent[3].decimate.inputs.target_face_count).toBe(8000);
+    const a = await call(c, "asset_get", { name: "anvil", version: "v002" });
+    expect(a.data.record).toMatchObject({ type: "model", kind: "prop", seed: 8, mesh: { triangles: 2, vertices: 6, textureSize: 1024 } });
+    expect(a.data.record.files).toEqual(expect.arrayContaining(["model.glb", "views.webp", "picture.png", "workflow.json", "workflow-picture.json"]));
+    expect(a.data.record.models.map((m: any) => m.file)).toEqual(expect.arrayContaining(["diffusion_models/trellis_2_int8_convrot.safetensors", "clip_vision/dino_v3_vit_l.safetensors", "diffusion_models/flux-2-klein-4b-fp8.safetensors"]));
+    const side = await sharp(Buffer.from(a.content.find((x) => x.type === "image")!.data, "base64")).metadata();
+    expect(side.width! / side.height!).toBe(4);
+    const card = await sharp(Buffer.from(await (await fetch(`${base()}/api/assets/anvil/v002/preview`, { headers: auth })).arrayBuffer())).metadata();
+    expect(card.width).toBe(card.height);
+    expect((await fetch(`${base()}/files/anvil/v002/model.glb`, { headers: auth })).headers.get("content-type")).toBe("model/gltf-binary");
+    const usage: any = await (await fetch(`${base()}/api/usage?days=1`, { headers: auth })).json();
+    expect(usage.models.find((m: any) => m.model === "TRELLIS.2 4B")).toMatchObject({ models3d: 2, images: 0 });
+    await c.close();
+  });
+
+  it("start from a library picture, with Pixal3D when asked", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("teo"))).data.jobId);
+    const res = await fetch(`${base()}/api/jobs/model`, { method: "POST", headers: auth, body: JSON.stringify({ name: "teo-3d", kind: "character", picture: "teo@v001", model: "pixal3d", triangles: 5000 }) });
+    expect(res.status).toBe(202);
+    expect((await waitJob(c, ((await res.json()) as any).id)).state).toBe("done");
+    expect(comfy.prompts.length).toBe(2);
+    expect((comfy.prompts[1] as any).decimate.inputs.target_face_count).toBe(5000);
+    const { record } = (await call(c, "asset_get", { name: "teo-3d", version: "v001" })).data;
+    expect(record.references[0].id).toBe("teo@v001");
+    expect(record.models.map((m: any) => m.file)).toEqual(expect.arrayContaining(["diffusion_models/pixal3d_int8_convrot.safetensors", "geometry_estimation/moge_2_vitl_normal_fp16.safetensors"]));
+    await c.close();
+  });
+
+  it("step down to a coarser shape when a fine one doesn't fit on the card", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("teo"))).data.jobId);
+    comfy.oomTimes = 2;
+    expect((await waitJob(c, (await make(c, { picture: "teo@v001", detail: "high" })).data.jobId)).state).toBe("done");
+    expect((comfy.prompts.slice(1) as any[]).map((g) => g.remesh.inputs.resolution)).toEqual([768, 768, 512]);
+    comfy.oomTimes = 2;
+    expect((await waitJob(c, (await make(c, { picture: "teo@v001" })).data.jobId)).error).toMatch(/more memory than the graphics card has/);
+    await c.close();
+  });
+
+  it("become print files that stand on the plate, and say when the shape has holes or loose pieces", async () => {
+    // Two boxes side by side, 2 high in the model's own units, with Y up.
+    const box = (x: number) => {
+      const p = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [x + (i & 1), 2 * ((i >> 1) & 1), (i >> 2) & 1]);
+      return [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]].map((t) => t.flatMap((i) => p[i]!));
+    };
+    const one = printFile(glbFile(box(0)), 80);
+    expect(one.info).toEqual({ widthMm: 40, depthMm: 40, heightMm: 80, triangles: 12, closed: true, openEdges: 0, pieces: 1, hollows: 0 });
+    expect(one.stl.length).toBe(84 + 12 * 50);
+    const z: number[] = [], up: number[] = [];
+    for (let n = 0; n < 12; n++) for (let k = 0; k < 3; k++) {
+      z.push(one.stl.readFloatLE(84 + n * 50 + 12 + k * 12 + 8));
+      if (z.at(-1) === 80 && k === 2 && z.slice(-3).every((v) => v === 80)) up.push(one.stl.readFloatLE(84 + n * 50 + 8));
+    }
+    expect([Math.min(...z), Math.max(...z)]).toEqual([0, 80]);
+    expect(up).toEqual([1, 1]);
+    expect(printFile(glbFile(box(0).slice(1)), 80).info).toMatchObject({ closed: false, openEdges: 3 });
+    expect(printFile(glbFile([...box(0), ...box(3)]), 80).info).toMatchObject({ closed: true, pieces: 2, hollows: 0 });
+    const inside = box(0).map((t) => { const s = t.map((v, i) => v / 2 + [0.25, 0.5, 0.25][i % 3]!); return [...s.slice(3, 6), ...s.slice(0, 3), ...s.slice(6)]; });
+    expect(printFile(glbFile([...box(0), ...inside]), 80).info).toMatchObject({ closed: true, pieces: 1, hollows: 1 });
+
+    const c = await connect();
+    await waitJob(c, (await make(c, { prompt: "a rune anvil", detail: "print" })).data.jobId);
+    expect((comfy.prompts[0] as any).prompt.inputs.text).toMatch(/flat round base/);
+    const { data } = await call(c, "model_print", { name: "anvil", version: "v001", heightMm: 60 });
+    expect(data.info.heightMm).toBe(60);
+    expect(data.warnings[0]).toMatch(/holes/);
+    const res = await fetch(`${base()}/api/assets/anvil/v001/print.stl?height=60`, { headers: auth });
+    expect(res.headers.get("content-type")).toBe("model/stl");
+    expect((await res.arrayBuffer()).byteLength).toBe(84 + data.info.triangles * 50);
+    expect((await fetch(`${base()}/api/assets/anvil/v001/print.stl?height=0`, { headers: auth })).status).toBe(400);
+    await c.close();
+  });
+
+  it("need one starting point and the model files, and fail plainly when nothing comes out", async () => {
+    const c = await connect();
+    for (const extra of [{}, { prompt: "an anvil", picture: "teo@v001" }]) expect((await make(c, extra)).data).toMatch(/either a prompt or a picture/);
+    comfy.emptyMesh = true;
+    expect((await waitJob(c, (await make(c, { prompt: "an anvil" })).data.jobId)).error).toMatch(/came out empty/);
+    await fs.rm(path.join(tmp, "models/diffusion_models/trellis_2_int8_convrot.safetensors"));
+    expect((await make(c, { prompt: "an anvil" })).data).toMatch(/make models-3d/);
     await c.close();
   });
 });

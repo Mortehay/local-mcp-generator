@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { JobContext } from "./jobs.js";
 import type { ChatMessage, Llm } from "./llm.js";
 import { LORE_KINDS, type Lore } from "./lore.js";
-import { type AssetType, Name } from "./names.js";
+import { ASSET_TYPES, type AssetType, Name } from "./names.js";
 
 /** Fields every generate_* request has for letting the text model write its prompts. */
 export const imagineFields = {
@@ -29,6 +29,13 @@ const GUIDES: Record<AssetType, { max: number; guide: string }> = {
       "(parchment, ink, stains), weather, colour mood and atmosphere. Do not list places or their positions: they come from a layout. " +
       "Do not name an art style. No writing, names or labels on the map.",
   },
+  model: {
+    max: 1000,
+    guide:
+      "Write one paragraph of 40 to 80 words describing a single object or figure that will become a 3D model: its overall shape, its parts, " +
+      "what each part is made of, colours and wear. Solid, connected shapes only: no smoke, fire, hair-thin wires, ground or surroundings, " +
+      "no light or mood, no action. No writing, letters or logos.",
+  },
   sound: {
     max: 1000,
     guide:
@@ -44,7 +51,7 @@ const GUIDES: Record<AssetType, { max: number; guide: string }> = {
 };
 
 export const ExpandRequest = z.object({
-  type: z.enum(["image", "map", "sound", "music"]),
+  type: z.enum(ASSET_TYPES),
   prompt: z.string().min(3).max(1000).describe("The short idea, e.g. 'goblin mechanic fixing a cart'"),
   kind: z.string().max(32).optional().describe("Image or map kind, e.g. creature or world, to fit the description to it"),
   count: z.number().int().min(1).max(3).default(1).describe("How many different long prompts to write"),

@@ -9,6 +9,8 @@ export class FakeComfy {
   oomTimes = 0;
   /** When set, audio jobs return this many seconds instead of what the graph asked for. */
   audioSeconds?: number;
+  /** When set, 3D jobs return a file without triangles. */
+  emptyMesh = false;
   active = 0;
   maxActive = 0;
   prompts: Record<string, unknown>[] = [];
@@ -99,6 +101,20 @@ export class FakeComfy {
       this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs: { save: { audio: [{ filename, subfolder: "", type: "output" }] } } };
       return;
     }
+    const glbSave = Object.values(prompt).find((n: any) => n.class_type === "SaveGLB") as any;
+    if (glbSave) {
+      const file = (node: any, ext: string) => `${String(node.inputs.filename_prefix).replace(/\//g, "_")}_00001_.${ext}`;
+      const glb = file(glbSave, "glb"), views = file(Object.values(prompt).find((n: any) => n.class_type === "SaveImage"), "png");
+      this.images.set(glb, glbFile(this.emptyMesh ? [] : [[0, 0, 0, 1, 0, 0, 0, 1, 0], [1, 0, 0, 1, 1, 0, 0, 1, 0]]));
+      const images = [];
+      for (let i = 0; i < 4; i++) {
+        const filename = views.replace("00001", `0000${i + 1}`);
+        this.images.set(filename, await sharp({ create: { width: 768, height: 768, channels: 3, background: { r: 60 * i, g: 90, b: 90 } } }).png().toBuffer());
+        images.push({ filename, subfolder: "", type: "output" });
+      }
+      this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs: { save: { "3d": [{ filename: glb, subfolder: "", type: "output" }] }, views: { images } } };
+      return;
+    }
     const video = Object.values(prompt).find((n: any) => n.class_type === "WanFirstLastFrameToVideo") as any;
     const saves = Object.values(prompt).filter((n: any) => n.class_type === "SaveImage") as any[];
     if (video || saves.length > 1) {
@@ -127,6 +143,19 @@ export class FakeComfy {
     this.images.set(filename, img);
     this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs: { save: { images: [{ filename, subfolder: "", type: "output" }] } } };
   }
+}
+
+/** A GLB with one mesh; every triangle is nine numbers. */
+export function glbFile(triangles: number[][]): Buffer {
+  const points = Buffer.alloc(triangles.length * 36);
+  triangles.flat().forEach((v, i) => points.writeFloatLE(v, i * 4));
+  const doc = JSON.stringify({ asset: { version: "2.0" }, bufferViews: [{ buffer: 0, byteLength: points.length }],
+    accessors: [{ bufferView: 0, componentType: 5126, type: "VEC3", count: triangles.length * 3 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }] });
+  const json = Buffer.from(doc.padEnd(Math.ceil(doc.length / 4) * 4));
+  const head = Buffer.alloc(20), binary = Buffer.alloc(8);
+  head.write("glTF", 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + json.length + points.length, 8); head.writeUInt32LE(json.length, 12); head.write("JSON", 16);
+  binary.writeUInt32LE(points.length, 0); binary.write("BIN\0", 4, "latin1");
+  return Buffer.concat([head, json, binary, points]);
 }
 
 /** Stereo 44.1 kHz WAV: 0.1 s silence, a 220 Hz tone with a little noise, 0.2 s silence. */

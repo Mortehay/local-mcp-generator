@@ -2,7 +2,7 @@
 
 # Forge Assets
 
-A local service that makes art and sound for *Forge & Fender: Dark Realm Car Service*. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
+A local service that makes art, 3D models and sound for *Forge & Fender: Dark Realm Car Service*. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
 
 Everything runs in Docker. Nothing is installed on the host apart from Docker and the NVIDIA container toolkit.
 
@@ -89,6 +89,8 @@ Generating takes minutes, so the generate tools answer at once with a job id. Cl
 | | `generate_map` | A map without writing, from a layout of areas, paths and places. |
 | | `generate_sound` | A sound effect, 0.2–30 s, optionally a seamless loop. |
 | | `generate_music` | An instrumental track, 10–240 s, with key and tempo, optionally a loop cut to whole bars. |
+| | `generate_model` | A textured 3D model (GLB) from a prompt or from a library picture, for the game or for a 3D printer. |
+| | `model_print` | Any 3D model as an STL for a 3D printer, at a height in millimetres, with a check for holes and loose pieces. |
 | | `asset_mirror` | The next version of an image as a left-right flip, in about a second. |
 | Prompts and lore | `expand_prompt` | Turns a short idea into 1–3 detailed prompts to pick from. Nothing is queued. |
 | | `lore_list`, `lore_get`, `lore_write` | Read and store the game's world: places, characters, factions, stories. |
@@ -110,6 +112,7 @@ What to ask Claude, for example (many more, for every part of the service, in [d
 - *"Generate a creature named rivet-beetle: a dog-sized beetle of riveted brass plates, facing left, transparent background. Show me the preview."*
 - *"Give me three long prompts for a rusty steam truck, then make two versions of the one I pick."*
 - *"Make a 60 s calm garage loop at 90 bpm."*
+- *"Make a 3D model named grimli-3d from grimli@v001."*
 - *"Make a sprite set from grimli@v001, walking south-east."* Claude draws the view first and waits for your approval before animating it.
 
 ## What it makes
@@ -120,6 +123,7 @@ What to ask Claude, for example (many more, for every part of the service, in [d
 | `generate_map` | world, region and hunt-path maps from a layout | `final.webp`, `overlay.png`, `guide.png`, `layout.json` |
 | `generate_sound` | sound effects, 0.2–30 s, optional loop | `final.webm` (Opus), `final.m4a` (AAC), `original.flac`, `waveform.png` |
 | `generate_music` | instrumental music, 10–240 s, optional loop | the same, plus `loop-test.webm` for loops |
+| `generate_model` | 3D models of props, vehicles, buildings, characters and creatures | `model.glb`, `views.webp` (four sides), `picture.png` it was made from |
 
 Time per version on the RTX 3060, measured 2026-12-23. Only one model family fits on the card at a time. So the first job after a different type waits for its models to load.
 
@@ -131,10 +135,34 @@ Time per version on the RTX 3060, measured 2026-12-23. Only one model family fit
 | Sound effect | 1–2 s | 13–21 s |
 | Music, 60–90 s | 21–36 s | 55–75 s |
 | Music, 240 s | 78 s | not measured |
+| 3D model from a picture, detail game (measured 2026-12-25) | 1.5 min for a slim figure, 5 min for a bulky object | not measured separately |
+| 3D model from a prompt, detail game, bulky object | not measured | 6 min |
+| 3D model from a prompt, detail print, bulky object | not measured | 11 min |
 
 A job with transparent backgrounds makes all its versions first, then removes the backgrounds. The removal model pushes the image model off the card, so that swap now happens once per job instead of once per version. For example, 4 transparent versions took 37 s in all. The next image job then waits about 60 s for the image model to load again.
 
 `asset_mirror` makes the next version of an image as a left-right flip, for example to turn a figure that faces right into one that faces left. It takes about a second and doesn't use the graphics card. The web page has a Mirror button for the same thing.
+
+### 3D models
+
+A picture becomes a 3D model you can turn around, with colours, metal, roughness and fine surface detail in its textures. The **3D** tab and `generate_model` do the same things.
+
+- **From a prompt:** FLUX.2 draws the object on a plain background, then a 3D model is built from that picture. **From a picture:** any library image or uploaded one with a single whole subject. To keep a look you like, get the picture approved first, then use it.
+- **Two models** to choose from: TRELLIS.2 (the default) turns the subject to face straight ahead. Pixal3D keeps closer to the picture's colours, but the model stays turned the way the picture shows it. Try the other one when a result isn't good enough. `make models-3d` downloads both (16 GB).
+- **Detail:**
+
+| Detail | Triangles, at most | Textures | For |
+|---|---|---|---|
+| low | 8,000 | 1024 px | small or distant things |
+| game (default) | 30,000 | 2048 px | normal use in a game |
+| high | 150,000 | 4096 px | close-ups |
+| print | 200,000 | 2048 px | a 3D printer; a prompt is drawn with thick parts and a flat base |
+
+- The file is a GLB: one mesh, Y up, about 1 unit in size. Three.js, Babylon.js, Godot, Unity, Unreal and Blender open it.
+- **Bulky shapes need more time and card memory** than slim ones. If detail high or print doesn't fit on the card, the job builds the shape again less finely instead of failing.
+- **Limits:** sides the picture doesn't show are guessed, and colours there can be wrong. The model has no skeleton and no animation. Thin or see-through things, such as wires, smoke and glass, come out badly.
+
+**3D printing.** Open any 3D model and press **Download STL** with the height you want, or ask Claude (`model_print`). The STL is in millimetres, upright, standing on the plate. The page says how big it is, whether it has holes, whether it is in one piece, and whether there are hollow spaces inside. STL has no colour. Overhangs such as arms still need supports: turn them on in your slicer.
 
 ### Sprites
 
@@ -234,7 +262,7 @@ The web page's **Queue** tab draws the queue as a live timeline:
 - below it, a table of what is running and waiting now.
 
 The **Usage** tab sums up the card's work for the last day, week, month or everything logged:
-- **Per model:** runs, card time, the average run, how often the model had to load and the time that cost, and what it made: images, seconds of audio, audio codes, and for the text models the tokens they read and wrote. Text-model time is processor time and isn't counted in card time.
+- **Per model:** runs, card time, the average run, how often the model had to load and the time that cost, and what it made: images, 3D models, seconds of audio, audio codes, and for the text models the tokens they read and wrote. Text-model time is processor time and isn't counted in card time.
 - **Per computer:** jobs, results, card time and the time spent waiting.
 - **Per day:** card time, as a chart by model.
 
@@ -258,13 +286,14 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | `data/forge/usage.jsonl` | One line per ComfyUI run, for the Usage tab | no |
 | `data/forge/access.json` | Addresses and names added in the Admin tab | no |
 | `data/forge/lore/` | Lore entries, one JSON file each; older texts in `history/` | no |
-| `data/comfyui/models/` | Models, about 26 GB, downloadable again | no |
+| `data/comfyui/models/` | Models, about 26 GB, plus 69 GB for sprites and 16 GB for 3D; downloadable again | no |
 | `data/llm/models/` | The two text models, 22.7 GB | no |
 
-**House style.** Unless a request turns it off, the style texts are added to every prompt:
+**House style.** Unless a request turns it off, the style texts are added to prompts:
 - [config/house-style.txt](config/house-style.txt) for all images;
 - [config/house-style-figures.txt](config/house-style-figures.txt) for creatures and characters;
-- [config/house-style-maps.txt](config/house-style-maps.txt) for maps.
+- [config/house-style-maps.txt](config/house-style-maps.txt) for maps;
+- [config/house-style-3d.txt](config/house-style-3d.txt), on its own, for the pictures drawn for 3D models.
 
 The service reads them at each job, so edits take effect without a restart.
 
@@ -290,11 +319,15 @@ This project's own code is under the MIT licence; see [LICENSE](LICENSE). The mo
 |---|---|---|
 | FLUX.2 klein 4B fp8, Qwen3 4B encoder, FLUX.2 VAE | images, maps | Apache 2.0 |
 | BiRefNet | transparent backgrounds | MIT |
+| TRELLIS.2 4B (Microsoft), Pixal3D (Tencent ARC), MoGe-2 | 3D models | MIT |
+| DINOv3 (Meta), inside both 3D models | reads the picture | DINOv3 License |
 | ACE-Step 1.5 turbo | music | MIT |
 | Stable Audio 3 small-sfx, T5Gemma encoder | sound effects | Stability AI Community Licence, Gemma terms |
 | Qwen3-VL 8B Instruct, Q4_K_M by Unsloth | long prompts | Apache 2.0 |
 | Qwen3.6 35B-A3B, UD-IQ4_XS by Unsloth | lore | Apache 2.0 |
 | llama.cpp server | runs the text models | MIT |
+
+The DINOv3 licence allows selling what you make with it. It forbids military and weapons use, and asks you to pass the licence on if you give the model file itself to others.
 
 Sound effects carry obligations when the game ships:
 - show "Powered by Stability AI";

@@ -57,6 +57,8 @@ export function modelFiles(graph: Graph): string[] {
     VAELoader: ["vae_name", "vae"],
     LoraLoaderModelOnly: ["lora_name", "loras"],
     CheckpointLoaderSimple: ["ckpt_name", "checkpoints"],
+    CLIPVisionLoader: ["clip_name", "clip_vision"],
+    LoadMoGeModel: ["model_name", "geometry_estimation"],
     LoadBackgroundRemovalModel: ["bg_removal_name", "background_removal"],
   };
   const out = new Set<string>();

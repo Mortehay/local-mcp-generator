@@ -31,6 +31,7 @@
         <button role="tab" data-tab="actions" aria-selected="false">Actions</button>
         <button role="tab" data-tab="history" aria-selected="false">History</button>
         <button role="tab" data-tab="library" aria-selected="false">Library</button>
+        <button role="tab" data-tab="models" aria-selected="false">3D</button>
         <button role="tab" data-tab="sprites" aria-selected="false">Sprites</button>
         <button role="tab" data-tab="lore" aria-selected="false">Lore</button>
         <button role="tab" data-tab="usage" aria-selected="false">Usage</button>
@@ -234,13 +235,54 @@
       <section id="tab-library" class="tab" hidden>
         <div class="bar">
           <h2>Library</h2>
-          <select id="lib-type" aria-label="Type"><option value="">all types</option><option>image</option><option>map</option><option>sound</option><option>music</option></select>
+          <select id="lib-type" aria-label="Type"><option value="">all types</option><option>image</option><option>map</option><option>sound</option><option>music</option><option value="model">3D model</option></select>
           <select id="lib-status" aria-label="Status"><option value="">any status</option><option>new</option><option>approved</option><option>rejected</option></select>
           <input id="lib-search" type="search" placeholder="search names and prompts" aria-label="Search names and prompts">
         </div>
         <div id="grid" class="grid"></div>
         <div id="lib-pages" class="pages"></div>
       </section>
+      <section id="tab-models" class="tab" hidden>
+        <form id="model-form" class="form">
+          <h2>New 3D model</h2>
+          <fieldset class="from"><legend>Start from</legend>
+            <label class="check"><input type="radio" name="from" value="prompt" checked> A prompt</label>
+            <label class="check"><input type="radio" name="from" value="picture"> A picture</label>
+          </fieldset>
+          <div class="row">
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="57" placeholder="rune-anvil"></label>
+            <label>Kind <select name="kind"><option>prop</option><option>vehicle</option><option>building</option><option>character</option><option>creature</option></select></label>
+          </div>
+          <div id="model-from-prompt">
+            <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="3" placeholder="a squat iron anvil bolted to a tree stump, brass rune inlays on its sides"></textarea></label>
+            <label>Leave out <input name="avoid" maxlength="500" placeholder="optional: chains, hammer"></label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> House style for 3D</label>
+          </div>
+          <div id="model-from-picture" class="source-pick" hidden>
+            <div id="model-picture" class="source-pic"><span class="hint">No picture yet</span></div>
+            <div>
+              <button id="model-choose" type="button" class="secondary">Choose from the library</button>
+              <label>Or upload one <input name="file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+              <p id="model-picture-name" class="hint" role="status">One whole subject, nothing cut off, plain background.</p>
+            </div>
+          </div>
+          <div class="row">
+            <label class="wide">Model <select name="model"><option value="trellis2">TRELLIS.2: faces straight ahead</option><option value="pixal3d">Pixal3D: closer to the picture</option></select></label>
+            <label class="wide">Detail <select name="detail"><option value="low">low: 8,000 triangles, 1K</option><option value="game" selected>game: 30,000 triangles, 2K</option><option value="high">high: 150,000 triangles, 4K</option><option value="print">3D printer: 200,000 triangles, thick parts, flat base</option></select></label>
+            <label>Triangles <input name="triangles" type="number" min="500" max="500000" placeholder="from detail"></label>
+            <label>Count <input name="count" type="number" min="1" max="4" value="1"></label>
+            <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
+          </div>
+          <p class="hint">From a prompt, the picture is drawn first and then turned into 3D. Sides the picture doesn't show are guessed. The result is a GLB file without a skeleton or animation. For a 3D printer, open the finished model and download it as STL at the height you want.</p>
+          <button type="submit">Generate</button>
+          <p class="result" role="status"></p>
+        </form>
+        <div id="model-jobs" role="status"></div>
+        <div class="bar"><h2>3D models</h2><input id="model-search" type="search" placeholder="search names and prompts" aria-label="Search names and prompts"></div>
+        <div id="model-grid" class="grid"></div>
+        <div id="model-pages" class="pages"></div>
+      </section>
+
       <section id="tab-sprites" class="tab" hidden>
         <div class="bar"><h2>Sprites</h2><button id="sprite-new" class="secondary">New sprite set</button></div>
         <div class="lore">
@@ -357,14 +399,14 @@
         </tr></thead><tbody id="model-guide">
           <tr data-model="FLUX.2 klein 4B">
             <th scope="row">FLUX.2 klein 4B<div class="hint">on the graphics card</div></th>
-            <td>Draws every picture: characters, props, icons, backgrounds and maps. It can follow up to 4 reference pictures.</td>
+            <td>Draws every picture: characters, props, icons, backgrounds and maps, and the picture a 3D model is built from. It can follow up to 4 reference pictures.</td>
             <td>Generate tab, <code>generate_image</code>, <code>generate_map</code></td>
             <td>Change an existing picture from an instruction, such as a new colour or background. It is weak at writing text in pictures.</td>
           </tr>
           <tr data-model="BiRefNet">
             <th scope="row">BiRefNet<div class="hint">on the graphics card</div></th>
-            <td>Cuts the figure out of its background, for transparent pictures and sprites.</td>
-            <td>The transparent background option on an image, and every sprite</td>
+            <td>Cuts the figure out of its background, for transparent pictures, sprites and 3D models.</td>
+            <td>The transparent background option on an image, every sprite and every 3D model</td>
             <td>Cut out any photo or picture. It can't draw.</td>
           </tr>
           <tr data-model="Qwen-Image-Edit 2511">
@@ -378,6 +420,18 @@
             <td>Turns an approved view into a short clip. The sprite frames are picked from that clip.</td>
             <td>Sprites tab, <code>sprite_animate</code></td>
             <td>Short silent clips from any picture, such as moving backgrounds or story scenes.</td>
+          </tr>
+          <tr data-model="TRELLIS.2 4B">
+            <th scope="row">TRELLIS.2 4B<div class="hint">on the graphics card</div></th>
+            <td>Turns one picture into a 3D model with colours, metal and roughness. From a prompt, FLUX.2 draws that picture first.</td>
+            <td>3D tab, <code>generate_model</code></td>
+            <td>Put new colours on a 3D shape you already have. It can't add a skeleton or animation.</td>
+          </tr>
+          <tr data-model="Pixal3D">
+            <th scope="row">Pixal3D<div class="hint">on the graphics card</div></th>
+            <td>Does the same job as TRELLIS.2 but stays closer to the colours of the picture. The model stays turned the way the picture shows it, while TRELLIS.2 turns it to face straight ahead.</td>
+            <td>3D tab with Pixal3D chosen, <code>generate_model</code></td>
+            <td>Build one model from pictures of several sides.</td>
           </tr>
           <tr data-model="Stable Audio 3 small SFX">
             <th scope="row">Stable Audio 3 small SFX<div class="hint">on the graphics card</div></th>
@@ -393,7 +447,7 @@
           </tr>
           <tr data-model="Qwen3-VL 8B">
             <th scope="row">Qwen3-VL 8B<div class="hint">on the processor</div></th>
-            <td>Turns a short idea into detailed prompts for pictures, maps, sounds and music.</td>
+            <td>Turns a short idea into detailed prompts for pictures, maps, sounds, music and 3D models.</td>
             <td>Expand button, “Imagine a new prompt”, <code>expand_prompt</code></td>
             <td>Describe pictures, answer questions about them and read text in them. Here it only gets text.</td>
           </tr>

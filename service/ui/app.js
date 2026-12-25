@@ -90,6 +90,7 @@ function show(name) {
   if (name === "queue") loadTimeline();
   if (name === "actions") loadActions();
   if (name === "usage") loadUsage();
+  if (name === "models") loadModels();
   if (name === "sprites") loadSprites();
   if (name === "lore") loadLore();
   if (name === "admin") loadAdmin();
@@ -115,7 +116,7 @@ async function loadStatus() {
 const imagineOptions = (f) => ({ imagine: f.get("imagine") === "on", useLore: f.get("useLore") === "on" });
 
 /** Under each prompt: Expand shows long prompts to pick from; Imagine lets the job write one per version. */
-for (const [id, type] of [["#image-form", "image"], ["#map-form", "map"], ["#sound-form", "sound"], ["#music-form", "music"]]) {
+for (const [id, type] of [["#image-form", "image"], ["#map-form", "map"], ["#sound-form", "sound"], ["#music-form", "music"], ["#model-form", "model"]]) {
   const form = $(id);
   const prompt = form.querySelector("[name=prompt]");
   const count = h("select", { "aria-label": "How many long prompts" }, h("option", {}, "1"), h("option", { selected: true }, "2"), h("option", {}, "3"));
@@ -341,29 +342,145 @@ const actPages = pager("act", loadActions);
 for (const id of ["#act-hours", "#act-source"]) $(id).addEventListener("change", actPages.first);
 
 // ---- library ----
+const libraryCard = (v) => h("button", { class: "card", onclick: () => openAsset(v.name, v.version) },
+    h("div", { class: "pic" }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`)),
+    h("div", { class: "meta" }, h("strong", {}, `${v.name}@${v.version}`), `${v.kind} · `, h("span", { class: `badge ${v.status}` }, v.status), h("div", { class: "hint" }, when(v.createdAt))),
+  );
 async function loadLibrary() {
   const data = await libPages.fetch("/api/library", { type: $("#lib-type").value, status: $("#lib-status").value });
   if (!data) return;
-  const cards = data.versions.map((v) => h("button", { class: "card", onclick: () => openAsset(v.name, v.version) },
-    h("div", { class: "pic" }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`)),
-    h("div", { class: "meta" }, h("strong", {}, `${v.name}@${v.version}`), `${v.kind} · `, h("span", { class: `badge ${v.status}` }, v.status), h("div", { class: "hint" }, when(v.createdAt))),
-  ));
+  const cards = data.versions.map(libraryCard);
   $("#grid").replaceChildren(...(cards.length ? cards : [h("p", { class: "empty" }, libPages.searching() ? "Nothing matches the search." : "Nothing here yet.")]));
 }
 const libPages = pager("lib", loadLibrary);
 for (const id of ["#lib-type", "#lib-status"]) $(id).addEventListener("change", libPages.first);
 
+// ---- 3D models ----
+let viewer, viewerTurn = 0, modelPicture = "", modelUploadUrl = "", modelTimer;
+function closeViewer() { viewerTurn++; viewer?.dispose(); viewer = undefined; }
+$("#detail").addEventListener("close", closeViewer);
+
+/** The model to turn around, with the rendered sides and the picture it came from a click away. */
+function modelPane(name, version) {
+  const stage = h("div", { class: "stage" });
+  const still = (file) => () => { closeViewer(); stage.replaceChildren(img(filePath(name, version, file), `${name}@${version} ${file}`)); };
+  const turnable = (look) => async () => {
+    if (viewer) return viewer.look(look);
+    const mine = ++viewerTurn;
+    stage.replaceChildren(h("p", { class: "hint", role: "status" }, "Loading the 3D model…"));
+    try {
+      const [{ showModel }, glb] = await Promise.all([import("/ui/viewer.js"), api(filePath(name, version, "model.glb")).then((r) => r.arrayBuffer())]);
+      if (mine !== viewerTurn) return;
+      const made = await showModel(stage, glb, `${name}@${version} in 3D`);
+      if (mine !== viewerTurn) return made.dispose();
+      viewer = made;
+      viewer.look(look);
+    } catch (e) {
+      if (mine === viewerTurn) stage.replaceChildren(h("p", { class: "error" }, `The 3D view didn't open: ${e.message}`), img(filePath(name, version, "views.webp"), `${name}@${version} from four sides`));
+    }
+  };
+  const views = [["Colour", turnable("colour")], ["Shape only", turnable("shape")], ["Triangles", turnable("triangles")], ["Four sides", still("views.webp")], ["Source picture", still("picture.png")]]
+    .map(([label, open]) => h("button", { class: "small secondary", "aria-pressed": "false", onclick: (e) => { for (const b of views) b.setAttribute("aria-pressed", String(b === e.currentTarget)); open(); } }, label));
+  queueMicrotask(() => views[0].click());
+  return h("div", { class: "model-pane" }, h("div", { class: "views" }, views, h("button", { class: "small secondary", onclick: () => viewer?.reset() }, "Reset view")),
+    stage, h("p", { class: "hint" }, "Drag to turn, scroll or pinch to zoom."));
+}
+/** Checks the shape at a height in millimetres, then downloads it as STL. */
+function printBox(name, version) {
+  const height = h("input", { type: "number", min: 10, max: 1000, step: "any", value: 80, required: true });
+  const out = h("p", { class: "result", role: "status" });
+  const button = h("button", { type: "submit", class: "secondary" }, "Download STL");
+  return h("form", { class: "print", onsubmit: async (e) => {
+    e.preventDefault();
+    out.className = "result"; out.textContent = "Preparing the file…"; button.disabled = true;
+    try {
+      const path = `/api/assets/${name}/${version}/print`, q = `?height=${height.value}`;
+      const { info, warnings } = await json(path + q);
+      await download(`${path}.stl${q}`, `${name}-${version}-${height.value}mm.stl`);
+      out.textContent = [`${info.widthMm} × ${info.depthMm} × ${info.heightMm} mm, ${info.closed ? "no holes" : "has holes"}.`, ...warnings].join(" ");
+    } catch (err) { out.className = "result bad"; out.textContent = err.message; } finally { button.disabled = false; }
+  } }, h("h3", {}, "3D printer"), h("div", { class: "row" }, h("label", {}, "Height, mm ", height), button), out);
+}
+
+const modelForm = $("#model-form");
+function drawModelForm() {
+  const fromPicture = modelForm.elements.from.value === "picture";
+  $("#model-from-prompt").hidden = fromPicture; $("#model-from-picture").hidden = !fromPicture;
+  for (const el of $("#model-from-prompt").querySelectorAll("textarea, input")) el.disabled = fromPicture;
+}
+for (const el of modelForm.elements.from) el.addEventListener("change", drawModelForm);
+function showModelPicture(picture, text) {
+  $("#model-picture").replaceChildren(picture || h("span", { class: "hint" }, "No picture yet"));
+  $("#model-picture-name").textContent = text || "One whole subject, nothing cut off, plain background.";
+}
+function chooseModelPicture(name, version) {
+  modelPicture = `${name}@${version}`;
+  modelForm.elements.file.value = "";
+  showModelPicture(img(`/api/assets/${name}/${version}/preview`, modelPicture), `Chosen: ${modelPicture}`);
+}
+function modelFrom(name, version) {
+  $("#detail").close();
+  show("models");
+  modelForm.elements.from.value = "picture"; drawModelForm();
+  chooseModelPicture(name, version);
+  modelForm.scrollIntoView();
+}
+$("#model-choose").addEventListener("click", () => choosePicture("Choose a picture to turn into 3D", modelPicture, chooseModelPicture));
+modelForm.elements.file.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  URL.revokeObjectURL(modelUploadUrl);
+  modelPicture = "";
+  if (!file) return showModelPicture();
+  modelUploadUrl = URL.createObjectURL(file);
+  showModelPicture(h("img", { src: modelUploadUrl, alt: file.name }), `To upload: ${file.name}`);
+});
+modelForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(modelForm), out = modelForm.querySelector(".result"), button = modelForm.querySelector("[type=submit]");
+  out.className = "result"; out.textContent = "Submitting…"; button.disabled = true;
+  try {
+    const body = { name: f.get("name"), kind: f.get("kind"), model: f.get("model"), detail: f.get("detail"), count: Number(f.get("count") || 1) };
+    if (f.get("seed")) body.seed = Number(f.get("seed"));
+    if (f.get("triangles")) body.triangles = Number(f.get("triangles"));
+    if (f.get("from") === "picture") {
+      if (f.get("file")?.size) modelPicture = (await json(`/references/${encodeURIComponent(`${body.name}-source`)}`, { method: "PUT", body: f.get("file") })).name;
+      if (!modelPicture) throw new Error("Choose a picture from the library, or upload one.");
+      body.picture = modelPicture;
+    } else {
+      Object.assign(body, { prompt: f.get("prompt"), useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f) });
+      if (f.get("avoid")) body.avoid = f.get("avoid");
+    }
+    const job = await postJson("/api/jobs/model", body);
+    out.textContent = `Queued (seed ${job.request.seed}). It shows up below when it is done.`;
+    loadModels();
+  } catch (err) { out.className = "result bad"; out.textContent = err.message; } finally { button.disabled = false; }
+});
+
+async function loadModels() {
+  clearTimeout(modelTimer);
+  const [page, running] = await Promise.all([modelPages.fetch("/api/library", { type: "model" }), json("/api/jobs").catch(() => [])]);
+  const jobs = running.filter((j) => j.type === "model");
+  const active = jobs.filter((j) => isActive(j));
+  const failed = jobs[0]?.state === "failed" ? [jobs[0]] : [];
+  $("#model-jobs").replaceChildren(...[...active, ...failed].map((j) => h("p", { class: j.error ? "error" : "hint" }, h("strong", {}, j.request.name), ` · ${j.error || waitText(j) || j.progress.step}`)));
+  if (page) $("#model-grid").replaceChildren(...(page.versions.length ? page.versions.map(libraryCard) : [h("p", { class: "empty" }, modelPages.searching() ? "Nothing matches the search." : "No 3D models yet.")]));
+  if (tab === "models") modelTimer = setTimeout(loadModels, active.length ? 3000 : 15000);
+}
+const modelPages = pager("model", loadModels);
+
 // ---- detail ----
 async function openAsset(name, version) {
   const body = $("#detail-body");
+  closeViewer();
   body.replaceChildren(h("p", {}, "Loading…"));
-  $("#detail").showModal();
+  if (!$("#detail").open) $("#detail").showModal();
   let data;
   try { data = await json(`/api/assets/${name}/${version}`); } catch (e) { body.replaceChildren(h("p", { class: "error" }, e.message)); return; }
   const r = data.record;
   const visual = r.type === "image" || r.type === "map";
   let media;
-  if (r.type === "map") {
+  if (r.type === "model") media = modelPane(name, version);
+  else if (r.type === "map") {
     const holder = h("div", {});
     const view = (file) => holder.replaceChildren(img(filePath(name, version, file), `${name}@${version} ${file}`));
     media = h("div", {},
@@ -411,6 +528,7 @@ async function openAsset(name, version) {
           h("dt", {}, "Prompt"), h("dd", {}, r.prompt),
           h("dt", {}, "Seed"), h("dd", {}, String(r.seed)),
           r.size ? [h("dt", {}, "Size"), h("dd", {}, `${r.size.width}×${r.size.height}`)] : null,
+          r.mesh ? [h("dt", {}, "3D file"), h("dd", {}, `${r.mesh.triangles.toLocaleString()} triangles · ${r.mesh.textureSize}×${r.mesh.textureSize} textures · ${r.mesh.megabytes} MB`)] : null,
           r.seconds ? [h("dt", {}, "Length"), h("dd", {}, `${r.seconds} s`)] : null,
           a ? [h("dt", {}, "Sound"), h("dd", {}, [
             `${a.channels === 1 ? "mono" : "stereo"} ${a.sampleRate / 1000} kHz`,
@@ -425,12 +543,14 @@ async function openAsset(name, version) {
           r.reviewedAt ? [h("dt", {}, "Reviewed"), h("dd", {}, when(r.reviewedAt))] : null,
         ),
         h("div", { class: "files" }, r.files.map((f) => h("button", { class: "small secondary", onclick: () => download(filePath(name, version, f), `${name}-${version}-${f}`) }, f))),
+        r.type === "model" ? printBox(name, version) : null,
         h("div", { class: "review" },
           note,
           h("div", { class: "row" },
             h("button", { onclick: () => review("approved") }, "Approve"),
             h("button", { class: "secondary", onclick: () => review("rejected") }, "Reject"),
             r.type === "image" ? h("button", { class: "secondary", title: "Make a new version flipped left to right", onclick: mirror }, "Mirror") : null,
+            r.type === "image" ? h("button", { class: "secondary", title: "Turn this picture into a 3D model", onclick: () => modelFrom(name, version) }, "Make 3D") : null,
           ),
         ),
       ),
@@ -451,14 +571,14 @@ function sv(tag, attrs = {}, ...children) {
   return el;
 }
 // Colors are fixed slots: SVG takes them as fill/stroke values, HTML as classes (the page allows no inline styles).
-const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", vision: "6", lore: "other", direct: "other" };
-const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5", "Qwen-Image-Edit 2511", "Wan 2.2 14B"];
+const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", vision: "6", model: "7", lore: "other", direct: "other" };
+const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5", "Qwen-Image-Edit 2511", "Wan 2.2 14B", "TRELLIS.2 4B", "Pixal3D"];
 const modelSlot = (m) => (MODELS.includes(m) ? String(MODELS.indexOf(m) + 1) : "other");
 const fill = (slot) => `var(--c${slot === "other" ? "-other" : slot})`;
 const TYPE_COLOR = Object.fromEntries(Object.entries(TYPE_SLOT).map(([t, n]) => [t, fill(n)]));
 const modelColor = (m) => fill(modelSlot(m));
-/** Slot 1 is dark enough for white text; the others need dark text. */
-const darkText = (color) => color !== fill("1");
+/** Slots 1 and 7 are dark enough for white text; the others need dark text. */
+const darkText = (color) => color !== fill("1") && color !== fill("7");
 const duration = (s) => (s == null ? "–" : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${(s / 60).toFixed(1)} min` : `${(s / 3600).toFixed(1)} h`);
 const legend = (items) => items.map(([label, cls]) => h("span", {}, h("i", { class: cls }), label));
 const swatch = (slot) => h("i", { class: `sw sw-${slot}`, "aria-hidden": "true" });
@@ -624,6 +744,7 @@ async function loadUsage() {
     tile((t.tokensOut ?? 0).toLocaleString(), "tokens written by text models"), tile(duration(t.textSeconds), "text model time"),
   );
   const made = (m) => [
+    m.models3d ? `${m.models3d} 3D model${m.models3d > 1 ? "s" : ""}` : null,
     m.images ? `${m.images} image${m.images > 1 ? "s" : ""}` : null,
     m.audioSeconds ? `${duration(m.audioSeconds)} of audio` : null,
   ].filter(Boolean).join(" · ") || "–";
@@ -1017,7 +1138,6 @@ function chooseSource(name, version) {
   spriteSource = `${name}@${version}`;
   $("#sprite-create").elements.file.value = "";
   showSource(img(`/api/assets/${name}/${version}/preview`, spriteSource), `Chosen: ${spriteSource}`);
-  $("#detail").close();
 }
 $("#sprite-create").elements.file.addEventListener("change", (e) => {
   const file = e.target.files[0];
@@ -1028,8 +1148,10 @@ $("#sprite-create").elements.file.addEventListener("change", (e) => {
   showSource(h("img", { src: uploadUrl, alt: file.name }), `To upload: ${file.name}`);
 });
 
-$("#sprite-choose").addEventListener("click", async () => {
+/** Lets the user pick a library picture; `pick(name, version)` gets it. */
+async function choosePicture(title, chosen, pick) {
   const body = $("#detail-body");
+  closeViewer();
   body.replaceChildren(h("p", {}, "Loading…"));
   $("#detail").showModal();
   let assets;
@@ -1040,16 +1162,17 @@ $("#sprite-choose").addEventListener("click", async () => {
   const grid = h("div", { class: "grid" });
   const draw = () => {
     const found = all.filter((v) => (!status.value || v.status === status.value) && v.name.includes(search.value.trim().toLowerCase()));
-    grid.replaceChildren(...(found.length ? found.map((v) => h("button", { type: "button", class: "card", "aria-pressed": String(`${v.name}@${v.version}` === spriteSource), onclick: () => chooseSource(v.name, v.version) },
+    grid.replaceChildren(...(found.length ? found.map((v) => h("button", { type: "button", class: "card", "aria-pressed": String(`${v.name}@${v.version}` === chosen), onclick: () => { $("#detail").close(); pick(v.name, v.version); } },
       h("div", { class: "pic" }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`)),
       h("div", { class: "meta" }, h("strong", {}, `${v.name}@${v.version}`), `${v.kind} · `, h("span", { class: `badge ${v.status}` }, v.status))))
       : [h("p", { class: "empty" }, "No pictures match. Try “all versions”.")]));
   };
   status.addEventListener("change", draw); search.addEventListener("input", draw);
   if (!all.some((v) => v.status === "approved")) status.value = "";
-  body.replaceChildren(h("div", { class: "bar" }, h("h2", {}, "Choose the character's picture"), search, status), grid);
+  body.replaceChildren(h("div", { class: "bar" }, h("h2", {}, title), search, status), grid);
   draw(); search.focus();
-});
+}
+$("#sprite-choose").addEventListener("click", () => choosePicture("Choose the character's picture", spriteSource, chooseSource));
 
 $("#sprite-new").addEventListener("click", () => { spriteName = undefined; loadSprites(); });
 $("#sprite-create").addEventListener("submit", async (e) => {

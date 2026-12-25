@@ -165,6 +165,7 @@ Both still need the token. The page can do everything MCP can (generate, review,
 
 Give each device a fixed address in your router, or add it by computer name. If its address changes, the service refuses it until you update the list. The page has these tabs:
 - **Generate:** forms for new images, maps, sound and music, plus reference uploads. Under each prompt, **Expand** shows long prompts written from yours to pick from, **Imagine** writes a different one for every version, and **Use lore** lets the lore shape them.
+- **3D:** make a 3D model from a prompt or a picture, turn finished ones around, and download them as GLB, or as STL for a 3D printer.
 - **Sprites:** animated characters, as a grid of actions and directions. Click an empty cell to fill it, or a picture to approve, reject or redo it. **Sheet** and **JSON** download the approved animations of an action.
 - **Queue:** a live timeline of waiting and running jobs.
 - **Actions:** everything that made or changed something, and where it came from.

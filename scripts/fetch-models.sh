@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download Forge Assets' ComfyUI models and verify each against Hugging Face's SHA-256.
-# Usage: scripts/fetch-models.sh [image] [music] [sfx] [rmbg] [turn] [animate]   (no arguments = all except turn and animate)
+# Usage: scripts/fetch-models.sh [image] [music] [sfx] [rmbg] [turn] [animate] [3d]   (no arguments = all except turn, animate and 3d)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,7 +48,7 @@ fetch() {
   verify "$dest" "$sha"
 }
 
-mkdir -p "$MODELS"/{diffusion_models,text_encoders,vae,checkpoints,background_removal,loras} \
+mkdir -p "$MODELS"/{diffusion_models,text_encoders,vae,checkpoints,background_removal,loras,clip_vision,geometry_estimation} \
          "$ROOT"/data/comfyui/{output,input,user,temp}
 
 if want image; then
@@ -77,6 +77,15 @@ if want animate; then
   fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors
   fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors
   fetch Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors vae/wan_2.1_vae.safetensors
+fi
+if want 3d; then
+  fetch Comfy-Org/TRELLIS.2/resolve/main/diffusion_models/trellis_2_int8_convrot.safetensors diffusion_models/trellis_2_int8_convrot.safetensors
+  fetch Comfy-Org/TRELLIS.2/resolve/main/clip_vision/dino_v3_vit_l.safetensors clip_vision/dino_v3_vit_l.safetensors
+  fetch Comfy-Org/TRELLIS.2/resolve/main/vae/trellis_2_shape_vae_bf16.safetensors vae/trellis_2_shape_vae_bf16.safetensors
+  fetch Comfy-Org/TRELLIS.2/resolve/main/vae/trellis_2_texture_vae_bf16.safetensors vae/trellis_2_texture_vae_bf16.safetensors
+  fetch Comfy-Org/Pixal3D/resolve/main/diffusion_models/pixal3d_int8_convrot.safetensors diffusion_models/pixal3d_int8_convrot.safetensors
+  fetch Comfy-Org/Pixal3D/resolve/main/clip_vision/dino_v3_L_naf_fp32.safetensors clip_vision/dino_v3_L_naf_fp32.safetensors
+  fetch Comfy-Org/MoGe/resolve/main/geometry_estimation/moge_2_vitl_normal_fp16.safetensors geometry_estimation/moge_2_vitl_normal_fp16.safetensors
 fi
 if want rmbg; then
   dest="$MODELS/background_removal/birefnet.safetensors"

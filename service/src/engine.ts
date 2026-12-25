@@ -8,7 +8,7 @@ import { safeJoin } from "./names.js";
 import { mainModel, runOutputs, UsageLog } from "./usage.js";
 import { type Graph, modelFiles } from "./workflows.js";
 
-export type ModelGroup = "image" | "sound" | "music" | "turn" | "animate";
+export type ModelGroup = "image" | "sound" | "music" | "turn" | "animate" | "model";
 /** The sprite families fill most of the card and the memory, so they never share either. */
 const BIG: ModelGroup[] = ["turn", "animate"];
 

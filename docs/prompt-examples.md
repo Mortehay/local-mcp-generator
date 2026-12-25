@@ -10,6 +10,7 @@ Things you can type in Claude Code on the game computer once `forge-assets` is c
 - [Music](#music)
 - [Long prompts](#long-prompts)
 - [Lore](#lore)
+- [3D models](#3d-models)
 - [Sprites](#sprites)
 - [Reviewing](#reviewing)
 - [Finding and downloading](#finding-and-downloading)
@@ -121,6 +122,26 @@ Tools: `lore_list`, `lore_get`, `lore_write`, `lore_imagine`. Kinds: world, plac
 > Change brass-quarter so the guild leader is called Marta. Keep the rest as it is.
 
 Imagined entries are saved when they're done, in a few minutes, and are written to fit the lore you already have. A replaced text is kept in the entry's history. Deleting works only on the web page.
+
+## 3D models
+
+Tools: `generate_model`, `model_print`. Kinds: prop, vehicle, building, character, creature.
+
+> Make a 3D model named rune-anvil: a squat iron anvil bolted to a tree stump, brass rune inlays on its sides. Show me the four sides.
+
+> Turn grimli@v001 into a 3D model named grimli-3d.
+
+> Make grimli-3d again with Pixal3D, so I can compare the two.
+
+> Make a low-detail 3D barrel for the background, at most 3,000 triangles.
+
+**For a 3D printer:**
+
+> Make a 3D model named beetle-mini for my 3D printer: a brass beetle with a broad domed shell and thick stubby legs. Then give me the print file, 60 mm high.
+
+> Give me grimli-3d@v001 as a print file, 100 mm high, and tell me if it has holes or loose parts.
+
+Describe one solid thing: its shape, parts and materials. Leave out smoke, wires, glass and surroundings. When starting from a picture, the whole subject must be visible. Models have no skeleton and no animation.
 
 ## Sprites
 
