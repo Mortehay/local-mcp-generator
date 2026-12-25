@@ -109,6 +109,10 @@ dialog .close button { background: none; color: var(--muted); font-size: 1.4rem;
 
 /* charts */
 h2.sub { margin: 1.4rem 0 .6rem; }
+.table-scroll { overflow-x: auto; }
+table.about { min-width: 46rem; }
+.about tbody th { color: inherit; width: 13rem; }
+.about tbody th .hint { font-weight: 400; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1rem; margin-bottom: 1rem; }
 .legend { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; font-size: .85rem; color: var(--muted); margin-bottom: .6rem; }
 .legend span { display: inline-flex; align-items: center; gap: .35rem; }

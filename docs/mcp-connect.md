@@ -170,7 +170,7 @@ Give each device a fixed address in your router, or add it by computer name. If 
 - **History:** every job, from you or the assistant, with its state, errors and thumbnails.
 - **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject.
 - **Lore:** the game's world, one entry each: write and edit entries, or let the big text model imagine a new one that fits.
-- **Usage:** card time, runs, model loads and output, per model, per computer and per day, and the tokens the text models read and wrote.
+- **Usage:** card time, runs, model loads and output, per model, per computer and per day, and the tokens the text models read and wrote. It also explains what each model is used for, and what else it could do.
 - **Admin:** who may use the service; see below.
 
 The token is kept only for that browser tab.

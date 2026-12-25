@@ -346,6 +346,61 @@
           <th title="Runs that had to load a model onto the card first">Loads</th><th title="Average extra time of a run that had to load the model">Load time</th>
           <th title="Tokens the language models wrote and read. ACE-Step's planner writes audio codes, 5 per second of music">Tokens</th><th>Made</th><th>Failed</th>
         </tr></thead><tbody id="usage-models"></tbody></table>
+        <h2 class="sub">What each model is for</h2>
+        <p class="hint">“Used here for” works today. “Could also do” is what the model is able to do; unless it says otherwise, it needs new work in this service first.</p>
+        <div class="table-scroll"><table class="jobs about"><thead><tr>
+          <th>Model</th><th>Used here for</th><th>Where</th><th>Could also do</th>
+        </tr></thead><tbody id="model-guide">
+          <tr data-model="FLUX.2 klein 4B">
+            <th scope="row">FLUX.2 klein 4B<div class="hint">on the graphics card</div></th>
+            <td>Draws every picture: characters, props, icons, backgrounds and maps. It can follow up to 4 reference pictures.</td>
+            <td>Generate tab, <code>generate_image</code>, <code>generate_map</code></td>
+            <td>Change an existing picture from an instruction, such as a new colour or background. It is weak at writing text in pictures.</td>
+          </tr>
+          <tr data-model="BiRefNet">
+            <th scope="row">BiRefNet<div class="hint">on the graphics card</div></th>
+            <td>Cuts the figure out of its background, for transparent pictures and sprites.</td>
+            <td>The transparent background option on an image, and every sprite</td>
+            <td>Cut out any photo or picture. It can't draw.</td>
+          </tr>
+          <tr data-model="Qwen-Image-Edit 2511">
+            <th scope="row">Qwen-Image-Edit 2511<div class="hint">on the graphics card</div></th>
+            <td>Redraws a character from another side for the 8 sprite views, and draws the climbing pose for ladders.</td>
+            <td>Sprites tab, <code>sprite_views</code></td>
+            <td>Change clothes, held items or backgrounds, put two pictures together, or change text in a picture.</td>
+          </tr>
+          <tr data-model="Wan 2.2 14B">
+            <th scope="row">Wan 2.2 14B<div class="hint">on the graphics card</div></th>
+            <td>Turns an approved view into a short clip. The sprite frames are picked from that clip.</td>
+            <td>Sprites tab, <code>sprite_animate</code></td>
+            <td>Short silent clips from any picture, such as moving backgrounds or story scenes.</td>
+          </tr>
+          <tr data-model="Stable Audio 3 small SFX">
+            <th scope="row">Stable Audio 3 small SFX<div class="hint">on the graphics card</div></th>
+            <td>Makes sound effects of 0.2–30 s, with or without a loop.</td>
+            <td>Generate tab, <code>generate_sound</code></td>
+            <td>Background sound such as rain or a workshop already works: ask for it as a loop. It isn't made for speech or music.</td>
+          </tr>
+          <tr data-model="ACE-Step 1.5">
+            <th scope="row">ACE-Step 1.5<div class="hint">on the graphics card</div></th>
+            <td>Makes instrumental music of 10–240 s, with a chosen key and tempo.</td>
+            <td>Generate tab, <code>generate_music</code></td>
+            <td>Songs with sung lyrics. Singing is turned off here.</td>
+          </tr>
+          <tr data-model="Qwen3-VL 8B">
+            <th scope="row">Qwen3-VL 8B<div class="hint">on the processor</div></th>
+            <td>Turns a short idea into detailed prompts for pictures, maps, sounds and music.</td>
+            <td>Expand button, “Imagine a new prompt”, <code>expand_prompt</code></td>
+            <td>Describe pictures, answer questions about them and read text in them. Here it only gets text.</td>
+          </tr>
+          <tr data-model="Qwen3.6 35B-A3B">
+            <th scope="row">Qwen3.6 35B-A3B<div class="hint">on the processor</div></th>
+            <td>Writes new lore that fits the lore you already have. Slower, but the better writer.</td>
+            <td>Lore tab, <code>lore_imagine</code></td>
+            <td>Quests, dialogue and item descriptions: ask for them in a lore request. It could also translate.</td>
+          </tr>
+        </tbody></table></div>
+        <p class="hint">Only the two Qwen models on the processor are language models (LLMs) that answer in words. Camera recognition runs in the separate vision service with its own models: RF-DETR finds things and draws boxes; SmolVLM2 and Qwen3-VL describe what they see. Their runs aren't counted on this page.</p>
         <h2 class="sub">By computer</h2>
         <table class="jobs num"><thead><tr>
           <th>Computer</th><th>Jobs</th><th>Done</th><th>Failed</th><th>Cancelled</th><th>Versions</th><th>Card time</th><th>Average wait</th><th>Longest wait</th>

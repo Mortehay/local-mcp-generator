@@ -610,6 +610,7 @@ async function loadUsage() {
   fillUsageViews();
   drawDays();
 }
+for (const row of document.querySelectorAll("#model-guide tr")) row.firstElementChild.prepend(swatch(modelSlot(row.dataset.model)));
 $("#usage-days").addEventListener("change", loadUsage);
 
 const dayLabel = (day) => new Date(`${day}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
