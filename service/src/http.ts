@@ -8,6 +8,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { DEFAULT_RULES, RulesInput } from "./check-rules.js";
+import { type Firewall, FirewallRequest } from "./firewall.js";
 import { type Access, LISTS, type ListName, parseEntry } from "./access.js";
 import type { Config } from "./config.js";
 import { currentClient, requestClient, requestSource, requestUser, type Source } from "./client.js";
@@ -102,7 +103,13 @@ const NewToken = z.object({
   address: z.string().max(253).default(""),
 });
 
-export function createHttpServer(config: Config, forge: Forge, uiDir: string, access: Access, tokens: Tokens): Server {
+/** What a computer the service doesn't let in is told: where on the asset computer to fix it. */
+export function refusedMessage(ip: string): string {
+  return `This computer (${ip}) is not allowed to use Forge Assets. On the asset computer, open the web page's Admin tab: ` +
+    "add this computer under \"Let in a computer\", and if a firewall is on, open the port to it in the Firewall section.";
+}
+
+export function createHttpServer(config: Config, forge: Forge, uiDir: string, access: Access, tokens: Tokens, firewall?: Firewall): Server {
   // The page carries this, and compares it with the status to notice that it is older than the service.
   let uiVersion: Promise<string> | undefined;
   const pageVersion = () => uiVersion ??= fs.readdir(uiDir).then(async (files) =>
@@ -262,6 +269,15 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
         return send(res, 200, accessView());
       }
     }
+    if (a === "admin" && b === "firewall" && !c && firewall) {
+      requireAdmin(req);
+      if (req.method === "POST") {
+        const body = FirewallRequest.parse(await json());
+        await forge.actions.record("change firewall", body.enabled ? "on" : "off", () => firewall.set(body),
+          Object.entries(body.modes).map(([k, v]) => `${k}: ${v}`).join(", "));
+      } else if (req.method !== "GET") return send(res, 404, "Not found.");
+      return send(res, 200, await firewall.view());
+    }
     if (a === "admin" && b === "check-rules" && !c) {
       requireAdmin(req);
       const { rules } = forge.checker;
@@ -378,7 +394,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     const ip = (req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
     const url = new URL(req.url ?? "/", "http://forge.invalid");
     res.on("finish", () => log("http", { ip, method: req.method, path: url.pathname, status: res.statusCode, ms: Date.now() - started }));
-    if (!access.allowed(ip, url.pathname)) { res.writeHead(403).end(); return; }
+    if (!access.allowed(ip, url.pathname)) return send(res, 403, refusedMessage(ip));
     if (!validHost(req, res) || !validOrigin(req, res)) return;
     try {
       const source: Source = url.pathname === "/mcp" ? "mcp" : req.headers["x-forge-page"] ? "web" : "script";

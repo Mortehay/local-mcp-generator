@@ -897,6 +897,8 @@ $("#admin-signin").addEventListener("submit", async (e) => {
 
 /** The firewall command for each home-network address of an entry; names show the addresses they point to now. */
 function firewallLines(row, verb = "allow") {
+  // With the firewall helper installed, the Firewall section opens ports instead of commands.
+  if (fwData?.helper.installed) return [];
   return row.firewall.map((ip) => `make firewall-${verb} IP=${ip}`);
 }
 /** Browsers offer navigator.clipboard only on https and localhost, so a plain http address copies from a hidden field. */
@@ -981,6 +983,7 @@ $("#token-add").addEventListener("submit", async (e) => {
 function drawAdmin(data) {
   $("#admin-body").hidden = false;
   if (!$("#rules-json").value) loadRules();
+  loadFirewall();
   drawTokens(data);
   const blocks = Object.entries(LIST_INFO).map(([list, [title, about]]) => {
     const rows = data.lists[list].map((r) => {
@@ -1036,6 +1039,59 @@ $("#admin-add").addEventListener("submit", async (e) => {
     if (err.message.startsWith("Wrong admin password")) adminSignOut(err.message);
     out.className = "result bad"; out.textContent = err.message;
   }
+});
+
+// ---- admin: firewall ----
+let fwData;
+const FW_RULES = {
+  forge: "Forge Assets: web page and MCP",
+  cam: "Fake camera (make cam-up)",
+  ssh: "SSH: logging in from another computer",
+  vision: "vision-service, from the local-vision project",
+};
+function fwModes(data) {
+  return { none: "Nobody", listed: "Computers in the lists above", ...(data.network ? { network: `Whole home network (${data.network})` } : {}) };
+}
+function drawFirewall(data, message = "") {
+  const hadData = !!fwData;
+  fwData = data;
+  const f = $("#fw-form"), hp = data.helper;
+  f.elements.enabled.checked = data.enabled;
+  const modes = fwModes(data);
+  $("#fw-rows").replaceChildren(...Object.entries(FW_RULES).map(([id, label]) => h("tr", {},
+    h("td", {}, label),
+    h("td", { class: "mono" }, (data.ports[id] || []).join(", ")),
+    h("td", {}, h("select", { name: `mode-${id}`, "aria-label": `Who may connect to ${label}` },
+      ...Object.entries(modes).map(([v, text]) => h("option", { value: v, ...(data.modes[id] === v ? { selected: "" } : {}) }, text)))),
+    h("td", { class: "mono" }, data.rules[id]?.length ? data.rules[id].join(", ") : h("span", { class: "hint" }, "nobody")))));
+  const state = !hp.installed
+    ? "Not connected to the firewall yet: run make firewall-install once on this computer (it asks for your password). Until then, saving here changes nothing."
+    : hp.state === "error" ? `The firewall helper refused the last change: ${hp.error}`
+    : hp.pending ? "Saved. Waiting for the firewall helper to apply it…"
+    : `The firewall is ${hp.active ? "on" : "off"}. Last applied ${new Date(hp.appliedAt).toLocaleString()}.`;
+  $("#fw-state").textContent = state;
+  $("#fw-state").className = hp.installed && hp.state === "error" ? "error" : "hint";
+  const out = $("#fw-result");
+  out.className = "result"; out.textContent = message;
+  // The lists' firewall commands depend on whether the helper is installed.
+  if (!hadData && hp.installed) loadAdminLists();
+  if (hp.pending) setTimeout(() => { if (tab === "admin") loadFirewall(); }, 2000);
+}
+async function loadFirewall(message, opts) {
+  try { drawFirewall(await adminJson("/api/admin/firewall", opts), message); } catch (e) { $("#fw-result").className = "result bad"; $("#fw-result").textContent = e.message; }
+}
+async function loadAdminLists() {
+  try { drawAdmin(await adminJson("/api/admin/access")); } catch { /* the next visit shows it */ }
+}
+$("#fw-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const body = { enabled: f.elements.enabled.checked, modes: Object.fromEntries(Object.keys(FW_RULES).map((id) => [id, f.elements[`mode-${id}`].value])) };
+  if (body.enabled && body.modes.ssh === "none") {
+    if (!confirm("SSH will be closed to every other computer, so you can only log in at this computer itself. Go ahead?")) return;
+    body.confirmNoSsh = true;
+  }
+  await loadFirewall("Saved.", { method: "POST", body: JSON.stringify(body) });
 });
 
 // ---- admin: check rules ----

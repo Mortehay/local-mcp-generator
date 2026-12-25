@@ -516,7 +516,17 @@
             <p id="admin-result" class="result" role="status"></p>
           </form>
           <div id="admin-lists"></div>
-          <p class="hint">Changes apply at once, without a restart. Entries from .env and the built-in ones can only be changed in .env, followed by <span class="mono">make forge-restart</span>. Computer names are looked up every minute and let in only home-network addresses. The firewall lets in single IP addresses only: run the shown command once on this computer for each new address.</p>
+          <p class="hint">Changes apply at once, without a restart. Entries from .env and the built-in ones can only be changed in .env, followed by <span class="mono">make forge-restart</span>. Computer names are looked up every minute and let in only home-network addresses. If the firewall helper isn't installed, the firewall lets in single IP addresses only: run the shown command once on this computer for each new address. With it installed (make firewall-install), the Firewall section below opens the ports, and &quot;Computers in the lists above&quot; follows these lists by itself.</p>
+          <form id="fw-form" class="form fw-form">
+            <h2>Firewall</h2>
+            <p id="fw-state" class="hint"></p>
+            <label class="check"><input type="checkbox" name="enabled"> Firewall on: other computers reach only the ports opened below</label>
+            <div class="table-scroll"><table class="jobs"><thead><tr>
+              <th>Service</th><th>Ports</th><th>Who may connect</th><th>Lets in</th>
+            </tr></thead><tbody id="fw-rows"></tbody></table></div>
+            <button type="submit">Save</button>
+            <p id="fw-result" class="result" role="status"></p>
+          </form>
           <form id="rules-form" class="form rules-form">
             <h2>Automatic check: limits and explanations</h2>
             <p class="hint">Every new picture, map, sound and music version is measured by the program, not by an AI. This JSON decides what it says. For each rule: <b>about</b> says what the number means, <b>on</b> turns it on or off, <b>warn</b> and <b>bad</b> are the limits (<span class="mono">null</span> for never), <b>text</b> is the explanation when a limit is reached, <b>passed</b> the words when it is fine. <span class="mono">{value}</span> becomes the measured number. Saving applies to the whole library at once; it never approves or rejects anything.</p>

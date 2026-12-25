@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Access } from "./access.js";
+import { Firewall } from "./firewall.js";
 import { ActionLog } from "./actions.js";
 import { Checker } from "./check.js";
 import { CheckRules } from "./check-rules.js";
@@ -63,9 +64,11 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
   const access = new Access(config);
   await access.start();
+  const firewall = new Firewall({ dataDir: config.dataDir, host: config.host, port: config.port }, access);
+  await firewall.start();
   const tokens = new Tokens(config.token, config.dataDir);
   await tokens.start();
-  const server = createHttpServer(config, forge, uiDir, access, tokens);
+  const server = createHttpServer(config, forge, uiDir, access, tokens, firewall);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(config.port, config.host, resolve);

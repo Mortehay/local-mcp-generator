@@ -99,7 +99,8 @@ cam-up: ## Start a fake camera: a test pattern over RTSP and HLS, for this compu
 	h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); \
 	CAM_READERS=$$r CAM_SIZE=$(or $(CAM_SIZE),1280x720) CAM_FPS=$(or $(CAM_FPS),30) $(COMPOSE) --profile cam up -d --force-recreate cam && \
 	echo "Viewers allowed: $$r" && \
-	echo "RTSP: rtsp://$$h:8554/test" && echo "HLS:  http://$$h:8888/test/index.m3u8 (or open http://$$h:8888/test in a browser)"
+	echo "RTSP: rtsp://$$h:8554/test" && echo "HLS:  http://$$h:8888/test/index.m3u8 (or open http://$$h:8888/test in a browser)" && \
+	echo "If another computer can't connect: with the firewall on, open the fake camera in the web page's Admin tab, Firewall section."
 cam-down: ## Stop and remove the fake camera
 	$(COMPOSE) --profile cam rm -sf cam
 cam-logs: ## Follow the fake camera's log (Ctrl+C to leave)

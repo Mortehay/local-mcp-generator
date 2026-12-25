@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import path from "node:path";
 import { z } from "zod";
 import type { Access } from "./access.js";
+import { isPrivateAddress } from "./config.js";
 import { UserError } from "./forge.js";
 import { log } from "./log.js";
 
@@ -54,7 +55,8 @@ export class Firewall {
 
   /** The home network: this computer's address with the last part as 0/24. */
   network(): string | undefined {
-    return isIP(this.config.host) === 4 ? this.config.host.replace(/\.\d+$/, ".0/24") : undefined;
+    const h = this.config.host;
+    return isIP(h) === 4 && isPrivateAddress(h) && !h.startsWith("127.") ? h.replace(/\.\d+$/, ".0/24") : undefined;
   }
 
   /** Computers in the Access lists, without this computer, which never passes the firewall. */

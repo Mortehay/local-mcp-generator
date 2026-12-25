@@ -27,6 +27,12 @@ The old token stops working at once.
 
 ## 2. Open the port for the game computer (asset computer)
 
+**Is the firewall on?** Check with `make firewall-status`. When it's off, there is nothing to open, though the service still checks addresses itself.
+
+**With the firewall helper (recommended):** run `make firewall-install` once on the asset computer. It asks for your password. After that, the web page's **Admin** tab has a **Firewall** section: turn the firewall on, and choose who may reach each port: nobody, the computers in the Admin lists, or the whole home network. That covers the service, the fake camera, SSH and vision-service. "Computers in the lists" follows the lists by itself, so a computer you let in also gets through the firewall. `make firewall-log` shows what the helper did last.
+
+**Without the helper,** open the port for each computer by hand:
+
 ```bash
 make firewall-allow IP=192.168.0.247
 ```
@@ -136,12 +142,14 @@ More things to ask, for every part of the service: [prompt examples](prompt-exam
 
 | Symptom | Likely cause |
 |---|---|
-| Connection refused or timed out | Firewall rule missing (step 2), or the service is stopped (`make forge-up`) |
+| Connection refused or timed out | The firewall blocks the port: on the asset computer, open it in the web page's Admin tab, Firewall section, or with step 2 if the helper isn't installed. Or the service is stopped (`make forge-up`) |
 | `401` | Wrong token, or extra spaces or quotes around it |
-| `403` | The game computer's address isn't allowed (Admin tab or `MCP_RECEIVERS`), or its address changed |
+| `403` | The game computer's address isn't allowed: add it in the Admin tab under "Let in a computer", or in `MCP_RECEIVERS`. Or its address changed. The error message names the address the service saw |
 | "ComfyUI is not running" | Run `make comfy-up` on the asset computer |
 | "The text model server is not running" | Run `make forge-up` on the asset computer; `make llm-status` shows it |
 | "The text model is busy" | A lore job or another long prompt is using it; try again in a few minutes |
+| The fake camera times out | The firewall blocks ports 8554 and 8888: open the fake camera in the Admin tab's Firewall section |
+| The fake camera answers `401` | The viewer's IP isn't in the camera's list: add it to `MCP_RECEIVERS` or `WEB_RECEIVERS`, or start it with `make cam-up CAM_READERS=…` |
 
 Run `make forge-logs` on the asset computer to see each request with its address and status. The token is never logged.
 

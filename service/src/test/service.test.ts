@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { requestClient } from "../client.js";
 import { estimate } from "../estimate.js";
 import { Access } from "../access.js";
+import { refusedMessage } from "../http.js";
 import { ImageRequest } from "../image.js";
 import type { Job } from "../jobs.js";
 import { startService } from "../main.js";
@@ -1363,5 +1364,37 @@ describe("maps", () => {
     for (const args of bad) expect((await call(c, "generate_map", args)).isError).toBe(true);
     expect(comfy.prompts.length).toBe(0);
     await c.close();
+  });
+});
+
+describe("firewall in the admin panel", () => {
+  it("saves who may reach each port for the root helper, and asks before closing SSH", async () => {
+    await svc!.close();
+    const key = "b".repeat(44);
+    svc = await startService(env({ ADMIN_TOKEN: key, MCP_RECEIVERS: "192.168.0.247" }));
+    const fw = async (body?: unknown, headers: Record<string, string> = { "X-Forge-Admin": key }) => {
+      const r = await fetch(`${base()}/api/admin/firewall`, { method: body ? "POST" : "GET", headers: { ...auth, "Content-Type": "application/json", ...headers }, body: body && JSON.stringify(body) });
+      return { status: r.status, data: await r.json() as any };
+    };
+    expect((await fw(undefined, {})).status).toBe(403);
+    expect((await fw()).data).toMatchObject({ saved: false, enabled: false, helper: { installed: false }, listed: ["192.168.0.247"] });
+
+    const modes = { forge: "listed", cam: "listed", ssh: "none", vision: "none" };
+    const asked = await fw({ enabled: true, modes });
+    expect([asked.status, asked.data.error]).toEqual([400, expect.stringContaining("Confirm")]);
+    // The home network can't be worked out from a loopback FORGE_HOST.
+    expect((await fw({ enabled: true, modes: { ...modes, ssh: "network" } })).status).toBe(400);
+
+    const saved = await fw({ enabled: true, modes, confirmNoSsh: true });
+    expect(saved.status).toBe(200);
+    expect(saved.data.rules).toEqual({ forge: ["192.168.0.247"], cam: ["192.168.0.247"], ssh: [], vision: [] });
+    const file = JSON.parse(await fs.readFile(path.join(tmp, "data", "firewall.json"), "utf8"));
+    expect(file).toMatchObject({ enabled: true, rules: saved.data.rules });
+    const actions = (await (await fetch(`${base()}/api/actions?hours=1&search=firewall`, { headers: auth })).json() as any).actions;
+    expect(actions[0]).toMatchObject({ action: "change firewall", target: "on" });
+  });
+
+  it("tells a refused computer where to let it in", () => {
+    expect(refusedMessage("192.168.0.99")).toMatch(/192\.168\.0\.99.*Admin tab.*Let in a computer.*Firewall section/);
   });
 });
