@@ -1,0 +1,225 @@
+# What to ask Claude: prompt examples
+
+Things you can type in Claude Code on the game computer once `forge-assets` is connected ([how to connect](mcp-connect.md)). Copy one and change the names and details.
+
+- [Before you start](#before-you-start)
+- [Images](#images)
+- [Reference pictures](#reference-pictures)
+- [Maps](#maps)
+- [Sound effects](#sound-effects)
+- [Music](#music)
+- [Long prompts](#long-prompts)
+- [Lore](#lore)
+- [Sprites](#sprites)
+- [Reviewing](#reviewing)
+- [Finding and downloading](#finding-and-downloading)
+- [Queue and status](#queue-and-status)
+- [A whole character, start to finish](#a-whole-character-start-to-finish)
+
+## Before you start
+
+- **Say "with forge-assets"** the first time in a conversation, so Claude uses this service.
+- **Names** are lower-case with dashes: `rivet-beetle`. Asking again with the same name adds a version (`v002`, `v003`…). Nothing is replaced.
+- **Point at one version** as `rivet-beetle@v002`.
+- **You decide what is approved.** Say so in plain words. Claude can't hear sound, so listen to it yourself on the [web page](mcp-connect.md#4-the-web-page).
+- **Generating takes time.** Claude gets a job number at once and checks on it. Add "show me when it's done" if you want it to wait.
+
+## Images
+
+Tool: `generate_image`. Kinds: character, creature, prop, vehicle, icon, background, story-panel, portrait. The game's house style is added unless you turn it off.
+
+> With forge-assets, generate a creature named rivet-beetle: a dog-sized beetle built from riveted brass plates, facing left, transparent background. Show me the preview when it's done.
+
+> Make 4 versions of a prop named rune-wrench: a heavy steel wrench with glowing blue runes, on a plain background. Show me all four.
+
+> Generate a background named garage-night, 1536×864: a dark garage interior lit by one forge, no people.
+
+> Make an icon named oil-can, 512×512, with a transparent background. Leave out any text and any hands.
+
+> Make rune-wrench again with the same seed as v002, but with red runes.
+
+> Mirror grimli@v001 so he faces the other way.
+
+Width and height go from 256 to 2048, in steps of 16. Ask for several versions in one request: it's faster than several requests.
+
+Mirroring (`asset_mirror`) takes about a second. Things held in one hand move to the other hand.
+
+## Reference pictures
+
+A reference keeps a character or style the same in a new picture. Use up to 4, from the library or uploaded.
+
+> Generate a portrait named portrait-grimli using grimli@v001 as the reference: head and shoulders, serious look.
+
+> Upload ./sketches/teo.png to forge-assets as the reference teo-sketch, then use it to generate a character named teo.
+
+Uploading and downloading use plain web requests, so Claude needs the token in the `FORGE_TOKEN` variable on the game computer ([option C in the guide](mcp-connect.md#3-add-the-service-to-claude-code-game-computer)). PNG, WebP and JPEG work, up to 20 MB.
+
+## Maps
+
+Tool: `generate_map`. Kinds: world, region, hunt-path. You describe areas, places and paths; Claude turns them into positions.
+
+> Generate a world map named iron-valley: an aged parchment map of a dark fantasy realm. Mountains across the north, a lake in the middle, a swamp in the south-east. Put a mine in the mountains, a village on the west shore of the lake and a ruined tower in the swamp. A road joins the village and the mine.
+
+> Make a hunt-path map named beetle-trail with 5 stops from the bottom left to the top right, joined by one path. Show me the overlay so I can check the positions.
+
+> Make iron-valley again with the same layout, but move the tower further east.
+
+Maps carry no writing. The game draws names and markers itself, from the positions in `layout.json`.
+
+## Sound effects
+
+Tool: `generate_sound`. From 0.2 to 30 seconds, mono.
+
+> Generate a sound named wrench-hit: a heavy steel wrench striking a hollow brass shell, 1 second, 4 versions.
+
+> Make a seamless loop named forge-fire: a low forge fire with soft crackling, 8 seconds.
+
+> Make a sound named engine-start: an old steam engine coughing twice, then catching, 4 seconds.
+
+Describe what makes the sound, what it hits and how it feels. For loops, listen to `loop-test.webm`: it plays the loop three times, so you can hear the joins.
+
+## Music
+
+Tool: `generate_music`. From 10 to 240 seconds, always without singing.
+
+> Generate music named garage-theme: calm dark folk with acoustic guitar, low strings and a slow anvil beat, 90 seconds, 80 bpm, D minor, as a loop.
+
+> Make 2 versions of a track named beetle-fight: fast, heavy drums, distorted hurdy-gurdy, tense, 60 seconds, 140 bpm.
+
+Give the tempo (40 to 200 bpm) when you want a loop, so it is cut to whole bars. Without one it uses 90 bpm.
+
+## Long prompts
+
+Two ways to get richer pictures and sounds from a short idea.
+
+**Read the prompts first** (`expand_prompt`, 1 to 3 prompts, nothing is queued):
+
+> Write 3 long prompts for a creature: "rusty swamp golem". Don't generate anything yet, I'll pick one.
+
+> Use the second one, but make the golem taller. Two versions, named swamp-golem.
+
+**Let each version get its own** (`imagine`):
+
+> Generate 4 versions of a creature named swamp-golem from the idea "rusty swamp golem", with imagine on.
+
+> Same again, and let the lore shape it.
+
+Each prompt adds about 30 to 60 seconds. This isn't available while a sprite is being made, because both need the memory.
+
+## Lore
+
+Tools: `lore_list`, `lore_get`, `lore_write`, `lore_imagine`. Kinds: world, place, character, faction, creature, item, event, story, note.
+
+> List the lore we have in forge-assets.
+
+> Store this as lore, a place named brass-quarter, titled "The Brass Quarter": *(paste your text)*
+
+> Read the lore entry brass-quarter and suggest three quests set there. Don't change the entry.
+
+> Imagine a new lore entry: a character named rust-saint, "The Rust Saint", a patron saint of broken engines that mechanics pray to before a hard repair. Medium length.
+
+> Change brass-quarter so the guild leader is called Marta. Keep the rest as it is.
+
+Imagined entries are saved when they're done, in a few minutes, and are written to fit the lore you already have. A replaced text is kept in the entry's history. Deleting works only on the web page.
+
+## Sprites
+
+Tools: `sprite_create`, `sprite_views`, `sprite_animate`, `sprite_reframe`, `sprite_review`, `sprite_get`, `sprite_list`.
+
+A sprite set is one character's grid of actions and directions. You can start with one cell and add more whenever you like. Directions are where the character is heading on screen: W walks and looks left.
+
+**Start a set.** You approve each view before it's animated:
+
+> Make a sprite set named grimli from grimli@v001: a stocky bearded blacksmith holding a large hammer. Draw him heading east and show me the view.
+
+> The east view is good, I approve it. Now animate him walking east in 8 frames.
+
+**Add more later:**
+
+> Add west, north and south views to the grimli sprites.
+
+> I approve all three. Add walking in those directions, 6 frames each.
+
+> Add a close attack heading south-east, and make 2 versions so I can pick.
+
+**Fix one result.** The others stay as they are:
+
+> The close attack is too weak. Redo it, and have him raise the hammer higher above his head.
+
+> Keep the same clip for walk east, but pick only 6 frames.
+
+> Go back to v001 of walk east, I approve that one.
+
+**Actions with something special:**
+
+> Animate grimli heading east with "do something": he hammers on an anvil at waist height.
+
+> Make grimli open something heading east. *(After you approve it:)* Now make close from it.
+
+> Draw a north view of grimli, then make ladder up from it. *(After you approve it:)* Now make ladder down.
+
+| You want | Action name |
+|---|---|
+| Walking, running | `move`, `run` |
+| Fighting | `close-attack`, `distant-attack` |
+| Magic | `spell`, `buff` |
+| Moving around | `crouch`, `roll`, `jump`, `double-jump`, `ladder-up`, `ladder-down` |
+| Handling things | `use`, `open`, `close` |
+| Anything else, in your words | `do-something` |
+
+**Put it in the game:**
+
+> Download the sprite sheet and JSON for grimli's move action into public/sprites, and load it in Phaser with an animation for each direction.
+
+The sheet holds approved animations only. A view takes about 40 seconds and an animation about 3.5 minutes, plus about 2 minutes when the model has to load.
+
+## Reviewing
+
+Tools: `asset_review`, and `sprite_review` for sprites. Claude records your decision only after you say it.
+
+> I approve rivet-beetle@v002. Reject v001 with the note "legs are wrong".
+
+> Show me every image that is still waiting for my review, one at a time.
+
+> I listened to wrench-hit: v003 is approved, reject the rest.
+
+## Finding and downloading
+
+Tools: `asset_list`, `asset_get`.
+
+> List all approved creatures in forge-assets.
+
+> Show me gargi@v010 with its prompt and seed.
+
+> Download the approved version of rivet-beetle as a transparent PNG into public/assets/creatures.
+
+> Compare the approved assets in forge-assets with the files in public/assets, and tell me what's missing. Don't download anything yet.
+
+Downloads need the `FORGE_TOKEN` variable, as for uploads above.
+
+## Queue and status
+
+Tools: `service_status`, `job_list`, `job_get`, `job_cancel`.
+
+> Is forge-assets working? How much is waiting in the queue?
+
+> When will my last job be done?
+
+> Show me the jobs that failed and why.
+
+> Cancel the beetle-fight job.
+
+Cancelling keeps the versions that were already finished.
+
+## A whole character, start to finish
+
+Type these one at a time, and look at the result before the next:
+
+1. > Imagine a lore entry for a character named mora, "Mora the Lamplighter", who keeps the garage's lanterns burning. Short.
+2. > Write 3 long prompts for a full-body character picture of Mora, using the lore. Plain background, standing.
+3. > Use the first one. Make 4 versions named mora, with a transparent background.
+4. > I approve v002. Make a portrait named portrait-mora using it as the reference.
+5. > Make a sprite set named mora from mora@v002, and draw the east and west views.
+6. > I approve both. Animate move in both directions, 8 frames.
+7. > I approve both walks. Download the sheet and JSON into public/sprites.
+8. > Generate a sound named mora-lantern: a small brass lantern swinging and squeaking softly, 2 seconds, 3 versions.

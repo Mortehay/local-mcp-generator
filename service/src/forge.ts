@@ -243,7 +243,8 @@ export class Forge {
     const cells = Object.fromEntries(SPRITE_ACTIONS.filter((a) => set.cells[a]).map((a) => [a, Object.fromEntries(DIRECTIONS.filter((d) => set.cells[a]![d]).map((d) => [d, set.cells[a]![d]!.map((c) => ({
       version: c.version, status: c.status, note: c.note, detail: c.detail, seed: c.seed, createdAt: c.createdAt, jobId: c.jobId,
       frames: c.frames, frameMs: c.frameMs, clipFrames: c.clipFrames, seam: c.seam,
-      madeFromView: c.view, viewChanged: Boolean(approved(set.views[d])) && approved(set.views[d])!.version !== c.view,
+      madeFromView: c.view, reversed: c.reversed, cutOff: c.cutOff || undefined,
+      viewChanged: Boolean(approved(set.views[d])) && approved(set.views[d])!.version !== c.view,
       preview: this.spriteUrl(set.name, "cells", a, d, c.version, "preview.webp"), strip: this.spriteUrl(set.name, "cells", a, d, c.version, "strip.png"),
     }))]))]));
     const sheets = Object.fromEntries(SPRITE_ACTIONS.filter((a) => DIRECTIONS.some((d) => approved(set.cells[a]?.[d]))).map((a) => [a, {
@@ -254,6 +255,7 @@ export class Forge {
       name: set.name, source: set.source, description: set.description, height: set.height, cell: cellSize(set.height),
       createdAt: set.createdAt, updatedAt: set.updatedAt, views, cells, sheets,
       actions: Object.fromEntries(SPRITE_ACTIONS.map((a) => [a, ACTION_TEXT[a].title])),
+      reversedActions: Object.fromEntries(SPRITE_ACTIONS.filter((a) => ACTION_TEXT[a].reverseOf).map((a) => [a, ACTION_TEXT[a].reverseOf])),
     };
   }
 
@@ -295,8 +297,15 @@ export class Forge {
 
   async submitSpriteAnimate(req: SpriteAnimate): Promise<Job> {
     const set = await this.sprites.get(req.name);
+    const act = ACTION_TEXT[req.action];
+    if (act.reverseOf) {
+      const missing = req.directions.filter((d) => !approved(set.cells[act.reverseOf!]?.[d]));
+      if (missing.length) throw new UserError(`${req.action} is ${act.reverseOf} played backwards, and ${req.name} has no approved ${act.reverseOf} for ${missing.join(", ")}. Make that first, then the owner approves it.`);
+      return this.queue.submit("sprite", { ...req, count: 1, seed: 0, part: "animate" }, req.directions.length, currentClient(), currentSource());
+    }
     const without = req.directions.filter((d) => !approved(set.views[d]));
     if (without.length) throw new UserError(`${req.name} has no approved view for ${without.join(", ")}. Make it with sprite_views, then the owner approves it; an animation starts from that picture.`);
+    if (act.pose && (await missingModels(this.engine, VIEW_WORKFLOW)).length) throw new UserError("This action starts from a pose that is drawn first. Run make models-turn on the asset computer.");
     return this.submitSprite("animate", CLIP_WORKFLOW, "make models-animate", req);
   }
 

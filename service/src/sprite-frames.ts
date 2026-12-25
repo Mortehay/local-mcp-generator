@@ -53,6 +53,8 @@ export class Motion {
     return new Motion(await Promise.all(frames.map((f) => sharp(f).resize(SMALL, SMALL).flatten({ background: GREY }).greyscale().raw().toBuffer())));
   }
 
+  reversed(): Motion { return new Motion([...this.small].reverse()); }
+
   get length() { return this.small.length; }
 
   between(i: number, j: number): number {
@@ -99,14 +101,29 @@ export function pickLoop(m: Motion, count: number, pace: number): Pick {
   };
 }
 
-/** Frames spread over the movement instead of the time, so the still start and end don't use them up. */
-export function pickOnce(m: Motion, count: number, frameMs: number): Pick {
+/** Whether the character touches the edge of any of these pictures, so part of it is probably missing. */
+export async function touchesEdge(frames: Buffer[]): Promise<boolean> {
+  for (const f of frames) {
+    const { data, info: { width, height } } = await sharp(f).ensureAlpha().extractChannel(3).raw().toBuffer({ resolveWithObject: true });
+    let n = 0;
+    for (let x = 0; x < width; x++) n += Number(data[x]! > 128) + Number(data[(height - 1) * width + x]! > 128);
+    for (let y = 0; y < height; y++) n += Number(data[y * width]! > 128) + Number(data[y * width + width - 1]! > 128);
+    if (n > 2) return true;
+  }
+  return false;
+}
+
+/**
+ * Frames spread over the movement instead of the time, so the still start and end don't use them up.
+ * With `stays`, the last one is the pose the clip ends in.
+ */
+export function pickOnce(m: Motion, count: number, frameMs: number, stays = false): Pick {
   const total = [0];
   for (const s of m.steps()) total.push(total.at(-1)! + s);
   const frames: number[] = [];
   for (let k = 0; k < count; k++) {
-    const want = (total.at(-1)! * (k + 0.35)) / count;
-    const at = Math.max(total.findIndex((v) => v >= want), (frames.at(-1) ?? -1) + 1);
+    const want = (total.at(-1)! * (k + 0.35)) / (stays ? count - 0.65 : count);
+    const at = Math.max(total.findIndex((v) => v >= want - 1e-9), (frames.at(-1) ?? -1) + 1);
     frames.push(Math.min(at, m.length - count + k));
   }
   return { frames, frameMs };

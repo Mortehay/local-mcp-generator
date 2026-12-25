@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { AssetStatus, ModelUse } from "./library.js";
 import { Name, ReferenceId, safeJoin, Version, versionLabel } from "./names.js";
 import { ACTION_TEXT, DIRECTIONS, type Direction, SPRITE_ACTIONS, type SpriteAction } from "./sprite-actions.js";
-import { animation, cellSize, Motion, packRows, type Pick, pickLoop, pickOnce, pivot, toCell } from "./sprite-frames.js";
+import { animation, cellSize, Motion, packRows, type Pick, pickLoop, pickOnce, pivot, toCell, touchesEdge } from "./sprite-frames.js";
 
 const Direction = z.enum(DIRECTIONS);
 const Action = z.enum(SPRITE_ACTIONS);
@@ -36,7 +36,7 @@ export const SpriteAnimate = z.object({
   action: Action,
   directions: Directions,
   frames: FrameCount.default(8),
-  count: z.number().int().min(1).max(3).default(1).describe("Versions per direction, to pick the best from"),
+  count: z.number().int().min(1).max(3).default(1).describe("Versions per direction, to pick the best from; always 1 for close and ladder-down"),
   detail: Detail.describe("What exactly happens, or a correction, e.g. 'raises the hammer higher'. Required for do-something, as a phrase after the character: 'hammers on an anvil'"),
   seed: Seed,
 }).refine((r) => r.action !== "do-something" || (r.detail?.trim().length ?? 0) >= 3, { path: ["detail"], message: "do-something needs a detail that says what the character does" });
@@ -78,6 +78,10 @@ export interface CellVersion extends Made, Pick {
   clipFrames: number;
   /** The base view it was made from. */
   view: string;
+  /** For an action that is another one played backwards: which version of that one. */
+  reversed?: string;
+  /** The character touches the edge of the picture in some chosen frame. */
+  cutOff?: boolean;
 }
 
 export interface SpriteSet extends SpriteCreate {
@@ -188,7 +192,7 @@ export class Sprites {
 
   addCell(
     name: string, action: SpriteAction, direction: Direction, clip: Buffer[], pick: Pick,
-    made: Omit<CellVersion, "version" | "status" | "note" | "createdAt" | "clip" | "clipFrames" | keyof Pick>,
+    made: Omit<CellVersion, "version" | "status" | "note" | "createdAt" | "clip" | "clipFrames" | "cutOff" | keyof Pick>,
   ): Promise<string> {
     return this.change(name, async (set) => {
       const versions = ((set.cells[action] ??= {})[direction] ??= []);
@@ -201,6 +205,21 @@ export class Sprites {
       versions.push(cell);
       return version;
     });
+  }
+
+  /** Makes a cell from the approved one of the action it reverses, with that one's frames when the number matches. */
+  async addReversed(name: string, action: SpriteAction, direction: Direction, count: number, jobId: string): Promise<string> {
+    const set = await this.get(name), of = ACTION_TEXT[action].reverseOf!;
+    const from = approved(set.cells[of]?.[direction]);
+    if (!from) throw new SpriteRefused(`${name} has no approved ${of} ${direction}, which ${action} is made from.`);
+    const clip = await this.readClip(set, of, direction, from);
+    const pick = from.frames.length === count ? mirrorPick(from, clip.length) : pickFrames(await Motion.of([...clip].reverse()), action, count);
+    return this.addCell(name, action, direction, clip.reverse(), pick, { prompt: from.prompt, detail: from.detail, seed: from.seed, models: from.models, jobId, view: from.view, reversed: `${of} ${from.version}` });
+  }
+
+  private readClip(set: SpriteSet, action: SpriteAction, direction: Direction, cell: CellVersion): Promise<Buffer[]> {
+    const dir = this.clipDir(set, action, direction, cell);
+    return Promise.all(Array.from({ length: cell.clipFrames }, (_, i) => fs.readFile(path.join(dir, frameFile(i)))));
   }
 
   private find(set: SpriteSet, action: SpriteAction, direction: Direction, version: string): CellVersion {
@@ -216,7 +235,9 @@ export class Sprites {
   /** Writes a cell's chosen frames in game size: a strip for the sheet and an animation to look at. */
   private async render(set: SpriteSet, action: SpriteAction, direction: Direction, cell: CellVersion): Promise<void> {
     const size = cellSize(set.height), from = this.clipDir(set, action, direction, cell);
-    const frames = await Promise.all(cell.frames.map(async (i) => toCell(await fs.readFile(path.join(from, frameFile(i))), size)));
+    const pictures = await Promise.all(cell.frames.map((i) => fs.readFile(path.join(from, frameFile(i)))));
+    cell.cutOff = await touchesEdge(pictures);
+    const frames = await Promise.all(pictures.map((p) => toCell(p, size)));
     const dir = this.path(set.name, "cells", action, direction, cell.version);
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, "strip.png"), await packRows([frames], size));
@@ -232,9 +253,7 @@ export class Sprites {
       let pick: Pick;
       if (r.frames) pick = { frames: r.frames, frameMs: old.frameMs };
       else {
-        const dir = this.clipDir(set, r.action, r.direction, old);
-        const clip = await Promise.all(Array.from({ length: old.clipFrames }, (_, i) => fs.readFile(path.join(dir, frameFile(i)))));
-        pick = pickFrames(await Motion.of(clip), r.action, r.count!);
+        pick = pickFrames(await Motion.of(await this.readClip(set, r.action, r.direction, old)), r.action, r.count!);
       }
       const { reviewedAt: _r, seam: _s, ...rest } = old;
       const cell: CellVersion = { ...rest, ...pick, version: nextVersion(versions), status: "new", note: `Other frames of ${old.version}`, createdAt: new Date().toISOString() };
@@ -298,5 +317,11 @@ export class Sprites {
 
 export function pickFrames(m: Motion, action: SpriteAction, count: number): Pick {
   const a = ACTION_TEXT[action];
-  return a.loop ? pickLoop(m, count, a.pace) : pickOnce(m, count, a.pace);
+  if (a.reverseOf) return mirrorPick(pickFrames(m.reversed(), a.reverseOf, count), m.length);
+  return a.loop ? pickLoop(m, count, a.pace) : pickOnce(m, count, a.pace, a.stays);
+}
+
+/** The same frames when the clip is played backwards. */
+function mirrorPick(p: Pick, clipFrames: number): Pick {
+  return { frames: p.frames.map((i) => clipFrames - 1 - i).reverse(), frameMs: p.frameMs, seam: p.seam };
 }

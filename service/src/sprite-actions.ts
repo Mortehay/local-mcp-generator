@@ -47,7 +47,10 @@ export const DIRECTION_TEXT: Record<Direction, DirectionText> = {
   SW: frontQuarter("left"), W: side("left"), NW: backQuarter("left"),
 };
 
-export const SPRITE_ACTIONS = ["move", "run", "close-attack", "do-something"] as const;
+export const SPRITE_ACTIONS = [
+  "move", "run", "close-attack", "distant-attack", "spell", "buff", "crouch", "roll", "jump", "double-jump",
+  "use", "open", "close", "ladder-up", "ladder-down", "do-something",
+] as const;
 export type SpriteAction = (typeof SPRITE_ACTIONS)[number];
 
 interface ActionText {
@@ -56,6 +59,14 @@ interface ActionText {
   /** Milliseconds per frame. Loops take their pace from the clip, times this factor. */
   pace: number;
   does: string;
+  /** Ends in a new pose and stays there, instead of going back to the first picture. */
+  stays?: true;
+  /** The whole body turns over or leaves its stance, so the wording doesn't pin the face and feet down. */
+  free?: true;
+  /** Made by playing the same direction of this action backwards; nothing is generated. */
+  reverseOf?: SpriteAction;
+  /** A still drawn from the view first, for a clip that can't start from standing. */
+  pose?: string;
 }
 
 export const ACTION_TEXT: Record<SpriteAction, ActionText> = {
@@ -71,6 +82,49 @@ export const ACTION_TEXT: Record<SpriteAction, ActionText> = {
     title: "Close attack", loop: false, pace: 110,
     does: "winds up and strikes hard straight ahead in one powerful blow, then returns to the starting stance",
   },
+  "distant-attack": {
+    title: "Distant attack", loop: false, pace: 110,
+    does: "leans back, draws one arm far behind the head and throws hard at a distant target straight ahead, the arm whipping forward and following through, then returns to the starting stance",
+  },
+  "spell": {
+    title: "Spell casting", loop: false, pace: 130,
+    does: "casts a spell: gathers both hands close to the chest, crouching slightly, then thrusts the open palm forward at arm's length and holds it for a moment, then returns to the starting stance",
+  },
+  "buff": {
+    title: "Buff casting", loop: false, pace: 140,
+    does: "gathers inner strength: bows the head and clenches both fists at the chest, then throws the chest out and raises both fists high above the head in a roar of power, then returns to the starting stance",
+  },
+  "crouch": {
+    title: "Crouch", loop: false, pace: 90, stays: true,
+    does: "bends both knees deeply and sinks down into a low crouch on both feet, then stays crouched low and still",
+  },
+  "roll": {
+    title: "Roll", loop: false, pace: 80, free: true,
+    does: "ducks down, tucks the head in and does one quick forward somersault over the ground, curled up like a ball, then springs back up to the starting stance",
+  },
+  "jump": {
+    title: "Jump", loop: false, pace: 100, free: true,
+    does: "bends the knees and jumps straight up, both feet clearly off the ground with the knees pulled up, then lands on both feet with bent knees and returns to the starting stance",
+  },
+  "double-jump": {
+    title: "Double jump", loop: false, pace: 100, free: true,
+    does: "leaps high into the air, curls up into a tight ball and spins one full backflip in the air, heels over head, then unfolds, lands on both feet and returns to the starting stance",
+  },
+  "use": {
+    title: "Use", loop: false, pace: 130,
+    does: "stretches the empty hand far out in front at waist height, fingers spread, turns the wrist as if turning a small wheel, then takes the empty hand back; the other arm hangs still at the side the whole time",
+  },
+  "open": {
+    title: "Open", loop: false, pace: 120, stays: true,
+    does: "stretches the empty hand far out in front at waist height, closes the fingers as if around a door handle, and pulls the fist back hard to the hip while leaning backwards, then stays in that pose; the other arm hangs still at the side the whole time",
+  },
+  "close": { title: "Close", loop: false, pace: 120, reverseOf: "open", does: "" },
+  "ladder-up": {
+    title: "Ladder up", loop: true, pace: 1,
+    pose: "The same character is climbing up: both arms reach up in front of the body, one hand gripping higher than the other, one knee raised high and the other leg stretched down.",
+    does: "climbs steadily upwards on the spot in a smooth, looping climbing cycle: the hands reach up and pull down in turn, the knees rise and push down in turn",
+  },
+  "ladder-down": { title: "Ladder down", loop: true, pace: 1, reverseOf: "ladder-up", does: "" },
   "do-something": { title: "Do something", loop: false, pace: 130, does: "" },
 };
 
@@ -90,8 +144,14 @@ export function clipPrompt(who: string, action: SpriteAction, direction: Directi
   const d = DIRECTION_TEXT[direction], a = ACTION_TEXT[action];
   const does = action === "do-something" ? sentence(detail ?? "") : a.does;
   const extra = action !== "do-something" && detail ? ` ${sentence(detail)}.` : "";
-  const hold = a.loop
-    ? "The body keeps exactly the same angle in every frame and never rotates."
+  const hold = a.free ? "The camera angle on the character never changes."
+    : a.stays ? "The feet stay in place, and the body keeps facing the same way."
+    : a.loop ? "The body keeps exactly the same angle in every frame and never rotates."
     : "The feet stay in place, and the character ends facing the same way as at the start.";
-  return `${d.from}: ${sentence(who)} ${does}, facing ${d.heading}. ${d.face}${extra} ${hold} ${SCENE}`;
+  return `${d.from}: ${sentence(who)} ${does}, facing ${d.heading}. ${a.free ? "" : `${d.face} `}${extra ? `${extra.trim()} ` : ""}${hold} ${SCENE}`;
+}
+
+/** Turns a standing view into the pose a clip starts from. The gear the action needs isn't drawn; the game has its own. */
+export function posePrompt(action: SpriteAction, direction: Direction, detail?: string): string {
+  return [ACTION_TEXT[action].pose, `Same camera angle, same size, same clothes and colours, facing ${DIRECTION_TEXT[direction].heading}. Plain grey background with nothing else in it.`, detail?.trim()].filter(Boolean).join(" ");
 }

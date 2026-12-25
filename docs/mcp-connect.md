@@ -130,6 +130,8 @@ Which option to use:
 4. For more varied results from a short idea, ask for *"two versions with imagine on"*, or ask Claude to call `expand_prompt` first and show you the long prompts. To keep the game's world in one place, ask it to store lore with `lore_write`, or to write new lore with `lore_imagine`.
 5. For animated sprites, ask for *"a sprite set from grimli@v001, walking south-east"*. Claude draws the view first and waits for you to approve it, then animates it.
 
+More things to ask, for every part of the service: [prompt examples](prompt-examples.md).
+
 **If it fails:**
 
 | Symptom | Likely cause |

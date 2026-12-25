@@ -984,34 +984,41 @@ const makeForm = $("#sprite-make");
 for (const d of DIRS) $("#sprite-dirs").append(h("label", { class: "check" }, h("input", { type: "checkbox", name: "directions", value: d }), `${ARROWS[d]} ${d}`));
 function resetMake() { makeForm.reset(); makeForm.querySelector(".result").textContent = ""; }
 
+/** What an action is made from: the approved view, or the action it plays backwards. */
+const basisOf = (action, d) => approvedOf(versionsOf(spriteSet.reversedActions[action] || "", d));
 /** Directions without an approved view can't be animated yet; the rest of the form follows what is being made. */
 function drawMake() {
   if (!spriteSet) return;
-  const f = makeForm.elements, action = f.what.value;
+  const f = makeForm.elements, action = f.what.value, reversed = spriteSet.reversedActions[action];
+  f.count.parentElement.hidden = f.seed.parentElement.hidden = f.detail.parentElement.hidden = Boolean(reversed);
   for (const box of $("#sprite-dirs").querySelectorAll("input")) {
-    box.disabled = Boolean(action) && !approvedOf(spriteSet.views[box.value]);
-    box.parentElement.title = box.disabled ? "Make and approve this view first" : "";
+    box.disabled = Boolean(action) && !basisOf(action, box.value);
+    box.parentElement.title = box.disabled ? `Make and approve this ${reversed ? spriteSet.actions[reversed] : "view"} first` : "";
     if (box.disabled) box.checked = false;
   }
   f.frames.parentElement.hidden = !action;
   $("#sprite-front").hidden = Boolean(action);
   $("#sprite-detail-label").textContent = action === "do-something" ? "What the character does, e.g. “hammers on an anvil”" : "Correction for this try (optional)";
   f.detail.required = action === "do-something"; f.detail.minLength = action === "do-something" ? 3 : 0;
-  const n = $("#sprite-dirs").querySelectorAll("input:checked").length * Number(f.count.value);
-  $("#sprite-cost").textContent = n ? `About ${roughly(130 + n * (action ? 210 : 40))} of card time. Other jobs wait meanwhile.`
+  const n = $("#sprite-dirs").querySelectorAll("input:checked").length * (reversed ? 1 : Number(f.count.value));
+  $("#sprite-cost").textContent = reversed ? `This is ${spriteSet.actions[reversed]} played backwards, so it takes seconds. It needs an approved ${spriteSet.actions[reversed]} in the same direction.`
+    : n ? `About ${roughly((action === "ladder-up" ? 260 : 130) + n * (action === "ladder-up" ? 250 : action ? 210 : 40))} of card time. Other jobs wait meanwhile.`
     : action && !DIRS.some((d) => approvedOf(spriteSet.views[d])) ? "An animation starts from an approved view. Make and approve a view first." : "Pick at least one direction.";
   makeForm.querySelector("[type=submit]").disabled = !n;
 }
 makeForm.addEventListener("input", drawMake);
 
 function prefill(action, direction, detail = "") {
-  const needsView = action && !approvedOf(spriteSet.views[direction]);
+  // Step back to the first thing that is missing: the action played backwards, then the view.
+  const wanted = action;
+  if (spriteSet.reversedActions[action] && !basisOf(action, direction)) action = spriteSet.reversedActions[action];
+  const needsView = action && !basisOf(action, direction);
   resetMake();
   makeForm.elements.what.value = needsView ? "" : action;
   for (const box of $("#sprite-dirs").querySelectorAll("input")) box.checked = box.value === direction;
   makeForm.elements.detail.value = detail;
   drawMake();
-  if (needsView) makeForm.querySelector(".result").textContent = `${spriteSet.actions[action]} ${direction} starts from an approved ${direction} view, so that comes first.`;
+  if (needsView || wanted !== action) makeForm.querySelector(".result").textContent = `${spriteSet.actions[wanted]} ${direction} is made from an approved ${needsView ? "view" : spriteSet.actions[action]} in that direction, so that comes first.`;
   makeForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
   makeForm.elements.detail.focus({ preventScroll: true });
 }
@@ -1021,7 +1028,7 @@ makeForm.addEventListener("submit", async (e) => {
   const f = new FormData(makeForm), out = makeForm.querySelector(".result");
   const action = f.get("what");
   const body = { directions: f.getAll("directions"), count: Number(f.get("count")) };
-  if (f.get("detail").trim()) body.detail = f.get("detail").trim();
+  if (!spriteSet.reversedActions[action] && f.get("detail").trim()) body.detail = f.get("detail").trim();
   if (f.get("seed")) body.seed = Number(f.get("seed"));
   if (action) Object.assign(body, { action, frames: Number(f.get("frames")) });
   else body.redoFront = f.get("redoFront") === "on";
@@ -1055,6 +1062,8 @@ function openCell(action, d) {
         h("h2", {}, `${v.version} `, h("span", { class: `badge ${v.status}` }, v.status)),
         h("p", { class: "hint" }, `${when(v.createdAt)} · seed ${v.seed}${action ? ` · ${v.frames.length} frames, ${v.frameMs} ms each · from view ${v.madeFromView}` : ""}`),
         v.detail ? h("p", { class: "hint" }, `Asked for: ${v.detail}`) : null,
+        v.reversed ? h("p", { class: "hint" }, `Played backwards from ${v.reversed}`) : null,
+        v.cutOff ? h("p", { class: "error" }, "Part of the character may be cut off at the edge of the picture.") : null,
         v.viewChanged ? h("p", { class: "error" }, "The approved view has changed since this was made. Redo it if they no longer match.") : null,
         v.seam > 1 ? h("p", { class: "error" }, "The loop probably jumps where it starts again. Redo it, or pick other frames.") : null,
         action ? h("img", { class: "strip", alt: "The frames side by side" }) : null,

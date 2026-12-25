@@ -188,7 +188,9 @@ export function createMcpServer(forge: Forge): McpServer {
     title: "Animate a sprite",
     description:
       "Queue one action in one or more directions, each as a new version of that cell; other cells stay as they are. Directions need an approved view. " +
-      "Actions: move and run loop; close-attack plays once; do-something plays once and needs detail. Returns a job id; poll job_get. " +
+      "Actions: move, run, ladder-up and ladder-down loop. crouch and open end in a pose and stay there; the rest return to the stance. " +
+      "close and ladder-down are made in seconds by playing the approved open and ladder-up of that direction backwards. ladder-up is best seen from behind (N). " +
+      "Projectiles, magic effects, doors and ladders are not drawn. do-something needs detail. Returns a job id; poll job_get. " +
       "About 3.5 min per direction and version, plus about 2 min to load the model. To change a result, call again with a detail that corrects it.",
     inputSchema: SpriteAnimate,
   }, async (args) => guard("sprite_animate", async () => [submitted(await forge.submitSpriteAnimate(args))]));

@@ -1,13 +1,14 @@
 import { randomInt } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import sharp from "sharp";
 import { z } from "zod";
 import type { Engine } from "./engine.js";
 import { cleanAlpha } from "./image.js";
 import type { JobContext } from "./jobs.js";
 import type { Llm } from "./llm.js";
-import { ACTION_TEXT, clipPrompt, FRONT_PROMPT, viewPrompt } from "./sprite-actions.js";
-import { Motion, standScale, startPicture } from "./sprite-frames.js";
+import { ACTION_TEXT, clipPrompt, FRONT_PROMPT, posePrompt, viewPrompt } from "./sprite-actions.js";
+import { CANVAS, Motion, standScale, startPicture } from "./sprite-frames.js";
 import { approved, pickFrames, SpriteAnimate, SpriteRefused, type Sprites, SpriteViews } from "./sprites.js";
 import { fill, type Graph, loadWorkflow, modelFiles } from "./workflows.js";
 
@@ -34,6 +35,7 @@ export async function missingModels(engine: Engine, workflow: string): Promise<s
 export function spriteRunner(engine: Engine, sprites: Sprites, llm: Llm, another: () => boolean) {
   return async (ctx: JobContext): Promise<void> => {
     const r = SpriteJob.parse(ctx.job.request);
+    if (r.part === "animate" && ACTION_TEXT[r.action].reverseOf) return makeReversed(ctx, sprites, r);
     await llm.unload();
     try {
       if (r.part === "views") await makeViews(ctx, engine, sprites, r);
@@ -44,6 +46,21 @@ export function spriteRunner(engine: Engine, sprites: Sprites, llm: Llm, another
   };
 }
 
+/** Redraws `from` as the prompt says; returns the picture on its background and the cutout. */
+async function redraw(ctx: JobContext, engine: Engine, base: Graph, key: string, from: Buffer, prompt: string, seed: number, signal: AbortSignal) {
+  const image = await engine.comfy.upload(`forge-${ctx.job.id}-${key}.png`, from);
+  const prefix = `forge/${ctx.job.id}/${key}`;
+  const graph = fill(structuredClone(base), {
+    "load.image": image, "prompt.prompt": prompt, "sampler.seed": seed,
+    "save.filename_prefix": `${prefix}-view`, "cut.filename_prefix": `${prefix}-cut`,
+  });
+  const { promptId, files } = await engine.run(graph, ctx.job.id, signal);
+  const pictures: { view?: Buffer; cut?: Buffer } = {};
+  for (const f of files) pictures[f.filename.includes(`${key}-cut`) ? "cut" : "view"] = await engine.take(f, promptId);
+  if (!pictures.view || !pictures.cut) throw new Error("ComfyUI finished but didn't return both pictures.");
+  return { view: pictures.view, cut: await cleanAlpha(pictures.cut) };
+}
+
 async function makeViews(ctx: JobContext, engine: Engine, sprites: Sprites, r: SpriteViews): Promise<void> {
   const base = await loadWorkflow(engine.config.workflowsDir, VIEW_WORKFLOW);
   await ctx.setState("running", "checking the model files (a few minutes the first time)");
@@ -51,26 +68,11 @@ async function makeViews(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
   await engine.useGroup("turn");
   const made: string[] = [];
 
-  /** Turns `from`; leaves the picture on its background and the cutout in the work folder. */
-  const turn = async (key: string, from: string, prompt: string, seed: number, signal: AbortSignal) => {
-    const image = await engine.comfy.upload(`forge-${ctx.job.id}-${key}.png`, await fs.readFile(from));
-    const prefix = `forge/${ctx.job.id}/${key}`;
-    const graph = fill(structuredClone(base.graph), {
-      "load.image": image, "prompt.prompt": prompt, "sampler.seed": seed,
-      "save.filename_prefix": `${prefix}-view`, "cut.filename_prefix": `${prefix}-cut`,
-    });
-    const { promptId, files } = await engine.run(graph, ctx.job.id, signal);
-    const pictures: { view?: Buffer; cut?: Buffer } = {};
-    for (const f of files) pictures[f.filename.includes(`${key}-cut`) ? "cut" : "view"] = await engine.take(f, promptId);
-    if (!pictures.view || !pictures.cut) throw new Error("ComfyUI finished but didn't return both pictures.");
-    return { view: pictures.view, cut: await cleanAlpha(pictures.cut) };
-  };
-
   const front = await ctx.step("front", async (signal) => {
     const set = await sprites.get(r.name);
     if (set.fronts.length && !r.redoFront) return set.fronts.at(-1)!.version;
     await ctx.setState("running", "drawing the straight front view");
-    const p = await turn("front", sprites.path(r.name, "source.png"), FRONT_PROMPT, r.seed!, signal);
+    const p = await redraw(ctx, engine, base.graph, "front", await fs.readFile(sprites.path(r.name, "source.png")), FRONT_PROMPT, r.seed!, signal);
     return sprites.addFront(r.name, p.view, p.cut, await standScale(p.cut), r.seed!);
   });
 
@@ -81,7 +83,7 @@ async function makeViews(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
       const version = await ctx.step(`view ${direction} ${i + 1}`, async (signal) => {
         await ctx.setState("running", `drawing ${direction}, ${i + 1} of ${r.count}`);
         const prompt = [viewPrompt(direction), r.detail?.trim()].filter(Boolean).join(" ");
-        const p = await turn(`${direction}-${i}`, sprites.path(r.name, "front", `${front}.png`), prompt, seed, signal);
+        const p = await redraw(ctx, engine, base.graph, `${direction}-${i}`, await fs.readFile(sprites.path(r.name, "front", `${front}.png`)), prompt, seed, signal);
         return sprites.addView(r.name, direction, p.cut, { prompt, detail: r.detail, seed, models, jobId: ctx.job.id, front });
       });
       made.push(`view ${direction} ${version}`);
@@ -91,11 +93,51 @@ async function makeViews(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
   }
 }
 
+/** An action that is another one backwards: takes a moment and needs no model. */
+async function makeReversed(ctx: JobContext, sprites: Sprites, r: SpriteAnimate): Promise<void> {
+  const made: string[] = [];
+  for (const [n, direction] of r.directions.entries()) {
+    const version = await ctx.step(`reverse ${direction}`, () => sprites.addReversed(r.name, r.action, direction, r.frames, ctx.job.id));
+    made.push(`${r.action} ${direction} ${version}`);
+    await ctx.setResult({ sprite: r.name, made: [...made] });
+    await ctx.progress(n + 1, `made ${r.action} ${direction} ${version}`);
+  }
+}
+
 async function makeClips(ctx: JobContext, engine: Engine, sprites: Sprites, r: SpriteAnimate): Promise<void> {
   const base = await loadWorkflow(engine.config.workflowsDir, CLIP_WORKFLOW);
   await ctx.setState("running", "checking the model files (a few minutes the first time)");
+  const act = ACTION_TEXT[r.action];
+  if (act.stays) delete base.graph.cond!.inputs.end_image;
   const models = await engine.models(base.graph);
-  await engine.useGroup("animate");
+
+  const approvedView = async (direction: SpriteAnimate["directions"][number]) => {
+    const set = await sprites.get(r.name);
+    const view = approved(set.views[direction]);
+    if (!view || !set.scale) throw new SpriteRefused(`The ${direction} view of ${r.name} is no longer approved.`);
+    const standing = await startPicture(await fs.readFile(sprites.path(r.name, "views", direction, `${view.version}.png`)), set.scale);
+    return { set, view, standing };
+  };
+
+  // All poses come first, so the two big models change places only once.
+  const poses = new Map<string, { image: string; view: string }>();
+  if (act.pose) {
+    const still = await loadWorkflow(engine.config.workflowsDir, VIEW_WORKFLOW);
+    models.push(...(await engine.models(still.graph)).filter((m) => !models.some((x) => x.file === m.file)));
+    for (const direction of r.directions) {
+      for (let i = 0; i < r.count; i++) {
+        poses.set(`${direction}-${i}`, await ctx.step(`pose ${direction} ${i + 1}`, async (signal) => {
+          await ctx.setState("running", `drawing the pose for ${act.title.toLowerCase()} ${direction}, ${i + 1} of ${r.count}`);
+          await engine.useGroup("turn");
+          const { view, standing } = await approvedView(direction);
+          const { cut } = await redraw(ctx, engine, still.graph, `pose-${direction}-${i}`, standing, posePrompt(r.action, direction, r.detail), r.seed! + i, signal);
+          const { width } = await sharp(cut).metadata();
+          const start = await startPicture(cut, CANVAS / width!);
+          return { image: await engine.comfy.upload(`forge-${ctx.job.id}-start-${direction}-${i}.png`, start), view: view.version };
+        }));
+      }
+    }
+  }
   const made: string[] = [];
 
   const generate = async (graph: Graph, signal: AbortSignal): Promise<Buffer[]> => {
@@ -111,11 +153,10 @@ async function makeClips(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
     for (let i = 0; i < r.count; i++) {
       const version = await ctx.step(`clip ${direction} ${i + 1}`, async (signal) => {
         const label = `${ACTION_TEXT[r.action].title.toLowerCase()} ${direction}, ${i + 1} of ${r.count}`;
-        const set = await sprites.get(r.name);
-        const view = approved(set.views[direction]);
-        if (!view || !set.scale) throw new SpriteRefused(`The ${direction} view of ${r.name} is no longer approved.`);
-        const start = await startPicture(await fs.readFile(sprites.path(r.name, "views", direction, `${view.version}.png`)), set.scale);
-        const image = await engine.comfy.upload(`forge-${ctx.job.id}-${direction}.png`, start);
+        await engine.useGroup("animate");
+        const { set, view, standing } = await approvedView(direction);
+        const pose = poses.get(`${direction}-${i}`);
+        const image = pose?.image ?? await engine.comfy.upload(`forge-${ctx.job.id}-${direction}.png`, standing);
         const prompt = clipPrompt(set.description, r.action, direction, r.detail);
         const attempt = async (seed: number) => {
           const clip = await generate(fill(structuredClone(base.graph), {
@@ -132,7 +173,7 @@ async function makeClips(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
         }
         await ctx.setState("processing", `cutting ${label} into frames`);
         const clip = await Promise.all(best.clip.map(cleanAlpha));
-        return sprites.addCell(r.name, r.action, direction, clip, best.pick, { prompt, detail: r.detail, seed: best.seed, models, jobId: ctx.job.id, view: view.version });
+        return sprites.addCell(r.name, r.action, direction, clip, best.pick, { prompt, detail: r.detail, seed: best.seed, models, jobId: ctx.job.id, view: pose?.view ?? view.version });
       });
       made.push(`${r.action} ${direction} ${version}`);
       await ctx.setResult({ sprite: r.name, made: [...made] });

@@ -145,7 +145,17 @@ A sprite set turns one character picture into animations. It is a grid of action
 3. **Animate** an action in those directions, 4–8 frames each: `sprite_animate`. A try that isn't good enough can be redone with a correction, or given other frames of the same clip without generating again (`sprite_reframe`).
 4. **Download** one sheet per action: a PNG with a row per approved direction, and a JSON file in Aseprite's format, which Phaser and other engines read. `sprite_get` has the links.
 
-Actions so far: move, run, close attack, and "do something", which you describe yourself.
+The 16 actions:
+
+| Kind | Actions |
+|---|---|
+| Loops | move, run, ladder up, ladder down |
+| Play once and return to the stance | close attack, distant attack, spell casting, buff casting, roll, jump, double jump, use, and "do something", which you describe yourself |
+| End in a pose and stay there | crouch, open |
+
+- **Close** and **ladder down** are open and ladder up played backwards. They take seconds, and need the approved original in the same direction.
+- **Ladder up** starts from a climbing pose, which is drawn first. That adds about 3 minutes. It looks best from behind (N).
+- Projectiles, magic effects, doors and ladders are left out of the pictures, so the game can draw its own.
 
 | Step | Time | Models, downloaded separately |
 |---|---|---|

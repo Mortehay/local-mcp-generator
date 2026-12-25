@@ -571,6 +571,51 @@ describe("sprites", () => {
     await c.close();
   });
 
+  it("hold a pose, play another action backwards, and draw a climbing pose first", async () => {
+    const c = await connect();
+    await start(c);
+    await waitJob(c, (await call(c, "sprite_views", { name: "smith", directions: ["N"] })).data.jobId);
+    await call(c, "sprite_review", { name: "smith", direction: "N", version: "v001", status: "approved" });
+    const animate = async (action: string, more = {}) => waitJob(c, (await call(c, "sprite_animate", { name: "smith", action, directions: ["N"], ...more })).data.jobId);
+    const cell = async (action: string) => (await call(c, "sprite_get", { name: "smith" })).data.cells[action].N.at(-1);
+
+    // Closing needs an approved opening first.
+    expect(await call(c, "sprite_animate", { name: "smith", action: "close", directions: ["N"] })).toMatchObject({ isError: true, data: expect.stringMatching(/no approved open for N/) });
+
+    // Opening ends in a pose of its own; the others go back to the first picture.
+    expect((await animate("open", { frames: 6 })).state).toBe("done");
+    expect((comfy.prompts.at(-1) as any).cond.inputs.end_image).toBeUndefined();
+    const open = await cell("open");
+    expect(open.frames).toHaveLength(6);
+    // The last frame is the pose it stays in: the figure stops moving at frame 46.
+    expect(open.frames.at(-1)).toBeGreaterThanOrEqual(45);
+    await animate("use");
+    expect((comfy.prompts.at(-1) as any).cond.inputs.end_image).toEqual(["load", 0]);
+
+    // Backwards: the same frames in the other order, and nothing sent to ComfyUI.
+    await call(c, "sprite_review", { name: "smith", action: "open", direction: "N", version: "v001", status: "approved" });
+    const sent = comfy.prompts.length;
+    expect(await animate("close", { frames: 6, count: 3 })).toMatchObject({ state: "done", result: { made: ["close N v001"] } });
+    expect(comfy.prompts).toHaveLength(sent);
+    const close = await cell("close");
+    expect(close).toMatchObject({ reversed: "open v001", frames: open.frames.map((i: number) => 48 - i).reverse() });
+    const pixels = async (url: string) => sharp(Buffer.from(await (await file(url)).arrayBuffer())).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const a = await pixels(open.strip), b = await pixels(close.strip), size = a.info.height;
+    const cut = (p: typeof a, i: number) => sharp(p.data, { raw: { width: p.info.width, height: size, channels: 4 } }).extract({ left: i * size, top: 0, width: size, height: size }).raw().toBuffer();
+    expect((await cut(a, 5)).equals(await cut(b, 0))).toBe(true);
+    // Another number of frames is picked again from the reversed clip.
+    await animate("close", { frames: 4 });
+    expect((await cell("close")).frames).toHaveLength(4);
+
+    // Climbing: the pose picture first, and the clip starts from it.
+    const before = comfy.prompts.length;
+    expect((await animate("ladder-up")).state).toBe("done");
+    const climb = comfy.prompts.slice(before) as any[];
+    expect(climb[0].prompt.inputs.prompt).toMatch(/climbing up/);
+    expect(climb[1].load.inputs.image).toMatch(/start-N-0/);
+    await c.close();
+  });
+
   it("need a detail for do-something, and models on the disk", async () => {
     const c = await connect();
     await start(c);

@@ -1,5 +1,6 @@
 import type { ModelGroup } from "./engine.js";
 import type { Job } from "./jobs.js";
+import { ACTION_TEXT, type SpriteAction } from "./sprite-actions.js";
 
 // Rough seconds on the RTX 3060, from the stage 5 measurements.
 const LOAD_SECONDS: Record<ModelGroup, number> = { image: 60, sound: 15, music: 35, turn: 130, animate: 120 };
@@ -7,9 +8,12 @@ const LOAD_SECONDS: Record<ModelGroup, number> = { image: 60, sound: 15, music: 
 const IMAGINE_SECONDS = 40;
 const LORE_SECONDS: Record<string, number> = { short: 240, medium: 330, long: 450 };
 
-/** The model family a job needs on the card; lore jobs need none. */
+const spriteAction = (job: Pick<Job, "request">) => ACTION_TEXT[(job.request as { action?: SpriteAction }).action ?? "move"];
+
+/** The model family a job needs on the card; lore jobs and reversed sprites need none. */
 export function groupOf(job: Pick<Job, "type" | "request">): ModelGroup | undefined {
   const { type } = job;
+  if (type === "sprite" && spriteAction(job).reverseOf) return undefined;
   if (type === "sprite") return (job.request as { part?: string }).part === "views" ? "turn" : "animate";
   if (type === "lore") return undefined;
   return type === "sound" || type === "music" ? type : "image";
@@ -27,14 +31,17 @@ export function workSeconds(job: Pick<Job, "type" | "request">): number {
     case "sound": return imagine + count * 2;
     case "music": return imagine + count * (8 + 0.3 * (r.seconds ?? 60));
     // One more view when the front isn't drawn yet; a clip that loops badly is made twice.
-    case "sprite": return (r.directions?.length ?? 1) * count * (r.part === "views" ? 40 : 225) + (r.part === "views" ? 40 : 0);
+    case "sprite":
+      if (spriteAction(job).reverseOf) return 5 * (r.directions?.length ?? 1);
+      if (spriteAction(job).pose) return LOAD_SECONDS.turn + (r.directions?.length ?? 1) * count * 265;
+      return (r.directions?.length ?? 1) * count * (r.part === "views" ? 40 : 225) + (r.part === "views" ? 40 : 0);
     case "lore": return LORE_SECONDS[r.length ?? "medium"] ?? 240;
   }
 }
 
 /** The family left on the card after a job. Background removal pushes the image model off; lore jobs leave it as it was. */
 function groupAfter(job: Pick<Job, "type" | "request">, before: ModelGroup | undefined): ModelGroup | undefined {
-  if (job.type === "lore") return before;
+  if (groupOf(job) === undefined) return before;
   return job.type === "image" && (job.request as { transparent?: boolean }).transparent ? undefined : groupOf(job);
 }
 
