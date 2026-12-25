@@ -241,6 +241,8 @@ Run `make` on its own to list every command.
 | Rebuild after a code change | `make forge-build forge-up` |
 | Which text model is loaded | `make llm-status` |
 | Text-model server log | `make llm-logs` |
+| Start a fake camera for testing video input: `rtsp://127.0.0.1:8554/test`, or HLS at `http://127.0.0.1:8888/test/index.m3u8` | `make cam-up` (`CAM_SIZE=640x480 CAM_FPS=15` to change it) |
+| Stop the fake camera | `make cam-down` |
 | Run the automatic tests (no graphics card needed) | `make svc-test` |
 | Type-check | `make svc-typecheck` |
 

@@ -107,3 +107,24 @@ services:
         condition: service_healthy
       llm:
         condition: service_started
+
+  # A fake camera for testing video input: a moving test pattern with a frame counter.
+  # Started only by make cam-up, never with the rest.
+  cam:
+    image: bluenviron/mediamtx:1.23.0-ffmpeg@sha256:5eaaa67d61e2202458684c8b7da2c4f91f9536970a69db37858b3044a8b016d0
+    container_name: forge-cam
+    profiles: [cam]
+    restart: "no"
+    environment:
+      MTX_RTMP: "no"
+      MTX_WEBRTC: "no"
+      MTX_SRT: "no"
+      MTX_PATHS_TEST_RUNONINIT: >-
+        ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=${CAM_SIZE:-1280x720}:rate=${CAM_FPS:-30}
+        -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g ${CAM_FPS:-30}
+        -f rtsp rtsp://localhost:8554/test
+      MTX_PATHS_TEST_RUNONINITRESTART: "yes"
+    # Local only: RTSP and HLS for programs and browsers on this computer.
+    ports:
+      - "127.0.0.1:8554:8554"
+      - "127.0.0.1:8888:8888"
