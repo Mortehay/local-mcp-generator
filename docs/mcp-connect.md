@@ -167,8 +167,9 @@ Give each device a fixed address in your router, or add it by computer name. If 
 - **Generate:** forms for new images, maps, sound and music, plus reference uploads. Under each prompt, **Expand** shows long prompts written from yours to pick from, **Imagine** writes a different one for every version, and **Use lore** lets the lore shape them.
 - **Sprites:** animated characters, as a grid of actions and directions. Click an empty cell to fill it, or a picture to approve, reject or redo it. **Sheet** and **JSON** download the approved animations of an action.
 - **Queue:** a live timeline of waiting and running jobs.
+- **Actions:** everything that made or changed something, and where it came from.
 - **History:** every job, from you or the assistant, with its state, errors and thumbnails.
-- **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject.
+- **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject. Actions, History and Library have a search box and show 30 rows a page; you can choose another number below the list.
 - **Lore:** the game's world, one entry each: write and edit entries, or let the big text model imagine a new one that fits.
 - **Usage:** card time, runs, model loads and output, per model, per computer and per day, and the tokens the text models read and wrote. It also explains what each model is used for, and what else it could do.
 - **Admin:** who may use the service; see below.

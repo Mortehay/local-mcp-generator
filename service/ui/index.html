@@ -198,6 +198,7 @@
       <section id="tab-actions" class="tab" hidden>
         <div class="bar">
           <h2>Actions</h2>
+          <input id="act-search" type="search" placeholder="search actions" aria-label="Search actions">
           <select id="act-source" aria-label="Where it came from">
             <option value="">all sources</option><option value="mcp">MCP</option><option value="web">Web page</option>
             <option value="direct">Direct to ComfyUI</option><option value="script">Script</option><option value="unknown">Not recorded</option>
@@ -211,12 +212,13 @@
           <thead><tr><th>When</th><th>From</th><th>Action</th><th>Name</th><th>State</th><th>Took</th><th>Results</th></tr></thead>
           <tbody id="actions"></tbody>
         </table>
-        <p id="act-note" class="hint"></p>
+        <div id="act-pages" class="pages"></div>
       </section>
 
       <section id="tab-history" class="tab" hidden>
         <div class="bar">
           <h2>Jobs</h2>
+          <input id="job-search" type="search" placeholder="search jobs and prompts" aria-label="Search jobs and prompts">
           <select id="job-state" aria-label="Filter by state">
             <option value="">all states</option><option>queued</option><option>running</option><option>processing</option>
             <option>done</option><option>failed</option><option>cancelled</option>
@@ -226,6 +228,7 @@
           <thead><tr><th>Submitted</th><th>Type</th><th>Name</th><th>State</th><th>Progress</th><th>Results</th><th></th></tr></thead>
           <tbody id="jobs"></tbody>
         </table>
+        <div id="job-pages" class="pages"></div>
       </section>
 
       <section id="tab-library" class="tab" hidden>
@@ -233,9 +236,10 @@
           <h2>Library</h2>
           <select id="lib-type" aria-label="Type"><option value="">all types</option><option>image</option><option>map</option><option>sound</option><option>music</option></select>
           <select id="lib-status" aria-label="Status"><option value="">any status</option><option>new</option><option>approved</option><option>rejected</option></select>
-          <input id="lib-search" type="search" placeholder="search names" aria-label="Search names">
+          <input id="lib-search" type="search" placeholder="search names and prompts" aria-label="Search names and prompts">
         </div>
         <div id="grid" class="grid"></div>
+        <div id="lib-pages" class="pages"></div>
       </section>
       <section id="tab-sprites" class="tab" hidden>
         <div class="bar"><h2>Sprites</h2><button id="sprite-new" class="secondary">New sprite set</button></div>

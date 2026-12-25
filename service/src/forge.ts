@@ -26,6 +26,15 @@ import { summarize } from "./usage.js";
 
 export class UserError extends Error {}
 
+/** Which part of a long list to send. */
+export interface Page { search: string; limit: number; offset: number }
+
+/** Whether every word of the search is somewhere in these texts, in any order. */
+function matches(search: string, ...texts: unknown[]): boolean {
+  const all = texts.flat().filter(Boolean).join("\n").toLowerCase();
+  return search.toLowerCase().split(/\s+/).every((word) => all.includes(word));
+}
+
 /** The actions both the MCP tools and the web page use. */
 export class Forge {
   constructor(
@@ -150,6 +159,15 @@ export class Forge {
     return this.queue.list(state, limit).map((j) => this.jobView(j));
   }
 
+  /** One page of all jobs, newest first, for the web page's History tab. */
+  jobHistory({ state, search, limit, offset }: Page & { state?: JobState }) {
+    const rows = this.queue.list(state, Number.MAX_SAFE_INTEGER).map((j) => this.jobView(j)).filter((j) => {
+      const r = j.request as Record<string, unknown>;
+      return matches(search, j.id, j.type, j.state, j.client, j.error, r.name, r.kind, r.part, r.action, r.directions, r.prompt, r.detail, j.result?.lore);
+    });
+    return { total: rows.length, jobs: rows.slice(offset, offset + limit) };
+  }
+
   /** Jobs that waited or ran in the last `hours`, plus everything not finished, for the queue timeline. */
   async timeline(hours: number) {
     const now = Date.now(), from = now - hours * 3_600_000;
@@ -171,8 +189,8 @@ export class Forge {
     return { now: new Date(now).toISOString(), from: new Date(from).toISOString(), jobs: [...jobs, ...direct] };
   }
 
-  /** What anybody did in the last `hours`, newest first: jobs, other changes, and runs sent straight to ComfyUI. */
-  async listActions(hours: number, source?: Source | "direct" | "unknown", limit = 300) {
+  /** One page of what anybody did in the last `hours`, newest first: jobs, other changes, and runs sent straight to ComfyUI. */
+  async listActions(hours: number, source: Source | "direct" | "unknown" | undefined, { search, limit, offset }: Page) {
     const from = Date.now() - hours * 3_600_000;
     const jobs = this.queue.list(undefined, Number.MAX_SAFE_INTEGER).map((j) => {
       const r = j.request as { name?: string; kind?: string; count?: number };
@@ -186,8 +204,9 @@ export class Forge {
     const rows = [...jobs, ...(await this.actions.all())]
       .filter((a) => !a.finishedAt || Date.parse(a.finishedAt) >= from)
       .filter((a) => !source || (a.source ?? "unknown") === source)
+      .filter((a) => matches(search, a.action, a.target, a.detail, a.client, a.source, a.state, a.error))
       .sort((a, b) => b.at.localeCompare(a.at));
-    return { total: rows.length, actions: rows.slice(0, limit) };
+    return { total: rows.length, actions: rows.slice(offset, offset + limit) };
   }
 
   /** Usage per model, per client and per day; `days` 0 means everything logged. */
@@ -339,6 +358,19 @@ export class Forge {
       byName.set(r.name, e);
     }
     return [...byName.values()];
+  }
+
+  /** One page of versions for the web page's Library tab: by name, each name's newest version first. */
+  async libraryPage({ type, status, search, limit, offset }: Page & { type?: AssetType; status?: AssetStatus }) {
+    const byName = new Map<string, AssetRecord[]>();
+    for (const r of await this.library.list({ type, status })) {
+      if (matches(search, `${r.name}@${r.version}`, r.type, r.kind, r.status, r.prompt, r.note)) byName.set(r.name, [r, ...(byName.get(r.name) ?? [])]);
+    }
+    const rows = [...byName.values()].flat();
+    return {
+      total: rows.length,
+      versions: rows.slice(offset, offset + limit).map((r) => ({ name: r.name, version: r.version, type: r.type, kind: r.kind, status: r.status, createdAt: r.createdAt })),
+    };
   }
 
   async getAsset(name: string, version: string): Promise<{ record: AssetRecord; links: Record<string, string>; preview?: Buffer }> {

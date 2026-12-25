@@ -487,6 +487,28 @@ describe("actions", () => {
     await c.close();
   });
 
+  it("come one page at a time and can be searched, like the job history and the library", async () => {
+    const c = await connect();
+    for (const name of ["brass-beetle", "iron-gate", "iron-wolf"]) await waitJob(c, (await call(c, "generate_image", image(name))).data.jobId);
+    const get = async (p: string) => (await fetch(`${base()}/api/${p}`, { headers: auth })).json() as Promise<any>;
+    const names = (rows: any[]) => rows.map((r) => r.request?.name ?? r.target ?? r.name);
+    const lists = [["history?", "jobs"], ["actions?hours=1&", "actions"], ["library?", "versions"]] as const;
+    for (const [url, key] of lists) {
+      const all = await get(url);
+      expect(all.total, key).toBe(3);
+      const first = await get(`${url}limit=2`), second = await get(`${url}limit=2&offset=2`);
+      expect([first.total, first[key].length, second[key].length], key).toEqual([3, 2, 1]);
+      expect(names([...first[key], ...second[key]]), key).toEqual(names(all[key]));
+      const iron = await get(`${url}search=IRON&limit=1`);
+      expect([iron.total, iron[key].length], key).toEqual([2, 1]);
+      expect(names((await get(`${url}search=wolf%20iron`))[key]), key).toEqual(["iron-wolf"]);
+      expect((await get(`${url}search=dragon`)).total, key).toBe(0);
+    }
+    expect((await get("history?state=failed")).total).toBe(0);
+    for (const bad of ["history?state=x", "library?type=x"]) expect((await fetch(`${base()}/api/${bad}`, { headers: auth })).status, bad).toBe(400);
+    await c.close();
+  });
+
   it("show a direct run as busy on the status line and the timeline while it runs", async () => {
     comfy.delayMs = 2500;
     await new Promise((r) => setTimeout(r, 1600));

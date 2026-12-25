@@ -219,6 +219,52 @@ $("#ref-form").addEventListener("submit", async (e) => {
   }
 });
 
+// ---- pages of the long lists ----
+const PAGE_KEY = "forge-per-page", PAGE_SIZES = [10, 30, 50, 100, 200];
+let perPage = PAGE_SIZES.find((n) => n === Number(localStorage.getItem(PAGE_KEY))) ?? 30;
+const pagers = [];
+/** Page buttons, rows per page and a search box for one list; `load` fetches and draws it. */
+function pager(prefix, load) {
+  const box = $(`#${prefix}-pages`), search = $(`#${prefix}-search`);
+  let page = 0, latest = 0, timer;
+  const go = (n) => { page = n; load(); };
+  const turn = (n) => { go(n); box.parentElement.scrollIntoView(); };
+  const prev = h("button", { type: "button", class: "small secondary", onclick: () => turn(page - 1) }, "Previous");
+  const next = h("button", { type: "button", class: "small secondary", onclick: () => turn(page + 1) }, "Next");
+  const note = h("span", { class: "hint" });
+  const size = h("select", { "aria-label": "Rows per page" }, PAGE_SIZES.map((n) => h("option", { value: n }, `${n} per page`)));
+  size.value = perPage;
+  size.addEventListener("change", () => {
+    perPage = Number(size.value);
+    localStorage.setItem(PAGE_KEY, perPage);
+    for (const p of pagers) p.resized();
+    load();
+  });
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => go(0), 250); });
+  box.append(note, prev, next, size);
+  const self = {
+    first: () => go(0),
+    resized: () => { page = 0; size.value = perPage; },
+    searching: () => search.value.trim() !== "",
+    /** One page of `path`; undefined when it failed, or a newer request has replaced this one. */
+    async fetch(path, filters) {
+      const mine = ++latest;
+      const q = new URLSearchParams({ ...filters, search: search.value.trim(), limit: perPage, offset: page * perPage });
+      let data;
+      try { data = await json(`${path}?${q}`); } catch { return undefined; }
+      if (mine !== latest) return undefined;
+      const last = Math.max(0, Math.ceil(data.total / perPage) - 1);
+      if (page > last) { page = last; return self.fetch(path, filters); }
+      const from = page * perPage;
+      note.textContent = data.total ? `${from + 1}–${Math.min(from + perPage, data.total)} of ${data.total}` : "";
+      prev.disabled = page === 0; next.disabled = page === last;
+      return data;
+    },
+  };
+  pagers.push(self);
+  return self;
+}
+
 // ---- history ----
 let jobTimer;
 const roughly = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
@@ -232,9 +278,9 @@ function waitText(j) {
 }
 async function loadJobs() {
   clearTimeout(jobTimer);
-  const state = $("#job-state").value;
-  let jobs;
-  try { jobs = await json(`/api/jobs?limit=100${state ? `&state=${state}` : ""}`); } catch { return; }
+  const data = await jobPages.fetch("/api/history", { state: $("#job-state").value });
+  if (!data) return;
+  const { jobs } = data;
   const rows = jobs.map((j) => {
     const r = j.request || {};
     const active = ["queued", "running", "processing"].includes(j.state);
@@ -250,10 +296,11 @@ async function loadJobs() {
       h("td", {}, active ? h("button", { class: "small secondary", onclick: async () => { await json(`/api/jobs/${j.id}/cancel`, { method: "POST" }).catch((e) => alert(e.message)); loadJobs(); } }, "Cancel") : null),
     );
   });
-  $("#jobs").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "No jobs yet."))]));
+  $("#jobs").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, jobPages.searching() ? "No job matches the search." : "No jobs here."))]));
   if (tab === "history") jobTimer = setTimeout(loadJobs, jobs.some((j) => ["queued", "running", "processing"].includes(j.state)) ? 2000 : 10000);
 }
-$("#job-state").addEventListener("change", loadJobs);
+const jobPages = pager("job", loadJobs);
+$("#job-state").addEventListener("change", jobPages.first);
 
 // ---- actions ----
 const SOURCES = {
@@ -266,8 +313,8 @@ const SOURCES = {
 let actTimer;
 async function loadActions() {
   clearTimeout(actTimer);
-  let data;
-  try { data = await json(`/api/actions?hours=${$("#act-hours").value}&source=${$("#act-source").value}`); } catch { return; }
+  const data = await actPages.fetch("/api/actions", { hours: $("#act-hours").value, source: $("#act-source").value });
+  if (!data) return;
   const rows = data.actions.map((a) => {
     const [label, about] = SOURCES[a.source || "unknown"];
     const at = /^(.+)@(v\d+)$/.exec(a.target || "");
@@ -285,33 +332,24 @@ async function loadActions() {
         a.result?.sprite ? h("button", { class: "link", onclick: () => goToSprite(a.result.sprite) }, "sprites") : null),
     );
   });
-  $("#actions").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, "Nothing in this period."))]));
-  $("#act-note").textContent = data.total > data.actions.length ? `Showing the newest ${data.actions.length} of ${data.total}.` : "";
+  $("#actions").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 7, class: "empty" }, actPages.searching() ? "Nothing in this period matches the search." : "Nothing in this period."))]));
   if (tab === "actions") actTimer = setTimeout(loadActions, data.actions.some(isActive) ? 3000 : 10000);
 }
-$("#act-hours").addEventListener("change", loadActions);
-$("#act-source").addEventListener("change", loadActions);
+const actPages = pager("act", loadActions);
+for (const id of ["#act-hours", "#act-source"]) $(id).addEventListener("change", actPages.first);
 
 // ---- library ----
 async function loadLibrary() {
-  const q = new URLSearchParams();
-  for (const [id, key] of [["#lib-type", "type"], ["#lib-status", "status"], ["#lib-search", "search"]]) if ($(id).value) q.set(key, $(id).value);
-  let assets;
-  try { assets = await json(`/api/assets?${q}`); } catch { return; }
-  const cards = [];
-  for (const a of assets) {
-    for (const v of [...a.versions].reverse()) {
-      cards.push(h("button", { class: "card", onclick: () => openAsset(a.name, v.version) },
-        h("div", { class: "pic" }, img(`/api/assets/${a.name}/${v.version}/preview`, `${a.name}@${v.version}`)),
-        h("div", { class: "meta" }, h("strong", {}, `${a.name}@${v.version}`), `${a.kind} · `, h("span", { class: `badge ${v.status}` }, v.status), h("div", { class: "hint" }, when(v.createdAt))),
-      ));
-    }
-  }
-  $("#grid").replaceChildren(...(cards.length ? cards : [h("p", { class: "empty" }, "Nothing here yet.")]));
+  const data = await libPages.fetch("/api/library", { type: $("#lib-type").value, status: $("#lib-status").value });
+  if (!data) return;
+  const cards = data.versions.map((v) => h("button", { class: "card", onclick: () => openAsset(v.name, v.version) },
+    h("div", { class: "pic" }, img(`/api/assets/${v.name}/${v.version}/preview`, `${v.name}@${v.version}`)),
+    h("div", { class: "meta" }, h("strong", {}, `${v.name}@${v.version}`), `${v.kind} · `, h("span", { class: `badge ${v.status}` }, v.status), h("div", { class: "hint" }, when(v.createdAt))),
+  ));
+  $("#grid").replaceChildren(...(cards.length ? cards : [h("p", { class: "empty" }, libPages.searching() ? "Nothing matches the search." : "Nothing here yet.")]));
 }
-for (const id of ["#lib-type", "#lib-status"]) $(id).addEventListener("change", loadLibrary);
-let searchTimer;
-$("#lib-search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadLibrary, 250); });
+const libPages = pager("lib", loadLibrary);
+for (const id of ["#lib-type", "#lib-status"]) $(id).addEventListener("change", libPages.first);
 
 // ---- detail ----
 async function openAsset(name, version) {

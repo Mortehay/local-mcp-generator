@@ -10,7 +10,7 @@ import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { type Access, LISTS, type ListName } from "./access.js";
 import type { Config } from "./config.js";
 import { currentClient, requestClient, requestSource, type Source } from "./client.js";
-import { type Forge, UserError } from "./forge.js";
+import { type Forge, type Page, UserError } from "./forge.js";
 import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
 import { ExpandRequest, LoreRequest } from "./imagine.js";
@@ -22,7 +22,7 @@ import { LeaseRequest } from "./lease.js";
 import { MapRequest } from "./map.js";
 import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
-import { FILE_RE, NAME_RE, TYPE_DIRS, VERSION_RE, safeJoin } from "./names.js";
+import { ASSET_TYPES, FILE_RE, NAME_RE, TYPE_DIRS, VERSION_RE, safeJoin } from "./names.js";
 import { BadImage, MAX_REFERENCE_BYTES, ReferenceConflict } from "./references.js";
 import { createMcpServer } from "./tools.js";
 
@@ -82,6 +82,16 @@ function statusFor(e: unknown): [number, string] {
 function clampNumber(raw: string | null, min: number, max: number, fallback: number): number {
   const n = raw === null || raw === "" ? NaN : Number(raw);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+/** The part of a long list a request asks for: 30 rows from the start unless it says otherwise. */
+function pageOf(url: URL): Page {
+  const q = url.searchParams;
+  return {
+    search: (q.get("search") ?? "").slice(0, 200).trim(),
+    limit: Math.floor(clampNumber(q.get("limit"), 1, 200, 30)),
+    offset: Math.floor(clampNumber(q.get("offset"), 0, Number.MAX_SAFE_INTEGER, 0)),
+  };
 }
 
 class AdminRefused extends Error {
@@ -220,12 +230,21 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       const state = url.searchParams.get("state") ?? undefined;
       return send(res, 200, forge.listJobs(state as never, Number(url.searchParams.get("limit") ?? 50)));
     }
+    if (a === "history" && !b && req.method === "GET") {
+      const state = z.enum(["queued", "running", "processing", "done", "failed", "cancelled"]).optional().parse(url.searchParams.get("state") || undefined);
+      return send(res, 200, forge.jobHistory({ ...pageOf(url), state }));
+    }
+    if (a === "library" && !b && req.method === "GET") {
+      const type = z.enum(ASSET_TYPES).optional().parse(url.searchParams.get("type") || undefined);
+      const status = z.enum(["new", "approved", "rejected"]).optional().parse(url.searchParams.get("status") || undefined);
+      return send(res, 200, await forge.libraryPage({ ...pageOf(url), type, status }));
+    }
     if (a === "timeline" && !b && req.method === "GET") {
       return send(res, 200, await forge.timeline(clampNumber(url.searchParams.get("hours"), 0.25, 24 * 7, 1)));
     }
     if (a === "actions" && !b && req.method === "GET") {
       const source = z.enum(["mcp", "web", "script", "direct", "unknown"]).optional().parse(url.searchParams.get("source") || undefined);
-      return send(res, 200, await forge.listActions(clampNumber(url.searchParams.get("hours"), 0.25, 24 * 3650, 24), source));
+      return send(res, 200, await forge.listActions(clampNumber(url.searchParams.get("hours"), 0.25, 24 * 3650, 24), source, pageOf(url)));
     }
     if (a === "usage" && !b && req.method === "GET") {
       return send(res, 200, await forge.usage(clampNumber(url.searchParams.get("days"), 0, 3650, 7), clampNumber(url.searchParams.get("tz"), -840, 840, 0)));
