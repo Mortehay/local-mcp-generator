@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -7,9 +7,9 @@ import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcon
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
-import { type Access, LISTS, type ListName } from "./access.js";
+import { type Access, LISTS, type ListName, parseEntry } from "./access.js";
 import type { Config } from "./config.js";
-import { currentClient, requestClient, requestSource, type Source } from "./client.js";
+import { currentClient, requestClient, requestSource, requestUser, type Source } from "./client.js";
 import { type Forge, type Page, UserError } from "./forge.js";
 import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
@@ -24,6 +24,7 @@ import { NameTaken, NotFound } from "./library.js";
 import { log } from "./log.js";
 import { ASSET_TYPES, FILE_RE, NAME_RE, TYPE_DIRS, VERSION_RE, safeJoin } from "./names.js";
 import { BadImage, MAX_REFERENCE_BYTES, ReferenceConflict } from "./references.js";
+import { digest, type Issued, TOKEN_ACCESS, type Tokens } from "./tokens.js";
 import { createMcpServer } from "./tools.js";
 
 const MIME: Record<string, string> = {
@@ -33,15 +34,6 @@ const MIME: Record<string, string> = {
 };
 
 class TooLarge extends Error {}
-
-function digest(s: string): Buffer {
-  return createHash("sha256").update(s).digest();
-}
-
-export function tokenMatches(header: string | undefined, token: string): boolean {
-  const m = /^Bearer\s+(\S+)$/i.exec(header ?? "");
-  return !!m && timingSafeEqual(digest(m[1]!), digest(token));
-}
 
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   const json = JSON.stringify(typeof body === "string" ? { error: body } : body);
@@ -99,8 +91,14 @@ class AdminRefused extends Error {
 }
 
 const AccessChange = z.object({ list: z.enum(LISTS), value: z.string().min(1).max(253), note: z.string().max(200).default("") });
+const NewToken = z.object({
+  name: z.string().trim().min(1, "say whose token it is").max(60).regex(/^[^\p{C}]+$/u, "use letters, digits, spaces and signs only"),
+  access: z.enum(TOKEN_ACCESS),
+  /** Also lets this computer in, so one form is enough for a new person. */
+  address: z.string().max(253).default(""),
+});
 
-export function createHttpServer(config: Config, forge: Forge, uiDir: string, access: Access): Server {
+export function createHttpServer(config: Config, forge: Forge, uiDir: string, access: Access, tokens: Tokens): Server {
   // The Host and Origin checks take a fixed list, so they are rebuilt when the admin panel changes it.
   let validHost = hostHeaderValidation(access.hostnames());
   let validOrigin = originValidation(access.hostnames());
@@ -121,7 +119,8 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       throw new AdminRefused(403, "Wrong admin password. It is ADMIN_TOKEN in .env on the asset computer.");
     }
   };
-  const accessView = () => ({ port: config.port, lists: access.view() });
+  const accessView = () => ({ port: config.port, url: config.publicUrl, lists: access.view(), tokens: tokens.view() });
+  const issuedView = (issued: Issued) => ({ ...accessView(), issued });
   const mcp = toNodeHandler(createMcpHandler(() => createMcpServer(forge)));
 
   const handle = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
@@ -142,11 +141,18 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       return;
     }
 
-    if (!tokenMatches(req.headers.authorization, config.token)) {
+    const holder = tokens.holder(req.headers.authorization);
+    if (!holder) {
       return send(res, 401, "Missing or wrong token. Send Authorization: Bearer <token>.", { "WWW-Authenticate": 'Bearer realm="forge-assets"' });
     }
 
-    if (p === "/mcp") return mcp(req, res);
+    if (p === "/mcp" && holder.access !== "mcp") return send(res, 403, "This token is for the web page only, not MCP.");
+    return requestUser.run(holder.name, () => serve(req, res, url, parts));
+  };
+
+  /** Everything behind the token. */
+  const serve = async (req: IncomingMessage, res: ServerResponse, url: URL, parts: string[]): Promise<void> => {
+    if (url.pathname === "/mcp") return mcp(req, res);
 
     if (parts[0] === "files" && req.method === "GET") {
       const [, name, version, file] = parts;
@@ -229,6 +235,24 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (a === "jobs" && !b && req.method === "GET") {
       const state = url.searchParams.get("state") ?? undefined;
       return send(res, 200, forge.listJobs(state as never, Number(url.searchParams.get("limit") ?? 50)));
+    }
+    if (a === "admin" && b === "tokens" && req.method === "POST") {
+      requireAdmin(req);
+      if (!c) {
+        const body = NewToken.parse(await json());
+        const address = body.address.trim() ? parseEntry(body.address).value : undefined;
+        return send(res, 200, issuedView(await forge.actions.record("create token", body.name, async () => {
+          const issued = await tokens.create(body.name, body.access);
+          const lists = access.view(), listed = body.access === "mcp" ? lists.mcp : [...lists.mcp, ...lists.web];
+          if (address && !listed.some((r) => r.value === address)) await access.add(body.access, address, body.name);
+          return issued;
+        }, [body.access === "web" ? "web page only" : "MCP and web page", address].filter(Boolean).join(", "))));
+      }
+      if (d === "regenerate") return send(res, 200, issuedView(await forge.actions.record("regenerate token", tokens.nameOf(c), () => tokens.regenerate(c))));
+      if (d === "revoke") {
+        await forge.actions.record("revoke token", tokens.nameOf(c), () => tokens.revoke(c));
+        return send(res, 200, accessView());
+      }
     }
     if (a === "history" && !b && req.method === "GET") {
       const state = z.enum(["queued", "running", "processing", "done", "failed", "cancelled"]).optional().parse(url.searchParams.get("state") || undefined);

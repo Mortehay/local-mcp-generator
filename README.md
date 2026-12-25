@@ -274,11 +274,11 @@ The service reads them at each job, so edits take effect without a restart.
 - Postgres listens on `127.0.0.1:5432` only, with a random password from `.env`.
 - The text-model server listens on `127.0.0.1:8090` only. It has no login, so never open that port.
 - The service listens on `FORGE_HOST:8765`, a home-network address.
-- Every request needs the token from `.env`. The service won't start without a token of at least 32 bytes.
+- Every request needs a token: the main one from `.env`, or a person's own token made in the Admin tab, which can be limited to the web page, regenerated or revoked. Only fingerprints of those are stored. The service won't start without a main token of at least 32 bytes.
 - Requests are refused when they come from an address the service doesn't allow, or carry a foreign `Host` or `Origin`. Allowed addresses come from `MCP_RECEIVERS` and `WEB_RECEIVERS` in `.env`, plus those added in the web page's Admin tab. "Web page only" addresses get the web page but not MCP.
 - The Admin tab works only on the asset computer itself, and needs `ADMIN_TOKEN` from `.env` on top of the normal token.
 - Names are checked, and every file path must stay inside the library.
-- The token is never logged.
+- Tokens are never logged.
 
 Traffic on the home network isn't encrypted. If you don't trust the network, use an SSH tunnel; see [docs/mcp-connect.md](docs/mcp-connect.md).
 

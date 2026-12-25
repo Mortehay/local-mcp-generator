@@ -180,7 +180,16 @@ The token is kept only for that browser tab.
 
 The Admin tab decides who may use the service. It works only on the asset computer itself, and needs a second password: `ADMIN_TOKEN` in [.env](../.env). `make token` creates it. A laptop that has the normal token still can't change who is allowed.
 
-It has three lists. Changes apply at once, with no restart.
+Changes apply at once, with no restart. A person needs two things: a token, and a computer that is in one of the address lists.
+
+**Tokens.** Under **Give a person access**, type a name and choose "MCP and web page" or "Web page only". You can add their computer in the same form.
+- The new token is shown once, with a **Copy** button and a ready command for Claude Code. The service keeps only a fingerprint of it (SHA-256, in `data/forge/tokens.json`), so nobody can look it up later.
+- **Regenerate** makes a new token for that person. **Revoke** takes their access away. In both cases the old token stops working at once.
+- Revoking a token leaves the person's computer in the address list. Remove it there too if nobody else uses it.
+- The Actions and History tabs show whose token was used. Work done with the main token shows only the computer's address.
+- The main token, `FORGE_TOKEN` in `.env`, keeps working next to these. It can only be changed in `.env`.
+
+**Addresses.** There are three lists.
 
 | List | What it allows |
 |---|---|

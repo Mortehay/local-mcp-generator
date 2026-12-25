@@ -846,6 +846,56 @@ describe("admin panel", () => {
     expect(refused.status).toBe(400);
   });
 
+  it("gives each person a token that can be limited, regenerated and revoked", async () => {
+    await svc!.close();
+    svc = await startService(env({ ADMIN_TOKEN: ADMIN }));
+    const admin = (p: string, body: unknown = {}, headers: Record<string, string> = { "X-Forge-Admin": ADMIN }) =>
+      fetch(`${base()}/api/admin/${p}`, { method: "POST", headers: { ...auth, "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+    const status = async (token: string, p = "/api/status") => (await fetch(base() + p, { headers: { Authorization: `Bearer ${token}` } })).status;
+
+    expect((await admin("tokens", { name: "Ana", access: "mcp" }, {})).status).toBe(403);
+    const made = await admin("tokens", { name: "Ana", access: "mcp", address: "192.168.0.61" });
+    expect(made.status).toBe(200);
+    const ana = await made.json() as any;
+    expect(ana.issued.token).toMatch(/^forge_[A-Za-z0-9_-]{43}$/);
+    expect(ana.lists.mcp.find((r: any) => r.value === "192.168.0.61")).toMatchObject({ note: "Ana", source: "panel" });
+    const web = (await (await admin("tokens", { name: "Web person", access: "web" })).json() as any).issued;
+
+    // Bad requests make neither a token nor a list entry.
+    for (const bad of [{ name: "ana", access: "mcp" }, { name: "  ", access: "mcp" }, { name: "X", access: "all" }, { name: "Y", access: "mcp", address: "8.8.8.8" }]) {
+      expect((await admin("tokens", bad)).status, JSON.stringify(bad)).toBe(400);
+    }
+
+    const c = await connect(false, ana.issued.token);
+    await waitJob(c, (await call(c, "generate_image", image("by-ana"))).data.jobId);
+    const rows = (await (await fetch(`${base()}/api/actions?hours=1&search=ana`, { headers: auth })).json() as any).actions;
+    expect(rows.find((r: any) => r.target === "by-ana")).toMatchObject({ user: "Ana", source: "mcp" });
+    expect(await status(web.token)).toBe(200);
+    expect(await status(web.token, "/mcp")).toBe(403);
+    // A person's token alone does not open the admin panel.
+    expect((await fetch(`${base()}/api/admin/access`, { headers: { Authorization: `Bearer ${ana.issued.token}` } })).status).toBe(403);
+
+    const listed = await (await fetch(`${base()}/api/admin/access`, { headers: { ...auth, "X-Forge-Admin": ADMIN } })).json() as any;
+    expect(listed.tokens.map((t: any) => t.name)).toEqual(["Ana", "Web person"]);
+    expect(listed.tokens[0].lastUsedAt).toBeTruthy();
+    const again = (await (await admin(`tokens/${ana.issued.id}/regenerate`)).json() as any).issued;
+    expect([await status(ana.issued.token), await status(again.token)]).toEqual([401, 200]);
+    expect((await admin(`tokens/${web.id}/revoke`)).status).toBe(200);
+    expect(await status(web.token)).toBe(401);
+    await c.close();
+
+    // Survives a restart, and neither file holds a token in plain text.
+    await svc!.close(); svc = await startService(env({ ADMIN_TOKEN: ADMIN }));
+    expect([await status(again.token), await status(ana.issued.token), await status(web.token), await status(TOKEN)]).toEqual([200, 401, 401, 200]);
+    const file = path.join(tmp, "data/tokens.json");
+    expect((await fs.stat(file)).mode & 0o777).toBe(0o600);
+    for (const f of [file, path.join(tmp, "data/actions.jsonl")]) {
+      const text = await fs.readFile(f, "utf8");
+      for (const t of [ana.issued.token, again.token, web.token]) expect(text).not.toContain(t);
+    }
+    expect(listed.tokens[0].hash).toBeUndefined();
+  });
+
   it("is off without ADMIN_TOKEN", async () => {
     expect(await (await fetch(`${base()}/api/admin`, { headers: auth })).json()).toMatchObject({ thisComputer: true, configured: false });
     const r = await fetch(`${base()}/api/admin/access`, { headers: { ...auth, "X-Forge-Admin": "x" } });

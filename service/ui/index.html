@@ -422,8 +422,26 @@
           <p id="admin-error" class="error" role="alert"></p>
         </form>
         <div id="admin-body" hidden>
-          <form id="admin-add" class="form">
-            <h2>Add</h2>
+          <form id="token-add" class="form">
+            <h2>Give a person access</h2>
+            <div class="row">
+              <label>Name <input name="name" required maxlength="60" placeholder="whose token it is"></label>
+              <label>May use
+                <select name="access"><option value="mcp">MCP and web page</option><option value="web">Web page only</option></select>
+              </label>
+              <label>Their computer, optional <input name="address" maxlength="253" placeholder="192.168.0.42 or game-pc.lan"></label>
+            </div>
+            <button type="submit">Create token</button>
+            <p id="token-result" class="result" role="status"></p>
+          </form>
+          <div id="token-new" class="panel token-new" hidden></div>
+          <h2 class="sub">Tokens</h2>
+          <p class="hint">Each person signs in to the page, or connects Claude, with their own token. Their computer must also be in one of the address lists below.</p>
+          <div class="table-scroll"><table class="jobs"><thead><tr>
+            <th>Person</th><th>May use</th><th>Token</th><th>Made</th><th>Last used</th><th></th>
+          </tr></thead><tbody id="token-rows"></tbody></table></div>
+          <form id="admin-add" class="form admin-add">
+            <h2>Let in a computer</h2>
             <div class="row">
               <label>List
                 <select name="list">

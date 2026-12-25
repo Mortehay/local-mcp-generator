@@ -148,6 +148,10 @@ table.num td:not(:first-child), table.num th:not(:first-child) { text-align: rig
 .loading { opacity: .55; transition: opacity .2s; }
 
 /* admin */
+.token-new { border-color: var(--accent); }
+.token-new .cmd input { flex: 1 1 auto; }
+.token-new .cmd button { flex: none; }
+.admin-add { margin-top: 1.6rem; }
 .cmd { display: flex; gap: .4rem; align-items: center; margin-bottom: .2rem; }
 #admin-lists table { margin-bottom: .4rem; }
 svg .seg.clickable { cursor: pointer; }
@@ -189,3 +193,4 @@ svg .seg.clickable { cursor: pointer; }
 .card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 #detail .card .pic { grid-template: 100% / 100%; }
 #detail .card .pic img { width: 100%; height: 100%; object-fit: contain; }
+.offscreen { position: fixed; left: -100vw; width: 1px; height: 1px; }

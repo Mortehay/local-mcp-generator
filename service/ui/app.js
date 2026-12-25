@@ -55,7 +55,7 @@ const filePath = (name, version, file) => `/files/${name}/${version}/${file}`;
 
 // ---- sign-in ----
 function signOut(message = "") {
-  token = ""; sessionStorage.removeItem(KEY); sessionStorage.removeItem("forge-admin");
+  token = ""; sessionStorage.removeItem(KEY); sessionStorage.removeItem("forge-admin"); hideNewToken();
   for (const u of blobUrls.values()) URL.revokeObjectURL(u);
   blobUrls.clear();
   $("#app").hidden = true; $("#signin").hidden = false;
@@ -267,6 +267,8 @@ function pager(prefix, load) {
 
 // ---- history ----
 let jobTimer;
+/** The person, when they used their own token, and their computer. */
+const whoFrom = (x) => [x.user, x.client].filter(Boolean).join(" · ");
 const roughly = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
 /** "2nd in line, …, starts in about 3 min" for waiting jobs; the step and time left for the running one. */
 function waitText(j) {
@@ -285,7 +287,7 @@ async function loadJobs() {
     const r = j.request || {};
     const active = ["queued", "running", "processing"].includes(j.state);
     return h("tr", {},
-      h("td", {}, when(j.createdAt), j.client ? h("div", { class: "hint" }, j.client) : null),
+      h("td", {}, when(j.createdAt), j.client ? h("div", { class: "hint" }, whoFrom(j)) : null),
       h("td", {}, j.type, r.kind ? ` · ${r.kind}` : r.part ? ` · ${r.part === "views" ? "views" : r.action} ${r.directions.join(", ")}` : ""),
       h("td", { title: r.prompt || "" }, j.type === "sprite" ? h("button", { class: "link", onclick: () => goToSprite(r.name) }, r.name) : r.name || ""),
       h("td", {}, h("span", { class: `state ${j.state}` }, j.state), j.error ? h("div", { class: "err" }, j.error) : null),
@@ -322,7 +324,7 @@ async function loadActions() {
     const secs = a.finishedAt ? (Date.parse(a.finishedAt) - Date.parse(a.at)) / 1000 : null;
     return h("tr", {},
       h("td", {}, when(a.at)),
-      h("td", {}, h("span", { class: `source ${a.source || "unknown"}`, title: about }, label), a.client ? h("div", { class: "hint" }, a.client) : null),
+      h("td", {}, h("span", { class: `source ${a.source || "unknown"}`, title: about }, label), a.client ? h("div", { class: "hint" }, whoFrom(a)) : null),
       h("td", {}, a.action, a.detail ? h("div", { class: "hint" }, a.detail) : null),
       h("td", {}, target),
       h("td", {}, h("span", { class: `state ${a.state}` }, a.state), a.error ? h("div", { class: "err" }, a.error) : null),
@@ -741,6 +743,7 @@ async function loadAdmin() {
 }
 function adminSignOut(message) {
   sessionStorage.removeItem(ADMIN_KEY);
+  hideNewToken();
   $("#admin-body").hidden = true; $("#admin-signin").hidden = false;
   $("#admin-error").textContent = message || "";
 }
@@ -755,14 +758,88 @@ $("#admin-signin").addEventListener("submit", async (e) => {
 function firewallLines(row, verb = "allow") {
   return row.firewall.map((ip) => `make firewall-${verb} IP=${ip}`);
 }
-function copyButton(text) {
-  return h("button", { class: "small secondary", type: "button", onclick: async (e) => {
-    await navigator.clipboard.writeText(text).then(() => { e.target.textContent = "Copied"; }, () => { e.target.textContent = "Select and copy"; });
-  } }, "Copy");
+/** Browsers offer navigator.clipboard only on https and localhost, so a plain http address copies from a hidden field. */
+async function copyText(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => true, () => false);
+  const field = h("textarea", { class: "offscreen", readonly: "", "aria-hidden": "true" }), before = document.activeElement;
+  field.value = text;
+  document.body.append(field);
+  field.select();
+  const ok = document.execCommand("copy");
+  field.remove();
+  before?.focus();
+  return ok;
 }
+function copyButton(text, label = "Copy") {
+  return h("button", { class: "small secondary", type: "button", onclick: async (e) => {
+    const b = e.currentTarget;
+    b.textContent = (await copyText(text)) ? "Copied" : "Select and copy";
+    setTimeout(() => { b.textContent = label; }, 2000);
+  } }, label);
+}
+
+// ---- admin: tokens ----
+const MAY_USE = { mcp: "MCP and web page", web: "Web page only" };
+function drawTokens(data) {
+  const row = (name, access, token, made, used, buttons) => h("tr", {},
+    h("td", {}, name), h("td", {}, access), h("td", { class: "mono" }, token), h("td", {}, made), h("td", {}, used), h("td", {}, buttons));
+  $("#token-rows").replaceChildren(
+    row("Main token", MAY_USE.mcp, "FORGE_TOKEN in .env", "", "", h("span", { class: "hint" }, "change it in .env")),
+    ...data.tokens.map((t) => row(t.name, MAY_USE[t.access], `…${t.ending}`, when(t.createdAt), t.lastUsedAt ? when(t.lastUsedAt) : "never", h("div", { class: "row" },
+      h("button", { class: "small secondary", onclick: () => changeToken(t, "regenerate") }, "Regenerate"),
+      h("button", { class: "small secondary", onclick: () => changeToken(t, "revoke") }, "Revoke")))));
+}
+
+/** The one time a token is shown: the service keeps only its fingerprint. */
+function showNewToken(data, firewall = []) {
+  const { issued } = data;
+  const line = (label, value) => h("div", {}, h("p", { class: "hint" }, label), h("div", { class: "cmd" }, h("input", { class: "mono", readonly: "", value, "aria-label": label, onfocus: (e) => e.target.select() }), copyButton(value)));
+  $("#token-new").replaceChildren(...[
+    h("h2", {}, `New token for ${issued.name}`),
+    h("p", {}, "Copy it now: it can't be shown again. Anyone who has it can use the service from an allowed computer."),
+    line("Token, for signing in to the web page", issued.token),
+    issued.access === "mcp" ? line("Or this command, to connect Claude Code on their computer", `claude mcp add --transport http forge-assets ${data.url}/mcp --header "Authorization: Bearer ${issued.token}"`) : null,
+    firewall.length ? h("div", {}, h("p", { class: "hint" }, "Run once on this computer, so the firewall lets them in"), firewall.map((c) => h("div", { class: "cmd" }, h("span", { class: "mono" }, c), copyButton(c)))) : null,
+    h("button", { type: "button", onclick: hideNewToken }, "Done, I copied it"),
+  ].filter(Boolean));
+  $("#token-new").hidden = false;
+  $("#token-new").scrollIntoView({ block: "nearest" });
+}
+function hideNewToken() { $("#token-new").replaceChildren(); $("#token-new").hidden = true; }
+
+async function changeToken(t, what) {
+  const ask = what === "revoke" ? `Revoke ${t.name}'s token? It stops working at once.` : `Make a new token for ${t.name}? The old one stops working at once.`;
+  if (!confirm(ask)) return;
+  const out = $("#token-result");
+  hideNewToken();
+  try {
+    const data = await adminJson(`/api/admin/tokens/${t.id}/${what}`, { method: "POST" });
+    drawAdmin(data);
+    if (data.issued) showNewToken(data);
+    out.className = "result";
+    out.textContent = what === "revoke" ? `Revoked ${t.name}'s token. Their computer stays in the address lists until you remove it there.` : "";
+  } catch (e) { out.className = "result bad"; out.textContent = e.message; }
+}
+
+$("#token-add").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target, body = Object.fromEntries(new FormData(form)), out = $("#token-result");
+  hideNewToken();
+  try {
+    const data = await adminJson("/api/admin/tokens", { method: "POST", body: JSON.stringify(body) });
+    const address = body.address.trim().toLowerCase().replace(/\.$/, "");
+    const row = [...data.lists.mcp, ...data.lists.web].find((r) => r.value === address);
+    drawAdmin(data);
+    showNewToken(data, row ? firewallLines(row) : []);
+    out.className = row?.error ? "result bad" : "result";
+    out.textContent = row?.error ? `The token works, but the name ${address} ${row.error}.` : "";
+    form.reset();
+  } catch (err) { out.className = "result bad"; out.textContent = err.message; }
+});
 
 function drawAdmin(data) {
   $("#admin-body").hidden = false;
+  drawTokens(data);
   const blocks = Object.entries(LIST_INFO).map(([list, [title, about]]) => {
     const rows = data.lists[list].map((r) => {
       const fw = firewallLines(r);

@@ -20,6 +20,7 @@ import { log } from "./log.js";
 import { spriteRunner } from "./sprite-jobs.js";
 import { Sprites } from "./sprites.js";
 import { References } from "./references.js";
+import { Tokens } from "./tokens.js";
 
 export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const config = loadConfig(env);
@@ -52,7 +53,9 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
   const access = new Access(config);
   await access.start();
-  const server = createHttpServer(config, forge, uiDir, access);
+  const tokens = new Tokens(config.token, config.dataDir);
+  await tokens.start();
+  const server = createHttpServer(config, forge, uiDir, access, tokens);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(config.port, config.host, resolve);
@@ -69,6 +72,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
       await closed;
       await queue.stop();
       access.stop();
+      await tokens.stop();
       await actions.stop();
       log("stopped", {});
     },

@@ -136,7 +136,7 @@ export class Forge {
     const q = estimate(job, this.queue.running(), this.queue.waiting(), this.engine.currentGroup);
     return {
       id: job.id, type: job.type, state: job.state, error: job.error,
-      client: job.client, source: job.source,
+      client: job.client, user: job.user, source: job.source,
       progress: job.progress,
       ...(q ? { queue: q, checkAgainInSeconds: checkAgainSeconds(q.estimatedFinishSeconds) } : {}),
       versions: job.versions.map((v) => {
@@ -163,7 +163,7 @@ export class Forge {
   jobHistory({ state, search, limit, offset }: Page & { state?: JobState }) {
     const rows = this.queue.list(state, Number.MAX_SAFE_INTEGER).map((j) => this.jobView(j)).filter((j) => {
       const r = j.request as Record<string, unknown>;
-      return matches(search, j.id, j.type, j.state, j.client, j.error, r.name, r.kind, r.part, r.action, r.directions, r.prompt, r.detail, j.result?.lore);
+      return matches(search, j.id, j.type, j.state, j.client, j.user, j.error, r.name, r.kind, r.part, r.action, r.directions, r.prompt, r.detail, j.result?.lore);
     });
     return { total: rows.length, jobs: rows.slice(offset, offset + limit) };
   }
@@ -196,7 +196,7 @@ export class Forge {
       const r = j.request as { name?: string; kind?: string; count?: number };
       const v = this.jobView(j);
       return {
-        at: j.createdAt, finishedAt: j.finishedAt, source: j.source as Source | "direct" | undefined, client: j.client, action: `generate ${j.type}`,
+        at: j.createdAt, finishedAt: j.finishedAt, source: j.source as Source | "direct" | undefined, client: j.client, user: j.user, action: `generate ${j.type}`,
         target: r.name, detail: [r.kind, spriteDetail(j), (r.count ?? 1) > 1 ? `×${r.count}` : ""].filter(Boolean).join(" "), state: j.state as ActionState,
         error: j.error, jobId: j.id, versions: v.versions, result: v.result,
       };
@@ -204,7 +204,7 @@ export class Forge {
     const rows = [...jobs, ...(await this.actions.all())]
       .filter((a) => !a.finishedAt || Date.parse(a.finishedAt) >= from)
       .filter((a) => !source || (a.source ?? "unknown") === source)
-      .filter((a) => matches(search, a.action, a.target, a.detail, a.client, a.source, a.state, a.error))
+      .filter((a) => matches(search, a.action, a.target, a.detail, a.client, a.user, a.source, a.state, a.error))
       .sort((a, b) => b.at.localeCompare(a.at));
     return { total: rows.length, actions: rows.slice(offset, offset + limit) };
   }

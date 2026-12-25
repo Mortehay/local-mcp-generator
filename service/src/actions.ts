@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { currentClient, currentSource, type Source } from "./client.js";
+import { currentClient, currentSource, currentUser, type Source } from "./client.js";
 import type { Comfy, DirectRun } from "./comfy.js";
 import { log } from "./log.js";
 
@@ -13,6 +13,8 @@ export interface Action {
   /** "direct": sent straight to ComfyUI, past the service. Missing: older than this record. */
   source?: Source | "direct";
   client?: string;
+  /** The person whose token was used; missing for the main token. */
+  user?: string;
   action: string;
   target?: string;
   detail?: string;
@@ -70,7 +72,7 @@ export class ActionLog {
 
   /** Runs `fn` and records it, with its error if it fails. */
   async record<T>(action: string, target: string | undefined, fn: () => Promise<T>, detail?: string): Promise<T> {
-    const started = { at: new Date().toISOString(), source: currentSource(), client: currentClient(), action, target, detail };
+    const started = { at: new Date().toISOString(), source: currentSource(), client: currentClient(), user: currentUser(), action, target, detail };
     const end = (state: ActionState, error?: string) => this.add({ ...started, finishedAt: new Date().toISOString(), state, error });
     let result: T;
     try {

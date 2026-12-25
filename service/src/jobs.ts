@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { DBOS, Error as DBOSErrors } from "@dbos-inc/dbos-sdk";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
-import type { Source } from "./client.js";
+import { currentUser, type Source } from "./client.js";
 import { log } from "./log.js";
 import type { AssetType } from "./names.js";
 
@@ -25,6 +25,8 @@ export interface Job {
   error?: string;
   /** The address that asked for the job; jobs are shared fairly between addresses. */
   client?: string;
+  /** The person whose token asked for it; missing for the main token. */
+  user?: string;
   /** How it was asked for; missing on jobs from before this was recorded. */
   source?: Source;
   /** Lower runs sooner: how many unfinished jobs this client already had when it asked. */
@@ -125,7 +127,7 @@ export class JobQueue {
   async submit(type: JobType, request: Record<string, unknown>, total: number, client = "local", source?: Source, timeoutMs = this.o.timeoutMs): Promise<Job> {
     const priority = [...this.jobs.values()].filter((j) => j.client === client && !FINAL.includes(j.state)).length;
     const job: Job = {
-      id: randomUUID(), type, timeoutMs, state: "queued", request, client, source, priority,
+      id: randomUUID(), type, timeoutMs, state: "queued", request, client, user: currentUser(), source, priority,
       progress: { done: 0, total, step: "waiting in the queue" }, versions: [],
       createdAt: new Date().toISOString(),
     };

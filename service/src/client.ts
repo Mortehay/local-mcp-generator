@@ -7,6 +7,13 @@ export function currentClient(): string {
   return requestClient.getStore() ?? "local";
 }
 
+/** The person whose token a request carries; unset for the main token from .env. */
+export const requestUser = new AsyncLocalStorage<string | undefined>();
+
+export function currentUser(): string | undefined {
+  return requestUser.getStore();
+}
+
 /** How a request came in: an MCP client, the web page, or another program using the web address directly. */
 export type Source = "mcp" | "web" | "script";
 
