@@ -11,6 +11,8 @@ export class FakeComfy {
   audioSeconds?: number;
   /** When set, 3D jobs return a file without triangles. */
   emptyMesh = false;
+  /** Pictures for the next sprite cutouts, in order, instead of the drawn figure. */
+  cutouts: Buffer[] = [];
   active = 0;
   maxActive = 0;
   prompts: Record<string, unknown>[] = [];
@@ -124,7 +126,7 @@ export class FakeComfy {
         const images = [];
         for (let i = 0; i < (video?.inputs.length ?? 1); i++) {
           const filename = `${String(s.inputs.filename_prefix).replace(/\//g, "_")}_${String(i + 1).padStart(5, "0")}_.png`;
-          this.images.set(filename, await figure(video ? i : 0, clear));
+          this.images.set(filename, (!video && clear && this.cutouts.shift()) || await figure(video ? i : 0, clear));
           images.push({ filename, subfolder: "", type: "output" });
         }
         outputs[`save${k}`] = { images };

@@ -3,8 +3,8 @@ import path from "node:path";
 import { z } from "zod";
 import type { AssetStatus, ModelUse } from "./library.js";
 import { Name, ReferenceId, safeJoin, Version, versionLabel } from "./names.js";
-import { ACTION_TEXT, DIRECTIONS, type Direction, SPRITE_ACTIONS, type SpriteAction } from "./sprite-actions.js";
-import { animation, cellSize, Motion, packRows, type Pick, pickLoop, pickOnce, pivot, toCell, touchesEdge } from "./sprite-frames.js";
+import { ACTION_TEXT, CAMERA_TILTS, DIRECTIONS, type Direction, SPRITE_ACTIONS, type SpriteAction } from "./sprite-actions.js";
+import { animation, cellSize, Motion, packRows, placeVehicle, type Pick, pickLoop, pickOnce, pivot, toCell, touchesEdge } from "./sprite-frames.js";
 
 const Direction = z.enum(DIRECTIONS);
 const Action = z.enum(SPRITE_ACTIONS);
@@ -15,18 +15,22 @@ const Seed = z.number().int().min(0).max(2 ** 48).optional().describe("Omit to l
 
 export const SpriteCreate = z.object({
   name: Name.describe("Sprite set name, lower-case with dashes, e.g. grimli"),
-  source: ReferenceId.describe("The character's picture: a library image as name@v001, or a name uploaded with PUT /references/{name}. Full body, one character, plain background."),
-  description: z.string().min(3).max(300).describe("Who it is, as a phrase that fits before a verb: 'a stocky bearded blacksmith holding a hammer'"),
-  height: z.number().int().min(32).max(448).default(256).describe("The character's height in the sprite, in pixels"),
-});
+  subject: z.enum(["character", "vehicle"]).default("character").describe("vehicle: a car, wagon or machine, for still views only; it can't be animated"),
+  source: ReferenceId.describe("The picture of the character or vehicle: a library image as name@v001, or a name uploaded with PUT /references/{name}. The whole subject, only one, plain background."),
+  description: z.string().min(3).max(300).describe("Who or what it is, as a phrase that fits before a verb: 'a stocky bearded blacksmith holding a hammer'"),
+  height: z.number().int().min(32).max(448).default(256).describe("The character's height in the sprite, in pixels; not used for vehicles"),
+  facing: Direction.optional().describe("Vehicles only, and required for them: where the front of the vehicle points in the picture, e.g. SW for lower left. Views that come out unturned are found with it"),
+  cameraTilt: z.enum(CAMERA_TILTS).optional().describe("Vehicles only: how high the camera stands, for every view of the set. Default high-angle, for a road seen from above"),
+}).refine((r) => r.subject === "vehicle" || r.cameraTilt === undefined, { path: ["cameraTilt"], message: "works only with subject vehicle" })
+  .refine((r) => (r.subject === "vehicle") === (r.facing !== undefined), { path: ["facing"], message: "say where the front of the vehicle points in the picture, e.g. SW for lower left; leave it out for a character" });
 export type SpriteCreate = z.infer<typeof SpriteCreate>;
 
 export const SpriteViews = z.object({
   name: Name,
-  directions: Directions.describe("Where the character is heading on screen: W looks left, S towards the viewer, N away"),
+  directions: Directions.describe("Where the character or vehicle is heading on screen: W looks left, S towards the viewer, N away. SE is down-right, NE up-right"),
   count: z.number().int().min(1).max(3).default(1).describe("Versions per direction"),
   detail: Detail.describe("A correction for this try, e.g. 'the hammer is visible in his far hand'"),
-  redoFront: z.boolean().default(false).describe("Draw the straight front view again first; every other view is turned from it"),
+  redoFront: z.boolean().default(false).describe("Draw the straight front view again first; every other view is turned from it. Characters only: a vehicle is turned from its own picture"),
   seed: Seed,
 });
 export type SpriteViews = z.infer<typeof SpriteViews>;
@@ -71,7 +75,14 @@ interface Made {
   createdAt: string;
   reviewedAt?: string;
 }
-export interface ViewVersion extends Made { front: string }
+export interface ViewVersion extends Made {
+  /** The front view it was turned from; a vehicle is turned from its source picture. */
+  front?: string;
+  /** A vehicle that touches the edge of the picture. */
+  cutOff?: boolean;
+  /** A vehicle that still seems to point the way its source picture does, after several tries. */
+  notTurned?: boolean;
+}
 export interface CellVersion extends Made, Pick {
   /** The version whose folder holds the clip; re-picked versions share it. */
   clip: string;
@@ -87,7 +98,7 @@ export interface CellVersion extends Made, Pick {
 export interface SpriteSet extends SpriteCreate {
   createdAt: string;
   updatedAt: string;
-  /** Fixed with the first front view, so every animation has the same size. */
+  /** Fixed with the first front view, or a vehicle's first diagonal view, so everything made after has the same size. */
   scale?: number;
   fronts: { version: string; seed: number; createdAt: string }[];
   views: Partial<Record<Direction, ViewVersion[]>>;
@@ -96,6 +107,8 @@ export interface SpriteSet extends SpriteCreate {
 
 export class SpriteNotFound extends Error {}
 export class SpriteRefused extends Error {}
+
+export const isVehicle = (set: SpriteSet): boolean => set.subject === "vehicle";
 
 export const approved = <T extends Made>(versions: T[] | undefined): T | undefined => versions?.find((v) => v.status === "approved");
 
@@ -180,13 +193,24 @@ export class Sprites {
   }
 
   addView(name: string, direction: Direction, cutout: Buffer, made: Omit<ViewVersion, "version" | "status" | "note" | "createdAt">): Promise<string> {
+    return this.change(name, (set) => this.saveView(set, direction, cutout, made));
+  }
+
+  private async saveView(set: SpriteSet, direction: Direction, png: Buffer, made: Omit<ViewVersion, "version" | "status" | "note" | "createdAt">): Promise<string> {
+    const versions = (set.views[direction] ??= []);
+    const version = nextVersion(versions);
+    await fs.mkdir(this.path(set.name, "views", direction), { recursive: true });
+    await fs.writeFile(this.path(set.name, "views", direction, `${version}.png`), png);
+    versions.push({ ...made, version, status: "new", note: "", createdAt: new Date().toISOString() });
+    return version;
+  }
+
+  addVehicleView(name: string, direction: Direction, cutout: Buffer, made: Omit<ViewVersion, "version" | "status" | "note" | "createdAt" | "cutOff">): Promise<string> {
     return this.change(name, async (set) => {
-      const versions = (set.views[direction] ??= []);
-      const version = nextVersion(versions);
-      await fs.mkdir(this.path(name, "views", direction), { recursive: true });
-      await fs.writeFile(this.path(name, "views", direction, `${version}.png`), cutout);
-      versions.push({ ...made, version, status: "new", note: "", createdAt: new Date().toISOString() });
-      return version;
+      const diagonal = direction.length === 2;
+      const placed = await placeVehicle(cutout, diagonal, set.scale);
+      if (diagonal) set.scale ??= placed.scale;
+      return this.saveView(set, direction, placed.png, { ...made, cutOff: placed.cutOff || undefined });
     });
   }
 

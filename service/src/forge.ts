@@ -22,9 +22,9 @@ import type { AssetRecord, AssetStatus, Library, PrintInfo } from "./library.js"
 import type { AssetType } from "./names.js";
 import type { References } from "./references.js";
 import { ACTION_TEXT, DIRECTIONS, type SpriteAction, SPRITE_ACTIONS } from "./sprite-actions.js";
-import { cellSize } from "./sprite-frames.js";
+import { cellSize, VEHICLE } from "./sprite-frames.js";
 import { CLIP_WORKFLOW, missingModels, VIEW_WORKFLOW } from "./sprite-jobs.js";
-import { approved, type SpriteAnimate, type SpriteCreate, type SpriteReframe, type SpriteReview, type Sprites, type SpriteSet, type SpriteViews } from "./sprites.js";
+import { approved, isVehicle, type SpriteAnimate, type SpriteCreate, type SpriteReframe, type SpriteReview, type Sprites, type SpriteSet, type SpriteViews } from "./sprites.js";
 import { summarize } from "./usage.js";
 
 export class UserError extends Error {}
@@ -275,7 +275,7 @@ export class Forge {
   /** A set as callers see it: the grid with links, without prompts' inner bookkeeping. */
   spriteView(set: SpriteSet) {
     const views = Object.fromEntries(DIRECTIONS.filter((d) => set.views[d]).map((d) => [d, set.views[d]!.map((v) => ({
-      version: v.version, status: v.status, note: v.note, detail: v.detail, seed: v.seed, createdAt: v.createdAt, jobId: v.jobId,
+      version: v.version, status: v.status, note: v.note, detail: v.detail, seed: v.seed, createdAt: v.createdAt, jobId: v.jobId, cutOff: v.cutOff, notTurned: v.notTurned,
       image: this.spriteUrl(set.name, "views", d, `${v.version}.png`),
     }))]));
     const cells = Object.fromEntries(SPRITE_ACTIONS.filter((a) => set.cells[a]).map((a) => [a, Object.fromEntries(DIRECTIONS.filter((d) => set.cells[a]![d]).map((d) => [d, set.cells[a]![d]!.map((c) => ({
@@ -289,10 +289,12 @@ export class Forge {
       png: this.spriteUrl(set.name, "sheets", `${a}.png`), json: this.spriteUrl(set.name, "sheets", `${a}.json`),
       directions: DIRECTIONS.filter((d) => approved(set.cells[a]?.[d])),
     }]));
+    const vehicle = isVehicle(set);
     return {
-      name: set.name, source: set.source, description: set.description, height: set.height, cell: cellSize(set.height),
+      name: set.name, subject: vehicle ? "vehicle" : "character", source: set.source, description: set.description,
+      ...(vehicle ? { facing: set.facing, cameraTilt: set.cameraTilt ?? "high-angle", viewSize: VEHICLE.size, pivot: VEHICLE.pivot } : { height: set.height, cell: cellSize(set.height) }),
       createdAt: set.createdAt, updatedAt: set.updatedAt, views, cells, sheets,
-      actions: Object.fromEntries(SPRITE_ACTIONS.map((a) => [a, ACTION_TEXT[a].title])),
+      actions: vehicle ? {} : Object.fromEntries(SPRITE_ACTIONS.map((a) => [a, ACTION_TEXT[a].title])),
       reversedActions: Object.fromEntries(SPRITE_ACTIONS.filter((a) => ACTION_TEXT[a].reverseOf).map((a) => [a, ACTION_TEXT[a].reverseOf])),
     };
   }
@@ -305,7 +307,7 @@ export class Forge {
 
   async listSprites() {
     return (await this.sprites.list()).map((s) => ({
-      name: s.name, source: s.source, description: s.description, updatedAt: s.updatedAt,
+      name: s.name, subject: s.subject ?? "character", source: s.source, description: s.description, updatedAt: s.updatedAt,
       approvedViews: DIRECTIONS.filter((d) => approved(s.views[d])),
       approvedCells: SPRITE_ACTIONS.flatMap((a) => DIRECTIONS.filter((d) => approved(s.cells[a]?.[d])).map((d) => `${a} ${d}`)),
       waitingForReview: SPRITE_ACTIONS.flatMap((a) => DIRECTIONS.filter((d) => s.cells[a]?.[d]?.length && !approved(s.cells[a]![d])).map((d) => `${a} ${d}`)),
@@ -335,12 +337,13 @@ export class Forge {
   }
 
   async submitSpriteViews(req: SpriteViews): Promise<Job> {
-    await this.sprites.get(req.name);
+    if (isVehicle(await this.sprites.get(req.name)) && req.redoFront) throw new UserError("redoFront is for characters. A vehicle has no front view: it is turned from its own picture.");
     return this.submitSprite("views", VIEW_WORKFLOW, "make models-turn", req);
   }
 
   async submitSpriteAnimate(req: SpriteAnimate): Promise<Job> {
     const set = await this.sprites.get(req.name);
+    if (isVehicle(set)) throw new UserError(`${req.name} is a vehicle, and vehicles have still views only: the actions are movements of a body. Move the picture in the game instead.`);
     const act = ACTION_TEXT[req.action];
     if (act.reverseOf) {
       const missing = req.directions.filter((d) => !approved(set.cells[act.reverseOf!]?.[d]));

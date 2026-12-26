@@ -118,9 +118,9 @@ Generating takes minutes, so the generate tools answer at once with a job id. Cl
 | Prompts and lore | `expand_prompt` | Turns a short idea into 1–3 detailed prompts to pick from. Nothing is queued. |
 | | `lore_list`, `lore_get`, `lore_write` | Read and store the game's world: places, characters, factions, stories. |
 | | `lore_imagine` | The big text model writes a new lore entry that fits the rest. |
-| Sprites | `sprite_create` | Starts a set from a library picture or an uploaded one. |
-| | `sprite_views` | Draws the character heading in the chosen directions. |
-| | `sprite_animate` | Animates an action in one or more directions, 4–8 frames each. |
+| Sprites | `sprite_create` | Starts a set from a library picture or an uploaded one: a character, or a vehicle. |
+| | `sprite_views` | Draws the character or vehicle heading in the chosen directions. |
+| | `sprite_animate` | Animates a character's action in one or more directions, 4–8 frames each. |
 | | `sprite_reframe` | Picks other frames from the same clip, without generating again. |
 | | `sprite_list`, `sprite_get` | The sets, their views and animations, and links to the sheets. |
 | | `sprite_review` | Records the owner's approval or rejection of a view or animation. |
@@ -229,6 +229,8 @@ A sprite set turns one character picture into animations. It is a grid of action
 2. **Views:** draw the character heading in the directions you want, then the owner approves them: `sprite_views`, `sprite_review`. Directions are where the character is heading on screen, so W walks and looks left.
 3. **Animate** an action in those directions, 4–8 frames each: `sprite_animate`. A try that isn't good enough can be redone with a correction, or given other frames of the same clip without generating again (`sprite_reframe`).
 4. **Download** one sheet per action: a PNG with a row per approved direction, and a JSON file in Aseprite's format, which Phaser and other engines read. `sprite_get` has the links.
+
+**Vehicles** get still views only: create the set with `subject: vehicle`, and with `facing`, which way the front points in the picture. They are turned straight from their own picture, with no front view in between, and come out on a see-through 1024×1024 square with no ground or shadow. The middle of the area the wheels stand on is always at the same point, 512 across and 768 down, estimated from the outline, so an overhanging bumper can shift it a little. The four diagonal views (NE, SE, SW, NW) share one scale; the straight ones (N, E, S, W) are close, but not measured. `cameraTilt` sets how high the camera stands: `high-angle` (the default), `elevated` or `eye-level`. These are the turning model's own words; it can't be given exact degrees. The model sometimes leaves a vehicle pointing the way it did. When a view should be the mirror direction of the picture, the service notices this, draws it again up to twice, and marks it `notTurned` if that didn't help. Parts the picture doesn't show, such as the back, are filled in by the model, so compare the views with each other before approving.
 
 The 16 actions:
 

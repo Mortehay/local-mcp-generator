@@ -43,6 +43,67 @@ export async function startPicture(cutout: Buffer, scale: number): Promise<Buffe
     .composite([{ input, left: Math.min(Math.max(0, left), CANVAS - width), top: FOOT.y - height }]).png().toBuffer();
 }
 
+/** Vehicle pictures: a square with the middle of the wheels' ground area always on the same point. */
+export const VEHICLE = { size: 1024, pivot: { x: 512, y: 768 } };
+const VEHICLE_WIDTH = 720;
+
+/**
+ * Puts a vehicle on its square. Seen from a corner, a vehicle is equally wide in all four diagonal views, so those are
+ * scaled to one width; `scale` is for the straight views, which show only its length or its width.
+ */
+export async function placeVehicle(cutout: Buffer, diagonal: boolean, scale = 1): Promise<{ png: Buffer; scale: number; cutOff: boolean }> {
+  const { data, info } = await sharp(cutout).ensureAlpha().extractChannel(3).raw().toBuffer({ resolveWithObject: true });
+  const b = await bounds(cutout);
+  // The wheels furthest to the lower left and lower right stand on opposite corners of the ground area.
+  let left = { x: 0, y: 0, reach: -Infinity }, right = left;
+  for (let y = b.top; y < b.top + b.height; y++) {
+    for (let x = b.left; x < b.left + b.width; x++) {
+      if (data[y * info.width + x]! <= 128) continue;
+      const l = 0.6 * y - 0.8 * x, r = 0.6 * y + 0.8 * x;
+      if (l > left.reach) left = { x, y, reach: l };
+      if (r > right.reach) right = { x, y, reach: r };
+    }
+  }
+  const s = diagonal ? VEHICLE_WIDTH / b.width : scale;
+  const width = Math.max(1, Math.round(b.width * s)), height = Math.max(1, Math.round(b.height * s));
+  const at = { x: Math.round(VEHICLE.pivot.x - ((left.x + right.x) / 2 - b.left) * s), y: Math.round(VEHICLE.pivot.y - ((left.y + right.y) / 2 - b.top) * s) };
+  const from = { x: Math.max(0, -at.x), y: Math.max(0, -at.y) };
+  const seen = { width: Math.min(width, VEHICLE.size - at.x) - from.x, height: Math.min(height, VEHICLE.size - at.y) - from.y };
+  const whole = await sharp(cutout).extract({ left: b.left, top: b.top, width: b.width, height: b.height }).resize(width, height, { fit: "fill" }).png().toBuffer();
+  const input = await sharp(whole).extract({ left: from.x, top: from.y, ...seen }).png().toBuffer();
+  const png = await sharp({ create: { width: VEHICLE.size, height: VEHICLE.size, channels: 4, background: CLEAR } })
+    .composite([{ input, left: at.x + from.x, top: at.y + from.y }]).png().toBuffer();
+  const atEdge = b.left === 0 || b.top === 0 || b.left + b.width === info.width || b.top + b.height === info.height;
+  return { png, scale: s, cutOff: atEdge || seen.width < width || seen.height < height };
+}
+
+const LOOK = 48;
+
+/**
+ * How much more a drawn vehicle looks like its source picture than like the source mirrored, from -2 to 2.
+ * For a view that should point the opposite way, above 0 means the model left it unturned.
+ */
+export async function unturned(cutout: Buffer, source: Buffer): Promise<number> {
+  const look = async (picture: Buffer, trim: number, flop = false) => {
+    const subject = await sharp(picture).trim({ threshold: trim }).png().toBuffer();
+    return sharp(subject).flop(flop).resize(LOOK, LOOK, { fit: "fill" }).flatten({ background: GREY }).greyscale().blur(1).raw().toBuffer();
+  };
+  // The source still has its background, with some shade in it.
+  const [view, same, mirrored] = await Promise.all([look(cutout, 1), look(source, 40), look(source, 40, true)]);
+  return likeness(view, same) - likeness(view, mirrored);
+}
+
+function likeness(a: Buffer, b: Buffer): number {
+  const mean = (x: Buffer) => x.reduce((s, v) => s + v, 0) / x.length;
+  const ma = mean(a), mb = mean(b);
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < a.length; i++) {
+    const u = a[i]! - ma, v = b[i]! - mb;
+    ab += u * v; aa += u * u; bb += v * v;
+  }
+  return ab / (Math.sqrt(aa * bb) || 1);
+}
+
 const SMALL = 80;
 
 /** How much the picture changes between any two frames of a clip. */

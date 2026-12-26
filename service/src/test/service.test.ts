@@ -84,7 +84,7 @@ beforeEach(async () => {
     await fs.mkdir(path.dirname(path.join(tmp, "models", m)), { recursive: true });
     await fs.writeFile(path.join(tmp, "models", m), m);
   }
-  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.emptyMesh = false; comfy.maxActive = 0; comfy.prompts = []; llm.requests = []; llm.loaded = undefined;
+  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.emptyMesh = false; comfy.cutouts = []; comfy.maxActive = 0; comfy.prompts = []; llm.requests = []; llm.loaded = undefined;
   svc = await startService(env());
 });
 afterEach(async () => {
@@ -597,6 +597,64 @@ describe("sprites", () => {
     expect((await fetch(cell.preview.replace(/^http:\/\/[^/]+/, base()))).status).toBe(401);
     // Nothing is left loaded after the last sprite.
     expect(comfy.frees).toBeGreaterThan(0);
+    await c.close();
+  });
+
+  it("turn a vehicle from its own picture, onto one square and scale, and never animate it", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("roller"))).data.jobId);
+    const create = (more: Record<string, unknown>) => call(c, "sprite_create", { source: "roller@v001", description: "a steam roller", ...more });
+    expect((await create({ name: "person", cameraTilt: "elevated" })).isError).toBe(true);
+    expect(await create({ name: "roller-set", subject: "vehicle" })).toMatchObject({ isError: true });
+    expect((await create({ name: "roller-set", subject: "vehicle", facing: "W", cameraTilt: "elevated" })).data)
+      .toMatchObject({ subject: "vehicle", facing: "W", cameraTilt: "elevated", viewSize: 1024, pivot: { x: 512, y: 768 }, actions: {} });
+    expect(await call(c, "sprite_views", { name: "roller-set", directions: ["SE"], redoFront: true })).toMatchObject({ isError: true, data: expect.stringMatching(/no front view/) });
+
+    const before = comfy.prompts.length;
+    const views = await waitJob(c, (await call(c, "sprite_views", { name: "roller-set", directions: ["SE", "NE"], detail: "the drum lies on its side" })).data.jobId);
+    expect(views).toMatchObject({ state: "done", result: { made: ["view SE v001", "view NE v001"] } });
+    const prompts = comfy.prompts.slice(before).map((p: any) => p.prompt.inputs.prompt);
+    expect(prompts).toEqual([
+      expect.stringMatching(/front-left quarter view elevated shot.*lower right corner.*the drum lies on its side$/),
+      expect.stringMatching(/back-left quarter view elevated shot.*upper right corner/),
+    ]);
+    for (const p of prompts) expect(p).not.toMatch(/\b(face|feet|arms|character|stance)\b/);
+
+    const set = (await call(c, "sprite_get", { name: "roller-set" })).data;
+    expect(set.views.SE[0].status).toBe("new");
+    expect(await sharp(Buffer.from(await (await file(set.views.SE[0].image)).arrayBuffer())).metadata()).toMatchObject({ width: 1024, height: 1024, hasAlpha: true });
+
+    await call(c, "sprite_review", { name: "roller-set", direction: "SE", version: "v001", status: "approved" });
+    expect(await call(c, "sprite_animate", { name: "roller-set", action: "move", directions: ["SE"] })).toMatchObject({ isError: true, data: expect.stringMatching(/is a vehicle/) });
+    await c.close();
+  });
+
+  it("draw a vehicle again when it comes out pointing the way its picture does", async () => {
+    const c = await connect();
+    const left = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect x="20" y="90" width="260" height="60"/><rect x="200" y="20" width="60" height="70"/><circle cx="60" cy="150" r="30"/></svg>')).png().toBuffer();
+    const right = await sharp(left).flop().png().toBuffer(), source = await sharp(left).flatten({ background: "#c3c3c6" }).png().toBuffer();
+    expect((await fetch(`${base()}/references/cart-picture`, { method: "PUT", headers: auth, body: new Uint8Array(source) })).ok).toBe(true);
+    await call(c, "sprite_create", { name: "cart", source: "cart-picture", description: "a cart", subject: "vehicle", facing: "SW" });
+    const draw = async (directions: string[]) => {
+      const before = comfy.prompts.length;
+      await waitJob(c, (await call(c, "sprite_views", { name: "cart", directions, seed: 5 })).data.jobId);
+      return comfy.prompts.length - before;
+    };
+    const latest = async (d: string) => (await call(c, "sprite_get", { name: "cart" })).data.views[d].at(-1);
+
+    comfy.cutouts = [left, right];
+    expect(await draw(["SE"])).toBe(2);
+    expect((await latest("SE")).notTurned).toBeUndefined();
+    expect((await latest("SE")).seed).not.toBe(5);
+
+    comfy.cutouts = [left, left, left];
+    expect(await draw(["SE"])).toBe(3);
+    expect(await latest("SE")).toMatchObject({ version: "v002", notTurned: true });
+
+    // Pointing the same way as the picture is what was asked for here.
+    comfy.cutouts = [left];
+    expect(await draw(["SW"])).toBe(1);
+    expect((await latest("SW")).notTurned).toBeUndefined();
     await c.close();
   });
 

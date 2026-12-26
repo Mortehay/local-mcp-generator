@@ -147,7 +147,7 @@ Describe one solid thing: its shape, parts and materials. Leave out smoke, wires
 
 Tools: `sprite_create`, `sprite_views`, `sprite_animate`, `sprite_reframe`, `sprite_review`, `sprite_get`, `sprite_list`.
 
-A sprite set is one character's grid of actions and directions. You can start with one cell and add more whenever you like. Directions are where the character is heading on screen: W walks and looks left.
+A sprite set is one character's grid of actions and directions, or one vehicle seen from up to eight directions. You can start with one cell and add more whenever you like. Directions are where the character is heading on screen: W walks and looks left.
 
 **Start a set.** You approve each view before it's animated:
 
@@ -170,6 +170,12 @@ A sprite set is one character's grid of actions and directions. You can start wi
 > Keep the same clip for walk east, but pick only 6 frames.
 
 > Go back to v001 of walk east, I approve that one.
+
+**Turn a vehicle.** Vehicles get still views, not animations:
+
+> Make a vehicle sprite set named road-bell-wagon from bell-wagon@v011: a blue wagon with a bell hanging in its open frame, facing lower left in the picture. Draw it heading south-east and north-east, 2 versions each.
+
+> Redo the north-east view: the bell hangs inside the frame, under the roof.
 
 **Actions with something special:**
 

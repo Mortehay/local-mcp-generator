@@ -1256,7 +1256,7 @@ async function loadSprites() {
 let spriteSource = "", uploadUrl;
 function showSource(picture, text) {
   $("#sprite-source").replaceChildren(picture || h("span", { class: "hint" }, "No picture yet"));
-  $("#sprite-source-name").textContent = text || "Full body, one character, plain background.";
+  $("#sprite-source-name").textContent = text || "The whole subject, only one, plain background.";
 }
 function chooseSource(name, version) {
   spriteSource = `${name}@${version}`;
@@ -1296,7 +1296,14 @@ async function choosePicture(title, chosen, pick) {
   body.replaceChildren(h("div", { class: "bar" }, h("h2", {}, title), search, status), grid);
   draw(); search.focus();
 }
-$("#sprite-choose").addEventListener("click", () => choosePicture("Choose the character's picture", spriteSource, chooseSource));
+$("#sprite-choose").addEventListener("click", () => choosePicture("Choose the picture", spriteSource, chooseSource));
+
+function drawSubject() {
+  const f = $("#sprite-create").elements, vehicle = f.subject.value === "vehicle";
+  f.height.parentElement.hidden = vehicle; f.cameraTilt.parentElement.hidden = f.facing.parentElement.hidden = !vehicle;
+  f.description.placeholder = vehicle ? "a black steam roller with a studded drum" : "a stocky bearded blacksmith holding a hammer";
+}
+$("#sprite-create").elements.subject.addEventListener("change", drawSubject);
 
 $("#sprite-new").addEventListener("click", () => { spriteName = undefined; loadSprites(); });
 $("#sprite-create").addEventListener("submit", async (e) => {
@@ -1307,15 +1314,16 @@ $("#sprite-create").addEventListener("submit", async (e) => {
     let source = spriteSource;
     if (f.get("file")?.size) source = (await json(`/references/${encodeURIComponent(`${f.get("name")}-source`)}`, { method: "PUT", body: f.get("file") })).name;
     if (!source) throw new Error("Choose a picture from the library, or upload one.");
-    const set = await postJson("/api/sprites", { name: f.get("name"), source, description: f.get("description"), height: Number(f.get("height")) });
-    out.textContent = ""; form.reset(); spriteSource = ""; showSource(); goToSprite(set.name);
+    const set = await postJson("/api/sprites", { name: f.get("name"), source, description: f.get("description"), subject: f.get("subject"),
+      ...(f.get("subject") === "vehicle" ? { facing: f.get("facing"), cameraTilt: f.get("cameraTilt") } : { height: Number(f.get("height")) }) });
+    out.textContent = ""; form.reset(); drawSubject(); spriteSource = ""; showSource(); goToSprite(set.name);
   } catch (err) { out.className = "result bad"; out.textContent = err.message; }
 });
 
 function drawSprite() {
   const s = spriteSet;
   $("#sprite-title").textContent = s.name;
-  $("#sprite-about").textContent = `${s.description} · from ${s.source} · ${s.height} px tall in cells of ${s.cell}×${s.cell}`;
+  $("#sprite-about").textContent = `${s.description} · from ${s.source} · ${s.subject === "vehicle" ? `vehicle, camera ${s.cameraTilt}, pictures ${s.viewSize}×${s.viewSize} with the wheels' middle at ${s.pivot.x}, ${s.pivot.y}` : `${s.height} px tall in cells of ${s.cell}×${s.cell}`}`;
   const row = (action, label) => h("tr", {},
     h("th", { scope: "row" }, label, s.sheets[action] ? h("div", { class: "sheet" },
       h("button", { class: "small secondary", title: `${s.sheets[action].directions.join(", ")}: approved animations only`, onclick: () => downloadSheet(action, "png") }, "Sheet"),
@@ -1360,7 +1368,7 @@ function drawMake() {
     if (box.disabled) box.checked = false;
   }
   f.frames.parentElement.hidden = !action;
-  $("#sprite-front").hidden = Boolean(action);
+  $("#sprite-front").hidden = Boolean(action) || spriteSet.subject === "vehicle";
   $("#sprite-detail-label").textContent = action === "do-something" ? "What the character does, e.g. “hammers on an anvil”" : "Correction for this try (optional)";
   f.detail.required = action === "do-something"; f.detail.minLength = action === "do-something" ? 3 : 0;
   const n = $("#sprite-dirs").querySelectorAll("input:checked").length * (reversed ? 1 : Number(f.count.value));
@@ -1426,7 +1434,8 @@ function openCell(action, d) {
         h("p", { class: "hint" }, `${when(v.createdAt)} · seed ${v.seed}${action ? ` · ${v.frames.length} frames, ${v.frameMs} ms each · from view ${v.madeFromView}` : ""}`),
         v.detail ? h("p", { class: "hint" }, `Asked for: ${v.detail}`) : null,
         v.reversed ? h("p", { class: "hint" }, `Played backwards from ${v.reversed}`) : null,
-        v.cutOff ? h("p", { class: "error" }, "Part of the character may be cut off at the edge of the picture.") : null,
+        v.cutOff ? h("p", { class: "error" }, "Part of it may be cut off at the edge of the picture.") : null,
+        v.notTurned ? h("p", { class: "error" }, "It probably still points the way the original picture does. Redo it.") : null,
         v.viewChanged ? h("p", { class: "error" }, "The approved view has changed since this was made. Redo it if they no longer match.") : null,
         v.seam > 1 ? h("p", { class: "error" }, "The loop probably jumps where it starts again. Redo it, or pick other frames.") : null,
         action ? img(pathOf(v.strip), "The frames side by side", { class: "strip" }) : null,

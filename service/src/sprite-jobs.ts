@@ -7,14 +7,16 @@ import type { Engine } from "./engine.js";
 import { cleanAlpha } from "./image.js";
 import type { JobContext } from "./jobs.js";
 import type { Llm } from "./llm.js";
-import { ACTION_TEXT, clipPrompt, FRONT_PROMPT, posePrompt, viewPrompt } from "./sprite-actions.js";
-import { CANVAS, Motion, standScale, startPicture } from "./sprite-frames.js";
-import { approved, pickFrames, SpriteAnimate, SpriteRefused, type Sprites, SpriteViews } from "./sprites.js";
+import { ACTION_TEXT, clipPrompt, FRONT_PROMPT, MIRRORED, posePrompt, vehiclePrompt, viewPrompt } from "./sprite-actions.js";
+import { CANVAS, Motion, standScale, startPicture, unturned } from "./sprite-frames.js";
+import { approved, isVehicle, pickFrames, SpriteAnimate, SpriteRefused, type Sprites, SpriteViews } from "./sprites.js";
 import { fill, type Graph, loadWorkflow, modelFiles } from "./workflows.js";
 
 const SEEDS = 2 ** 48;
 /** Above this the restart of a loop is visible as a jump, and the clip is made once more. */
 const ROUGH_SEAM = 1;
+/** Tries for a vehicle view that should point the opposite way from its source: some seeds leave it as it was. */
+const TURN_TRIES = 3;
 
 export const VIEW_WORKFLOW = "sprite-view.json";
 export const CLIP_WORKFLOW = "sprite-clip.json";
@@ -68,7 +70,8 @@ async function makeViews(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
   await engine.useGroup("turn");
   const made: string[] = [];
 
-  const front = await ctx.step("front", async (signal) => {
+  const set = await sprites.get(r.name), vehicle = isVehicle(set);
+  const front = vehicle ? undefined : await ctx.step("front", async (signal) => {
     const set = await sprites.get(r.name);
     if (set.fronts.length && !r.redoFront) return set.fronts.at(-1)!.version;
     await ctx.setState("running", "drawing the straight front view");
@@ -82,8 +85,23 @@ async function makeViews(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
       const seed = r.seed! + i;
       const version = await ctx.step(`view ${direction} ${i + 1}`, async (signal) => {
         await ctx.setState("running", `drawing ${direction}, ${i + 1} of ${r.count}`);
-        const prompt = [viewPrompt(direction), r.detail?.trim()].filter(Boolean).join(" ");
-        const p = await redraw(ctx, engine, base.graph, `${direction}-${i}`, await fs.readFile(sprites.path(r.name, "front", `${front}.png`)), prompt, seed, signal);
+        const prompt = [vehicle ? vehiclePrompt(direction, set.cameraTilt ?? "high-angle") : viewPrompt(direction), r.detail?.trim()].filter(Boolean).join(" ");
+        const from = await fs.readFile(front ? sprites.path(r.name, "front", `${front}.png`) : sprites.path(r.name, "source.png"));
+        const draw = (s: number, key: string) => redraw(ctx, engine, base.graph, key, from, prompt, s, signal);
+        const p = await draw(seed, `${direction}-${i}`);
+        if (vehicle) {
+          let best = { cut: p.cut, seed, unturned: 0 };
+          if (MIRRORED[direction] === set.facing) {
+            best.unturned = await unturned(p.cut, from);
+            for (let n = 2; best.unturned > 0 && n <= TURN_TRIES; n++) {
+              await ctx.setState("running", `drawing ${direction}, ${i + 1} of ${r.count}, again: it came out unturned`);
+              const other = randomInt(0, SEEDS - 1), { cut } = await draw(other, `${direction}-${i}-${n}`);
+              const again = { cut, seed: other, unturned: await unturned(cut, from) };
+              if (again.unturned < best.unturned) best = again;
+            }
+          }
+          return sprites.addVehicleView(r.name, direction, best.cut, { prompt, detail: r.detail, seed: best.seed, models, jobId: ctx.job.id, notTurned: best.unturned > 0 || undefined });
+        }
         return sprites.addView(r.name, direction, p.cut, { prompt, detail: r.detail, seed, models, jobId: ctx.job.id, front });
       });
       made.push(`view ${direction} ${version}`);

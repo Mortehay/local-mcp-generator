@@ -181,7 +181,7 @@ export function createMcpServer(forge: Forge): McpServer {
   server.registerTool("sprite_create", {
     title: "Create sprite set",
     description:
-      "Start a set of animated sprites for one character from its picture. Takes no time and generates nothing. A set is a grid of actions and " +
+      "Start a set of sprites from one picture: an animated character, or a vehicle (subject vehicle) as still views. Takes no time and generates nothing. A set is a grid of actions and " +
       "directions that is filled only as asked: next, call sprite_views for the directions wanted.",
     inputSchema: SpriteCreate,
   }, async (args) => guard("sprite_create", async () => [text(await forge.createSprite(args))]));
@@ -206,7 +206,8 @@ export function createMcpServer(forge: Forge): McpServer {
   server.registerTool("sprite_views", {
     title: "Draw sprite views",
     description:
-      "Queue still pictures of the set's character heading in the given directions; animations start from them. Returns a job id; poll job_get. " +
+      "Queue still pictures of the set's character or vehicle heading in the given directions; animations start from them. Returns a job id; poll job_get. " +
+      "Vehicle views have a see-through background; the middle of the wheels' ground area is always on the set's pivot, and the diagonal views share one scale. notTurned marks one that probably still points the way the source picture does. " +
       "About 40 s per view, plus about 2 min to load the model. The owner must approve a view (sprite_review) before it can be animated.",
     inputSchema: SpriteViews,
   }, async (args) => guard("sprite_views", async () => [submitted(await forge.submitSpriteViews(args))]));
@@ -214,7 +215,7 @@ export function createMcpServer(forge: Forge): McpServer {
   server.registerTool("sprite_animate", {
     title: "Animate a sprite",
     description:
-      "Queue one action in one or more directions, each as a new version of that cell; other cells stay as they are. Directions need an approved view. " +
+      "Queue one action in one or more directions, each as a new version of that cell; other cells stay as they are. Directions need an approved view. Vehicles can't be animated. " +
       "Actions: move, run, ladder-up and ladder-down loop. crouch and open end in a pose and stay there; the rest return to the stance. " +
       "close and ladder-down are made in seconds by playing the approved open and ladder-up of that direction backwards. ladder-up is best seen from behind (N). " +
       "Projectiles, magic effects, doors and ladders are not drawn. do-something needs detail. Returns a job id; poll job_get. " +

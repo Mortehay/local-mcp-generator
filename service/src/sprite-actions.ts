@@ -2,6 +2,9 @@
 export const DIRECTIONS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 export type Direction = (typeof DIRECTIONS)[number];
 
+/** The same heading seen in a mirror. */
+export const MIRRORED: Partial<Record<Direction, Direction>> = { NE: "NW", E: "W", SE: "SW", SW: "SE", W: "E", NW: "NE" };
+
 interface DirectionText {
   /** The angle add-on names the camera's side, not the character's heading. */
   camera: string;
@@ -135,6 +138,28 @@ const sentence = (s: string) => s.trim().replace(/[.\s]+$/, "");
 export function viewPrompt(direction: Direction): string {
   const d = DIRECTION_TEXT[direction];
   return `<sks> ${d.camera} elevated shot medium shot. ${d.view}`;
+}
+
+/** How high the camera stands over a vehicle, in the angle add-on's own words; it knows no exact degrees. */
+export const CAMERA_TILTS = ["eye-level", "elevated", "high-angle"] as const;
+export type CameraTilt = (typeof CAMERA_TILTS)[number];
+
+const VEHICLE_HEADING: Record<Direction, string> = {
+  N: "Seen from directly behind: the front of the vehicle points straight away from the viewer, only its back end is visible.",
+  NE: "Seen from behind: the front of the vehicle points away to the upper right corner of the picture, its back end is nearest.",
+  E: "Strict side view: the front of the vehicle points to the right edge of the picture.",
+  SE: "The front of the vehicle points to the lower right corner of the picture.",
+  S: "The front of the vehicle points straight at the viewer.",
+  SW: "The front of the vehicle points to the lower left corner of the picture.",
+  W: "Strict side view: the front of the vehicle points to the left edge of the picture.",
+  NW: "Seen from behind: the front of the vehicle points away to the upper left corner of the picture, its back end is nearest.",
+};
+
+/** Turns the source picture itself: a front view drawn in between loses the parts it doesn't show. */
+export function vehiclePrompt(direction: Direction, tilt: CameraTilt): string {
+  return `<sks> ${DIRECTION_TEXT[direction].camera} ${tilt} shot medium shot. ` +
+    "The same machine, unchanged: every part in the same place and joined as before, the same number of wheels, all wheels level on the ground. " +
+    `${VEHICLE_HEADING[direction]} Plain light grey background, no ground, no shadow.`;
 }
 
 export const FRONT_PROMPT =
