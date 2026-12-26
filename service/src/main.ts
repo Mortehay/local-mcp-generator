@@ -6,6 +6,7 @@ import { ActionLog } from "./actions.js";
 import { Checker } from "./check.js";
 import { CheckRules } from "./check-rules.js";
 import { Comfy } from "./comfy.js";
+import { Concepts, presetFile } from "./concepts.js";
 import { loadConfig } from "./config.js";
 import { Engine } from "./engine.js";
 import { Forge } from "./forge.js";
@@ -29,7 +30,9 @@ import { Tokens } from "./tokens.js";
 export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const config = loadConfig(env);
   const comfy = new Comfy(config.comfyUrl);
-  const engine = new Engine(comfy, config, path.resolve(env.COMFY_OUTPUT ?? "/comfy-output"));
+  const concepts = new Concepts(config.databaseUrl, presetFile(config.configDir));
+  await concepts.start();
+  const engine = new Engine(comfy, config, concepts, path.resolve(env.COMFY_OUTPUT ?? "/comfy-output"));
   await engine.resume();
   const library = new Library(config.dataDir);
   const rules = new CheckRules(path.join(config.dataDir, "check-rules.json"));
@@ -38,7 +41,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const checker = new Checker(library, rules);
   await checker.start();
   const refs = new References(config.dataDir, library);
-  const imaginer = new Imaginer(new Llm(config.llmUrl, engine.usage), new Lore(config.dataDir));
+  const imaginer = new Imaginer(new Llm(config.llmUrl, engine.usage), new Lore(config.dataDir), concepts);
   const sprites = new Sprites(config.dataDir);
   const leases = new Leases(config.leaseSilenceMs);
   const queue: JobQueue = new JobQueue({
@@ -84,6 +87,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
       server.closeAllConnections();
       await closed;
       await queue.stop();
+      await concepts.stop();
       await checker.stop();
       access.stop();
       await tokens.stop();

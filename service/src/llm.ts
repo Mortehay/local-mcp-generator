@@ -20,6 +20,8 @@ export interface ChatOptions {
   jobId?: string;
   /** How long to wait for another request to finish before giving up. */
   waitMs?: number;
+  /** A JSON schema the answer must follow. */
+  schema?: Record<string, unknown>;
 }
 
 /** A llama.cpp router that loads one text model at a time; requests run one after another. */
@@ -87,6 +89,7 @@ export class Llm {
           model, messages, stream: false,
           temperature: o.temperature ?? 0.8, seed: o.seed, max_tokens: o.maxTokens ?? 400,
           chat_template_kwargs: { enable_thinking: false },
+          ...(o.schema ? { response_format: { type: "json_schema", json_schema: { name: "answer", schema: o.schema } } } : {}),
         }),
       });
     } catch (e) {

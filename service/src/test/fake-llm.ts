@@ -26,7 +26,9 @@ export class FakeLlm {
         this.loaded = body.model;
         await new Promise((r) => setTimeout(r, this.delayMs));
         const idea = /Idea: (.*)/.exec(body.messages.at(-1).content)?.[1] ?? "lore";
-        const content = body.model === "lore"
+        const content = body.response_format
+          ? JSON.stringify(Object.fromEntries(body.response_format.json_schema.schema.required.map((k: string) => [k, `drafted ${k}`])))
+          : body.model === "lore"
           ? `The ${idea} is old and full of brass. It was written as text number ${++this.n}.`
           : `"Prompt: ${idea}, imagined detail number ${++this.n}, under a cold forge light."`;
         return json({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 100, completion_tokens: 40 } });

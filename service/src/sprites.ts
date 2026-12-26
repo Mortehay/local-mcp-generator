@@ -14,7 +14,7 @@ const Detail = z.string().max(400).optional();
 const Seed = z.number().int().min(0).max(2 ** 48).optional().describe("Omit to let the service choose and record one");
 
 export const SpriteCreate = z.object({
-  name: Name.describe("Sprite set name, lower-case with dashes, e.g. grimli"),
+  name: Name.describe("Sprite set name, lower-case with dashes, e.g. blacksmith"),
   subject: z.enum(["character", "vehicle"]).default("character").describe("vehicle: a car, wagon or machine, for still views only; it can't be animated"),
   source: ReferenceId.describe("The picture of the character or vehicle: a library image as name@v001, or a name uploaded with PUT /references/{name}. The whole subject, only one, plain background."),
   description: z.string().min(3).max(300).describe("Who or what it is, as a phrase that fits before a verb: 'a stocky bearded blacksmith holding a hammer'"),

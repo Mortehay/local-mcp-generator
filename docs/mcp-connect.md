@@ -187,7 +187,7 @@ The token is kept only for that browser tab.
 
 ### Admin tab
 
-The Admin tab decides who may use the service. It works only on the asset computer itself, and needs a second password: `ADMIN_TOKEN` in [.env](../.env). `make token` creates it. A laptop that has the normal token still can't change who is allowed.
+The Admin tab decides who may use the service, and which [concept](concepts.md), or style, it works in. It works only on the asset computer itself, and needs a second password: `ADMIN_TOKEN` in [.env](../.env). `make token` creates it. A laptop that has the normal token still can't change who is allowed.
 
 Changes apply at once, with no restart. A person needs two things: a token, and a computer that is in one of the address lists.
 

@@ -3,6 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 import { ComfyJobError } from "./comfy.js";
+import { conceptField } from "./concepts.js";
 import type { Engine } from "./engine.js";
 import { MAX_SEED } from "./image.js";
 import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
@@ -28,10 +29,10 @@ const PICTURE_SIDE = 1024;
 const VIEW_SIDE = 768;
 
 export const ModelRequest = z.object({
-  name: Name.describe("Asset name, lower-case with dashes, e.g. rune-anvil"),
+  name: Name.describe("Asset name, lower-case with dashes, e.g. iron-anvil"),
   kind: z.enum(MODEL_KINDS),
   prompt: z.string().min(3).max(1000).optional().describe("What to make: one object or figure, its parts, materials and colours. Leave out when giving a picture"),
-  picture: ReferenceId.optional().describe("Make the model from this picture instead: a library image such as grimli@v001, or an uploaded reference. One whole subject, nothing cut off"),
+  picture: ReferenceId.optional().describe("Make the model from this picture instead: a library image such as blacksmith@v001, or an uploaded reference. One whole subject, nothing cut off"),
   avoid: z.string().max(500).optional().describe("Things to leave out of the drawn picture"),
   model: z.enum(["trellis2", "pixal3d"]).default("trellis2").describe("trellis2: TRELLIS.2, which turns the subject to face straight ahead. pixal3d: Pixal3D, closer to the picture's colours, but the model stays turned the way the picture shows it"),
   detail: z.enum(["low", "game", "high", "print"]).default("game")
@@ -40,7 +41,8 @@ export const ModelRequest = z.object({
   triangles: z.number().int().min(500).max(500_000).optional().describe("Most triangles in the file, instead of the number that comes with detail"),
   count: z.number().int().min(1).max(4).default(1).describe("Number of versions, each with seed, seed+1, …"),
   seed: z.number().int().min(0).max(MAX_SEED).optional().describe("Omit to let the service choose and record one"),
-  useHouseStyle: z.boolean().default(true),
+  useHouseStyle: z.boolean().default(true).describe("Add the 3D style text of the concept"),
+  ...conceptField,
   ...imagineFields,
 }).refine((r) => (r.prompt === undefined) !== (r.picture === undefined), { path: ["prompt"], message: "give either a prompt or a picture, not both" })
   .refine((r) => !(r.imagine && r.picture), { path: ["imagine"], message: "works only with a prompt" });
@@ -55,13 +57,13 @@ const PRINTABLE = "Sculpted as a solid tabletop miniature for 3D printing: thick
   "standing on a simple flat round base";
 
 /** The 3D models read the picture as an object, so it has to stand alone, whole and evenly lit. */
-export async function buildPicturePrompt(engine: Engine, r: Pick<ModelRequest, "kind" | "avoid" | "useHouseStyle" | "detail">, prompt: string): Promise<string> {
+export function buildPicturePrompt(engine: Engine, r: Pick<ModelRequest, "kind" | "avoid" | "useHouseStyle" | "concept" | "detail">, prompt: string): string {
   return [
     prompt.trim().replace(/[.\s]+$/, ""),
     POSE[r.kind],
     "A single subject, whole and centred with space around it, seen from the front at a slight three-quarter angle from a little above, on a plain light grey background with nothing else",
     r.detail === "print" ? PRINTABLE : undefined,
-    r.useHouseStyle ? await fs.readFile(path.join(engine.config.configDir, "house-style-3d.txt"), "utf8").then((t) => t.trim()) : undefined,
+    r.useHouseStyle ? engine.concepts.get(r.concept).models : undefined,
     r.avoid?.trim() ? `Do not include: ${r.avoid.trim()}` : undefined,
   ].filter(Boolean).join(". ");
 }
@@ -101,7 +103,7 @@ export function modelRunner(engine: Engine, library: Library, refs: References, 
     const draw = r.prompt !== undefined ? await loadWorkflow(engine.config.workflowsDir, "image.json") : undefined;
     if (draw) {
       const imagined = await imaginedPrompts(ctx, imaginer, "model", { ...r, prompt: r.prompt! });
-      prompts = await ctx.step("prepare", () => Promise.all(Array.from({ length: r.count }, (_, i) => buildPicturePrompt(engine, r, imagined?.[i] ?? r.prompt!))));
+      prompts = await ctx.step("prepare", async () => Array.from({ length: r.count }, (_, i) => buildPicturePrompt(engine, r, imagined?.[i] ?? r.prompt!)));
       // Every picture first, then every model: the two kinds of model don't fit on the card together.
       await engine.useGroup("image");
       for (let i = 0; i < r.count; i++) {

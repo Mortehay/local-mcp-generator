@@ -1,0 +1,113 @@
+# Concepts: one service, many styles
+
+A **concept** describes one project: its style and its world. The service adds the texts of the concept in use to every new picture, map and 3D model, so everything made for a project looks alike.
+
+A new installation starts with **Blank**, which adds nothing: your prompts are used exactly as you write them.
+
+## Choose a concept
+
+1. On the asset computer, open the web page and go to the **Admin** tab. It needs the admin password, `ADMIN_TOKEN` in `.env`.
+2. Under **Concept**, pick one from the list. Its texts show below.
+3. Press **Use this concept**.
+
+It works at once, for everyone, without a restart. Jobs already waiting keep the concept they were asked with.
+
+The presets:
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Blank | `blank` | No style: only your own prompt |
+| Forge & Fender | `forge-and-fender` | The dark-fantasy garage game this service was first built for |
+| Cosy cartoon | `cosy-cartoon` | Friendly games for all ages |
+| Space science fiction | `space-science-fiction` | Realistic ships, stations and crews |
+| Neon city | `neon-city` | Cyberpunk |
+| Retro pixel art | `retro-pixel` | A 16-bit look |
+| Anime | `anime` | Clean lines and flat shading |
+| Storybook watercolour | `storybook-watercolour` | Children's books and soft illustrations |
+| Low poly | `low-poly` | Simple 3D shapes |
+| Flat vector | `flat-vector` | Apps, websites and presentations |
+| Realistic photo | `realistic-photo` | Products, articles and presentations |
+
+The same two prompts in each of them:
+
+![A courier and a van drawn in each of the eleven concepts](examples/concept-presets.webp)
+
+Retro pixel art only looks like pixel art. The squares don't sit on an exact grid, so scale the picture down in an image editor if your game needs real pixels.
+
+## Make your own with the text model
+
+1. In the Concept section, describe your project in your own words, in any language. For example: *a calm puzzle game about lighthouses, painted in gouache, muted blues*.
+2. Choose the text model. Both run on this computer, and nothing leaves it.
+
+   | Model | Time | When |
+   |---|---|---|
+   | **Big** (the default) | about 20 s; about 2 minutes the first time | Follows your words more closely |
+   | **Small** | about 20 s; up to a minute the first time | Quick tries |
+
+3. Press **Write a draft**. The texts appear in the fields below. **Nothing is saved yet.**
+4. Read and edit them, then press **Save as a new concept**.
+5. Press **Use this concept**.
+
+For example, *a calm puzzle game about lighthouses on a cold coast, painted in gouache, muted blues and warm lamp light* gave this text for Pictures:
+
+> gouache painting, soft blended edges, smooth gradients, muted blues, warm lamp light, calm mood, no text, no logo
+
+And these pictures and map, unedited:
+
+![A lighthouse keeper, a fishing boat, a lighthouse at dusk and a coast map in the same painted style](examples/concept-own.webp)
+
+To adjust a concept instead, pick it, tick **Change the texts below instead of starting new**, and write what to change, such as *make it darker and colder*.
+
+Drafts are refused while a sprite is being made, because both need the same memory. Try again when that job is done.
+
+## What each text does
+
+| Field | Added to | Example |
+|---|---|---|
+| **Title** | Nothing; it's the name in the list | Lighthouse Keeper |
+| **World** | What the text models are told when they write long prompts and lore | a calm puzzle game about lighthouses on a cold coast |
+| **Pictures** | Every picture | gouache painting, soft brush edges, muted blues, low warm light, no text, no logo |
+| **Characters and creatures** | Those pictures too, before the picture style | side view, full body in frame, plain flat grey background |
+| **Maps** | Maps, instead of the picture style | gouache map, soft brush edges, muted blues and greens |
+| **3D models** | The picture a 3D model is built from, instead of the picture style | rounded shapes, matt painted wood, even neutral light, no text, no logo |
+
+An empty field adds nothing.
+
+Tips:
+- Describe **style only**: medium, lines, colours, light. A thing named here, such as "lighthouse", would turn up in every picture.
+- Keep "no text, no logo" at the end of Pictures and 3D models. Otherwise the picture model likes to draw letters.
+- For characters you want to animate or cut out, keep "full body in frame", "limbs separate from the body" and a plain background.
+- For 3D models, ask for even light and no shadow. Light in the picture ends up painted onto the model.
+
+Not affected: sound and music get no style text, so put the style in their prompt. Sprites copy the look of the picture they start from.
+
+## Change, put back, delete
+
+- **Save changes** saves the texts of the concept you picked. You can change presets too; **Put back the preset** restores the original texts.
+- **Delete** removes a concept of your own. The one in use can't be deleted: choose another first.
+- Blank always stays empty.
+
+## Two projects at the same time
+
+The concept in use is the default for everyone. A project can name its own instead, and then switching in the Admin tab doesn't affect it. Tell Claude in that project:
+
+> Use the forge-assets concept forge-and-fender in every request.
+
+Better, put that line in the project's `CLAUDE.md`, so that Claude always knows. Claude sees the names with `service_status`. If a request names a concept that doesn't exist, it is refused with the list of names.
+
+To leave the style out of a single request, untick **Concept style** in the form, or ask Claude for `useHouseStyle: false`.
+
+Lore is shared by all concepts. If you keep lore for two projects, only turn on "Use lore" for the project it belongs to.
+
+## Where it is kept
+
+- Your concepts, your changes to presets, and the choice of the one in use are in the Postgres database, in `data/postgres/`.
+- The original presets are in [config/concepts.json](../config/concepts.json). To add a preset for every installation, add it there and run `make forge-restart`.
+
+Back up and restore your own concepts:
+
+```bash
+make concepts-backup                                   # writes data/forge/concepts.sql
+make concepts-restore                                  # reads it back, replacing the concepts there now
+make forge-restart                                     # after a restore
+```

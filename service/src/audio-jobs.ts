@@ -5,6 +5,7 @@ import {
   type Loudness, type Pcm, crossfadeLoop, decode, encodeAac, encodeOpus, fade, frames, gain, limit, measure, peakDb, repeat,
   seconds, slice, trimSilence, waveformPng,
 } from "./audio.js";
+import { conceptField } from "./concepts.js";
 import type { Engine } from "./engine.js";
 import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import { MAX_SEED } from "./image.js";
@@ -27,6 +28,7 @@ export const SoundRequest = z.object({
   count: z.number().int().min(1).max(8).default(1),
   seed: z.number().int().min(0).max(MAX_SEED).optional(),
   loop: z.boolean().default(false).describe("Make a seamless loop (ambience, engine hum). Also saves loop-test.webm that plays it three times."),
+  ...conceptField,
   ...imagineFields,
 });
 export type SoundRequest = z.infer<typeof SoundRequest>;
@@ -40,6 +42,7 @@ export const MusicRequest = z.object({
   count: z.number().int().min(1).max(4).default(1),
   seed: z.number().int().min(0).max(MAX_SEED).optional(),
   loop: z.boolean().default(false).describe("Make a seamless loop. Also saves loop-test.webm that plays it three times."),
+  ...conceptField,
   ...imagineFields,
 });
 export type MusicRequest = z.infer<typeof MusicRequest>;

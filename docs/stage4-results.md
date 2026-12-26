@@ -10,7 +10,7 @@ Run on 2026-12-23 on the asset computer (RTX 3060 12 GB), through the service AP
 
 The overlay draws the layout over the art: area outlines, the paths dashed, and a yellow ring around each place whose radius is 5% of the picture's width. A place passes when its feature sits inside its ring. The preview in `asset_get` and the web page is the overlay; the web page's detail view switches between Art, Overlay and Guide.
 
-Maps use their own style text, [config/house-style-maps.txt](../config/house-style-maps.txt), which you can edit. The image style's "cyan rune glow" made glowing letter-like runes on two of the first four maps (world-map v002 and v004), and maps must contain no writing.
+Maps use their own style text, `config/house-style-maps.txt` at the time, now the Maps field of a [concept](concepts.md). The image style's "cyan rune glow" made glowing letter-like runes on two of the first four maps (world-map v002 and v004), and maps must contain no writing.
 
 ## Results with the final method
 

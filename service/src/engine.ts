@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Comfy, ComfyJobError, type OutputFile } from "./comfy.js";
+import type { Concepts } from "./concepts.js";
 import type { Config } from "./config.js";
 import { ModelHashes } from "./hashes.js";
 import type { ModelUse } from "./library.js";
@@ -24,7 +25,7 @@ export class Engine {
   private licences?: Record<string, { licence: string; source?: string }>;
   readonly hashes: ModelHashes;
 
-  constructor(readonly comfy: Comfy, readonly config: Config, private comfyOutputDir: string) {
+  constructor(readonly comfy: Comfy, readonly config: Config, readonly concepts: Concepts, private comfyOutputDir: string) {
     this.hashes = new ModelHashes(config.modelsDir, path.join(config.dataDir, "cache", "model-hashes.json"));
     this.usage = new UsageLog(path.join(config.dataDir, "usage.jsonl"));
   }
@@ -133,10 +134,5 @@ export class Engine {
   async comfyVersions(): Promise<{ version?: string; pytorch?: string }> {
     const s = await this.comfy.stats().catch(() => undefined);
     return { version: s?.system.comfyui_version, pytorch: s?.system.pytorch_version };
-  }
-
-  async houseStyle(): Promise<{ base: string; figures: string; maps: string }> {
-    const read = (f: string) => fs.readFile(path.join(this.config.configDir, f), "utf8").then((t) => t.trim());
-    return { base: await read("house-style.txt"), figures: await read("house-style-figures.txt"), maps: await read("house-style-maps.txt") };
   }
 }

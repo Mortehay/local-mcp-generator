@@ -60,7 +60,7 @@
           </div>
           <label>Prompt <textarea name="prompt" required minlength="3" maxlength="2000" rows="4" placeholder="a dog-sized beetle built from riveted brass plates…"></textarea></label>
           <label>Leave out <input name="avoid" maxlength="500" placeholder="optional: text, extra legs"></label>
-          <label>References <input name="references" placeholder="optional, comma-separated: teo-sketch, teo@v001"></label>
+          <label>References <input name="references" placeholder="optional, comma-separated: hero-sketch, hero@v001"></label>
           <div class="row">
             <label>Width <select name="width"><option>512</option><option>768</option><option selected>1024</option><option>1280</option><option>1536</option></select></label>
             <label>Height <select name="height"><option>512</option><option>768</option><option selected>1024</option><option>1280</option><option>1536</option></select></label>
@@ -69,7 +69,7 @@
           </div>
           <div class="row">
             <label class="check"><input name="transparent" type="checkbox"> Transparent background</label>
-            <label class="check"><input name="useHouseStyle" type="checkbox" checked> House style</label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> <span class="concept-label">Concept style</span></label>
           </div>
           <button type="submit">Generate</button>
           <p id="image-result" class="result" role="status"></p>
@@ -83,7 +83,7 @@
             <label>Width <select name="width"><option>1024</option><option selected>1536</option><option>2048</option></select></label>
             <label>Height <select name="height"><option selected>1024</option><option>1536</option><option>2048</option></select></label>
           </div>
-          <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="2" placeholder="aged parchment map of a dark fantasy realm"></textarea></label>
+          <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="2" placeholder="hand-drawn map of a green island kingdom"></textarea></label>
           <label>Layout (JSON: areas, places, paths; positions 0–1 from the top-left)
             <textarea name="layout" rows="10" class="mono" spellcheck="false">{
   "areas": [
@@ -129,7 +129,7 @@
           <div class="row">
             <label>Count <input name="count" type="number" min="1" max="8" value="4"></label>
             <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
-            <label class="check"><input name="useHouseStyle" type="checkbox" checked> House style</label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> <span class="concept-label">Concept style</span></label>
           </div>
           <p class="hint">No writing is drawn: the game adds names and markers. Check the overlay: each place should sit inside its yellow ring.</p>
           <button type="submit">Generate</button>
@@ -255,13 +255,13 @@
             <label class="check"><input type="radio" name="from" value="picture"> A picture</label>
           </fieldset>
           <div class="row">
-            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="57" placeholder="rune-anvil"></label>
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="57" placeholder="iron-anvil"></label>
             <label>Kind <select name="kind"><option>prop</option><option>vehicle</option><option>building</option><option>character</option><option>creature</option></select></label>
           </div>
           <div id="model-from-prompt">
-            <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="3" placeholder="a squat iron anvil bolted to a tree stump, brass rune inlays on its sides"></textarea></label>
+            <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="3" placeholder="a squat iron anvil bolted to a tree stump, brass inlays on its sides"></textarea></label>
             <label>Leave out <input name="avoid" maxlength="500" placeholder="optional: chains, hammer"></label>
-            <label class="check"><input name="useHouseStyle" type="checkbox" checked> House style for 3D</label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> <span class="concept-label">Concept style</span></label>
           </div>
           <div id="model-from-picture" class="source-pick" hidden>
             <div id="model-picture" class="source-pic"><span class="hint">No picture yet</span></div>
@@ -297,7 +297,7 @@
               <h2>New sprite set</h2>
               <p class="hint">One set per character or vehicle. Creating it generates nothing: you fill it with the actions and directions you want, now or later.</p>
               <div class="row">
-                <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="57" placeholder="grimli"></label>
+                <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="57" placeholder="blacksmith"></label>
                 <label>What it is <select name="subject"><option value="character">Character, animated</option><option value="vehicle">Vehicle, still views</option></select></label>
                 <label>Character height, pixels <input name="height" type="number" min="32" max="448" value="256" required></label>
                 <label hidden>Its front points <select name="facing"><option value="SW">↙ lower left</option><option value="SE">↘ lower right</option><option value="S">↓ at you</option><option value="W">← left</option><option value="E">→ right</option><option value="NW">↖ upper left</option><option value="NE">↗ upper right</option><option value="N">↑ away</option></select></label>
@@ -474,7 +474,7 @@
         <p id="usage-note" class="hint"></p>
       </section>
       <section id="tab-admin" class="tab" hidden>
-        <div class="bar"><h2>Admin: who can use the service</h2></div>
+        <div class="bar"><h2>Admin</h2></div>
         <p id="admin-message" class="hint"></p>
         <form id="admin-signin" class="form" hidden>
           <label for="admin-token">Admin password</label>
@@ -484,6 +484,38 @@
           <p id="admin-error" class="error" role="alert"></p>
         </form>
         <div id="admin-body" hidden>
+          <form id="concept-form" class="form concept-form">
+            <h2>Concept: the style of everything made</h2>
+            <p class="hint">The concept in use adds its texts to every new picture, map and 3D model. Pick a preset or write your own. Jobs already waiting keep the concept they were asked with; sounds and sprites have no style text.</p>
+            <div class="row">
+              <label>Concept <select id="concept-pick"></select></label>
+              <button id="concept-use" type="button">Use this concept</button>
+            </div>
+            <p id="concept-state" class="hint"></p>
+            <fieldset class="concept-writer"><legend>Let the text model write it</legend>
+              <label>Your project in your own words, in any language <textarea id="concept-request" rows="2" maxlength="2000" placeholder="a calm puzzle game about lighthouses, painted in gouache, muted blues"></textarea></label>
+              <label>Text model <select id="concept-model">
+                <option value="lore">Big (Qwen3.6 35B): follows your words more closely; about 20 s, 2 minutes the first time</option>
+                <option value="writer">Small (Qwen3-VL 8B): about 20 s, up to a minute the first time</option>
+              </select></label>
+              <label class="check"><input id="concept-change" type="checkbox"> Change the texts below instead of starting new</label>
+              <button id="concept-draft" type="button" class="secondary">Write a draft</button>
+              <p id="concept-draft-note" class="hint" role="status"></p>
+            </fieldset>
+            <label>Title <input name="title" required maxlength="80"></label>
+            <label>World: what is being made, told to the text models <textarea name="world" rows="2" maxlength="1000"></textarea></label>
+            <label>Pictures: added to every picture <textarea name="image" rows="3" maxlength="1000"></textarea></label>
+            <label>Characters and creatures: also added to those, such as the camera angle <textarea name="figures" rows="2" maxlength="1000"></textarea></label>
+            <label>Maps <textarea name="maps" rows="2" maxlength="1000"></textarea></label>
+            <label>3D models: used alone for the picture a model is built from <textarea name="models" rows="2" maxlength="1000"></textarea></label>
+            <div class="row">
+              <button type="submit">Save changes</button>
+              <button id="concept-new" class="secondary" type="button">Save as a new concept</button>
+              <button id="concept-remove" class="secondary" type="button">Delete</button>
+            </div>
+            <p id="concept-result" class="result" role="status"></p>
+          </form>
+          <h2 class="sub">Who can use the service</h2>
           <form id="token-add" class="form">
             <h2>Give a person access</h2>
             <div class="row">

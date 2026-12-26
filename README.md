@@ -2,13 +2,27 @@
 
 # Forge Assets
 
-A local service that makes art, 3D models and sound for *Forge & Fender: Dark Realm Car Service*. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
+A local service that makes pictures, 3D models and sound for games and other projects. Each project can have its own style, called a [concept](docs/concepts.md). It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
 
 Everything runs in Docker. Nothing is installed on the host apart from Docker and the NVIDIA container toolkit.
 
 ## Examples
 
-All made by this service on the RTX 3060 with the default house style. The images are versions the owner approved, shown at 256 px; the originals are 1024 px.
+All made by this service on the RTX 3060. Apart from the first two sections, they use the Forge & Fender concept, for the game *Forge & Fender: Dark Realm Car Service*. The pictures under Images are versions the owner approved, shown at 256 px; the originals are 1024 px.
+
+### One prompt, eleven styles
+
+The same two prompts, "a delivery courier carrying a backpack" and "a small delivery van parked on a street", with the same seed. Only the concept differs. These are test pictures, not reviewed by the owner.
+
+![A courier and a van drawn in each of the eleven concepts, from Blank to Realistic photo](docs/examples/concept-presets.webp)
+
+### A style of your own, from one sentence
+
+The big text model wrote this concept from *"a calm puzzle game about lighthouses on a cold coast, painted in gouache, muted blues and warm lamp light"*. Everything made with it matches:
+
+![A lighthouse keeper, a fishing boat, a lighthouse at dusk and a coast map in the same painted style](docs/examples/concept-own.webp)
+
+How to choose or make one: [docs/concepts.md](docs/concepts.md).
 
 ### Images
 
@@ -128,7 +142,7 @@ Generating takes minutes, so the generate tools answer at once with a job id. Cl
 | | `asset_check` | What the automatic check found on a version, and why. |
 | | `asset_review` | Records the owner's approval or rejection of a version. |
 | Queue | `job_get`, `job_list`, `job_cancel` | A job's progress and place in line, recent jobs, and cancelling. |
-| | `service_status` | ComfyUI, the graphics card, free memory and disk, model files present, and the queue. |
+| | `service_status` | The concept in use and the others, ComfyUI, the graphics card, free memory and disk, model files present, and the queue. |
 
 Claude records a review only when you've said what you decide; it never approves or rejects on its own, and never approves audio, which it can't hear. Download links and previews need the same token as MCP. Reference pictures are uploaded with `PUT /references/{name}`.
 
@@ -145,7 +159,7 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 
 | Tab | What you can do |
 |---|---|
-| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background, house style). Make a map from a JSON layout of areas, places and paths. Make a sound effect (0.2–30 s, optional seamless loop). Make music (10–240 s, BPM, key, 1–4 versions, optional loop). Upload a reference picture to use in References. Under every prompt: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
+| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background, concept style). Make a map from a JSON layout of areas, places and paths. Make a sound effect (0.2–30 s, optional seamless loop). Make music (10–240 s, BPM, key, 1–4 versions, optional loop). Upload a reference picture to use in References. Under every prompt: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
 | **Queue** | A live timeline of the last 15 minutes to 7 days: one row per computer and a Card row, with estimated start and finish for waiting jobs. Below it, the jobs running and waiting now. |
 | **Actions** | Everything that made or changed something, with where it came from (MCP, web page, script, direct to ComfyUI). Search, filter by source, choose the time span, page through. |
 | **History** | Every job with its state, progress, place in line and results. Search, filter by state, **Cancel** a waiting or running job, open a result, or jump to its sprite set or lore entry. |
@@ -154,7 +168,7 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 | **Sprites** | **New sprite set** from a library picture or an uploaded one, with a description and a height in pixels. In a set: a grid of actions × directions; click a picture to review it, or an empty cell to fill it. **Make** views or an action in chosen directions, 4–8 frames, 1–3 versions each, with a correction note. In a version: **Approve**, **Reject**, **Make version with these** frames, **Redo with a correction**. Per action: download the **Sheet** (PNG) and its **JSON**. |
 | **Lore** | List, read, write and **Delete** entries (name, title, kind, text). **Imagine a new entry**: the big text model writes one that fits the rest, as a queued job. |
 | **Usage** | Card time for the last day, week, month or everything: by model, by computer, and a chart per day, or per hour of one day. |
-| **Admin** | Only on the asset computer, with the admin password. **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. **Firewall:** turn it on or off, and choose who may reach the service, the fake camera, SSH and vision-service, then **Save**. Without the firewall helper, each list change shows the `make firewall-…` command to run instead. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
+| **Admin** | Only on the asset computer, with the admin password. **Concept:** choose the style and world of everything made, from presets or your own, or let a text model write one ([guide](docs/concepts.md)). **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. **Firewall:** turn it on or off, and choose who may reach the service, the fake camera, SSH and vision-service, then **Save**. Without the firewall helper, each list change shows the `make firewall-…` command to run instead. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
 
 ### Only on one side
 
@@ -263,7 +277,7 @@ Two text models run on the processor, because ComfyUI has the graphics card. A l
 What they do:
 - **`expand_prompt`**, and the **Expand** button on each Generate form, turn a short idea into 1–3 detailed prompts, each different. You read them, pick one and edit it before generating. Nothing is queued.
 - **`imagine: true`** on any `generate_*` tool, or the **Imagine a new prompt for each version** box, lets the job write a different detailed prompt for every version. Each version's record keeps the prompt it used and the short idea, as `shortPrompt`. It adds about 40 s per version.
-- **`useLore: true`** lets the game's lore shape those prompts.
+- **`useLore: true`** lets the stored lore shape those prompts.
 - **Lore** is the game's world: places, characters, factions, stories. `lore_list`, `lore_get` and `lore_write` read and store entries; the web page's **Lore** tab does the same. A replaced or deleted text is kept in `data/forge/lore/history/`.
 - **`lore_imagine`**, and **Imagine a new entry** in the Lore tab, let the big model write a new entry that fits all the lore so far. It is a queued job of a few minutes, so it never competes with generation for memory.
 
@@ -282,7 +296,8 @@ The same request with the same seed gives the same result. A new version never r
 | 1. Set up ComfyUI and download the models | [docs/comfyui-setup.md](docs/comfyui-setup.md) |
 | 2. Create the settings file and start the service | `cp .env.example .env`, then `make token`, fill in the rest as [.env.example](.env.example) explains, then `make forge-up` |
 | 3. Connect the game computer | [docs/mcp-connect.md](docs/mcp-connect.md) |
-| 4. Back up | [docs/backup.md](docs/backup.md) |
+| 4. Choose a style for your project | [docs/concepts.md](docs/concepts.md) |
+| 5. Back up | [docs/backup.md](docs/backup.md) |
 
 ## Everyday commands
 
@@ -304,6 +319,7 @@ Run `make` on its own to list every command.
 | Stop the fake camera | `make cam-down` |
 | Let the Admin tab's Firewall section change the firewall (once; asks for your password) | `make firewall-install` |
 | What the firewall helper did last | `make firewall-log` |
+| Back up your own concepts, or put them back | `make concepts-backup`, `make concepts-restore` |
 | Run the automatic tests (no graphics card needed) | `make svc-test` |
 | Type-check | `make svc-typecheck` |
 
@@ -339,13 +355,13 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 |---|---|---|
 | [service/](service/) | The service: TypeScript, Node 24 | yes |
 | [workflows/](workflows/) | ComfyUI workflows the service fills in | yes |
-| [config/](config/) | House style texts, the model list with licences, and [config/llm-models.ini](config/llm-models.ini) for the text models | yes |
+| [config/](config/) | The concept presets, the model list with licences, and [config/llm-models.ini](config/llm-models.ini) for the text models | yes |
 | [docker/](docker/), [docker-compose.yml](docker-compose.yml) | Container definitions | yes |
 | [.env.example](.env.example) | Every setting explained, to copy to `.env` | yes |
 | `.env` | Token, addresses, Hugging Face token | **no**, secret |
 | `data/forge/library/` | Every asset version: `{type}/{name}/v001/…` | no |
 | `data/forge/jobs/` | Every job's state, progress and versions, one file per job | no |
-| `data/postgres/` | The job queue's database: order, checkpoints, time limits | no |
+| `data/postgres/` | The database: your concepts and the one in use, and the job queue's order, checkpoints and time limits | no |
 | `data/forge/work/` | In-between files of running jobs; emptied when a job ends | no |
 | `data/forge/usage.jsonl` | One line per ComfyUI run, for the Usage tab | no |
 | `data/forge/check-rules.json` | Your own limits and texts for the automatic check, saved in the Admin tab | no |
@@ -355,13 +371,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | `data/comfyui/models/` | Models, about 26 GB, plus 69 GB for sprites and 16 GB for 3D; downloadable again | no |
 | `data/llm/models/` | The two text models, 22.7 GB | no |
 
-**House style.** Unless a request turns it off, the style texts are added to prompts:
-- [config/house-style.txt](config/house-style.txt) for all images;
-- [config/house-style-figures.txt](config/house-style-figures.txt) for creatures and characters;
-- [config/house-style-maps.txt](config/house-style-maps.txt) for maps;
-- [config/house-style-3d.txt](config/house-style-3d.txt), on its own, for the pictures drawn for 3D models.
-
-The service reads them at each job, so edits take effect without a restart.
+**Style.** Unless a request turns it off, the texts of the concept in use are added to prompts. Presets are in [config/concepts.json](config/concepts.json); your own and the choice are in the database. See [docs/concepts.md](docs/concepts.md).
 
 ## Safety
 

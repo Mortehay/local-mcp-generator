@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
+import { conceptField } from "./concepts.js";
 import type { Engine } from "./engine.js";
 import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import { MAX_SEED } from "./image.js";
@@ -32,7 +33,7 @@ const side = z.number().int().min(512).max(2048).refine((n) => n % 16 === 0, "mu
 export const MapRequest = z.object({
   name: Name.describe("Asset name, e.g. world-map"),
   kind: z.enum(MAP_KINDS),
-  prompt: z.string().min(3).max(1000).describe("Overall look, e.g. 'aged parchment map of a dark fantasy realm'"),
+  prompt: z.string().min(3).max(1000).describe("Overall look, e.g. 'hand-drawn map of a green island kingdom'"),
   width: side.default(1536),
   height: side.default(1024),
   areas: z.array(z.discriminatedUnion("shape", [Ellipse, Polygon])).max(24).default([]),
@@ -40,7 +41,8 @@ export const MapRequest = z.object({
   paths: z.array(MapPath).max(24).default([]),
   count: z.number().int().min(1).max(8).default(1),
   seed: z.number().int().min(0).max(MAX_SEED).optional(),
-  useHouseStyle: z.boolean().default(true),
+  useHouseStyle: z.boolean().default(true).describe("Add the map style text of the concept"),
+  ...conceptField,
   ...imagineFields,
 }).superRefine((r, ctx) => {
   const ids = [...r.areas, ...r.places, ...r.paths].map((x) => x.id);
@@ -83,12 +85,12 @@ function centre(a: MapRequest["areas"][number]): [number, number] {
 }
 
 const KIND_TEXT: Record<(typeof MAP_KINDS)[number], string> = {
-  world: "top-down fantasy world map",
+  world: "top-down world map",
   region: "top-down regional map",
   "hunt-path": "top-down trail map of a hunting route",
 };
 
-export async function buildMapPrompt(engine: Engine, r: MapRequest): Promise<string> {
+export function buildMapPrompt(engine: Engine, r: MapRequest): string {
   const lines = [
     `Turn this layout sketch into a finished ${KIND_TEXT[r.kind]}: ${r.prompt.trim().replace(/[.\s]+$/, "")}.`,
     "Keep the composition exactly as in the sketch: every coloured shape and line stays in the same place with the same size.",
@@ -99,19 +101,24 @@ export async function buildMapPrompt(engine: Engine, r: MapRequest): Promise<str
     lines.push(`The dark line from ${where(a[0], a[1]).replace(/^(in|on|at) the /, "the ")} to ${where(b[0], b[1]).replace(/^(in|on|at) the /, "the ")} becomes ${p.description}.`);
   }
   lines.push("The plain background becomes natural terrain that fits the map. No flat sketch colours remain visible. No buildings or landmarks other than those described.");
-  // Maps have their own style file: the image style's rune glow turns into letter-like marks on maps.
-  if (r.useHouseStyle) lines.push((await engine.houseStyle()).maps.replace(/[.\s]+$/, "") + ".");
+  lines.push(...mapStyle(engine, r));
   lines.push("No text, no letters, no labels, no numbers, no legend, no compass, no frame.");
   return lines.join(" ");
 }
 
+/** The concept's map style as a sentence, if there is one. */
+function mapStyle(engine: Engine, r: MapRequest): string[] {
+  const style = r.useHouseStyle ? engine.concepts.get(r.concept).maps.replace(/[.\s]+$/, "") : "";
+  return style ? [`${style}.`] : [];
+}
+
 /** Prompt for painting one place into its circle on the finished map. */
-export async function buildPlacePrompt(engine: Engine, r: MapRequest, place: MapRequest["places"][number]): Promise<string> {
+export function buildPlacePrompt(engine: Engine, r: MapRequest, place: MapRequest["places"][number]): string {
   const lines = [
-    `A detail of a hand-drawn ${KIND_TEXT[r.kind]}: ${place.description.trim().replace(/[.\s]+$/, "")}, seen from above, small, sitting naturally in the surrounding terrain.`,
-    "Match the surrounding colours, ink lines and lighting.",
+    `A detail of a ${KIND_TEXT[r.kind]}: ${place.description.trim().replace(/[.\s]+$/, "")}, seen from above, small, sitting naturally in the surrounding terrain.`,
+    "Match the surrounding colours, line work and lighting.",
   ];
-  if (r.useHouseStyle) lines.push((await engine.houseStyle()).maps.replace(/[.\s]+$/, "") + ".");
+  lines.push(...mapStyle(engine, r));
   lines.push("No text, no letters, no labels, no numbers.");
   return lines.join(" ");
 }
@@ -196,13 +203,13 @@ export function mapRunner(engine: Engine, library: Library, imaginer: Imaginer) 
     const base = await loadWorkflow(engine.config.workflowsDir, "image.json");
     const fragment = await loadWorkflow(engine.config.workflowsDir, "image-reference.json");
     const placeWf = await loadWorkflow(engine.config.workflowsDir, "map-place.json");
-    // The house style can change while a job waits; a resumed job keeps the prompts it started with.
+    // A concept can be edited while a job waits; a resumed job keeps the prompts it started with.
     const imagined = await imaginedPrompts(ctx, imaginer, "map", r);
     const { fullPrompt, placePrompts } = await ctx.step("prepare", async () => ({
-      fullPrompt: await buildMapPrompt(engine, r),
-      placePrompts: await Promise.all(r.places.map((p) => buildPlacePrompt(engine, r, p))),
+      fullPrompt: buildMapPrompt(engine, r),
+      placePrompts: r.places.map((p) => buildPlacePrompt(engine, r, p)),
     }));
-    const perVersion = imagined && await ctx.step("prepare imagined", () => Promise.all(imagined.map((p) => buildMapPrompt(engine, { ...r, prompt: p }))));
+    const perVersion = imagined && await ctx.step("prepare imagined", async () => imagined.map((p) => buildMapPrompt(engine, { ...r, prompt: p })));
     const promptOf = (i: number) => perVersion?.[i] ?? fullPrompt;
     const comfyVersions = await engine.comfyVersions();
 

@@ -133,4 +133,4 @@ The game computer can't be used for this test. It's on 192.168.1.231, a differen
 - [README.md](../README.md): what the service does, commands, files, safety and licences.
 - [docs/backup.md](backup.md): what to back up, how, and how to restore.
 - [scripts/fetch-models.sh](../scripts/fetch-models.sh): if the local copy of BiRefNet is missing, the script downloads the same file. It's pinned to a commit and checked against the same SHA-256, which Hugging Face confirms. Before, a restore on a fresh disk would have failed at this step. Nothing was downloaded now.
-- [config/house-style-figures.txt](../config/house-style-figures.txt): "three-quarter side view" became "three-quarter view from slightly above", as the game-computer session asked for its isometric fight view.
+- `config/house-style-figures.txt`, now part of the Forge & Fender [concept](concepts.md): "three-quarter side view" became "three-quarter view from slightly above", as the game-computer session asked for its isometric fight view.

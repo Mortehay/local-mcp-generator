@@ -10,7 +10,7 @@ import { ComfyUnavailable } from "./comfy.js";
 import type { Engine } from "./engine.js";
 import { checkAgainSeconds, estimate } from "./estimate.js";
 import { type ImageRequest, MAX_SEED } from "./image.js";
-import type { ExpandRequest, Imaginer, LoreRequest } from "./imagine.js";
+import type { ConceptRequest, ExpandRequest, Imaginer, LoreRequest } from "./imagine.js";
 import { TEXT_MODELS, type TextModel } from "./llm.js";
 import type { LeaseRequest, Leases } from "./lease.js";
 import type { LoreEntryInput } from "./lore.js";
@@ -52,6 +52,11 @@ export class Forge {
     readonly checker: Checker,
   ) {}
 
+  /** Fixes the concept when a job is asked for, so switching to another one leaves waiting jobs alone. */
+  private inConcept<T extends { concept?: string }>(req: T): T & { concept: string } {
+    return { ...req, concept: this.engine.concepts.get(req.concept).id };
+  }
+
   private get publicUrl() { return this.engine.config.publicUrl; }
 
   fileUrl(name: string, version: string, file: string): string {
@@ -84,7 +89,9 @@ export class Forge {
         listed: Boolean(text?.some((m) => m.id === id)), loaded: Boolean(text?.find((m) => m.id === id)?.loaded),
       })),
     };
+    const { concepts } = this.engine;
     return {
+      concept: { active: concepts.active.id, title: concepts.active.title, available: concepts.list().map(({ id, title }) => ({ id, title })) },
       comfyui: comfy, textModels, disk, models,
       queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
       available: ["image", "map", "sound", "music", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...((await missingModels(this.engine, MODEL_WORKFLOWS.trellis2)).length ? [] : ["model"]), ...(text ? ["text"] : [])],
@@ -108,7 +115,7 @@ export class Forge {
     await this.requireText(req);
     await this.library.assertNameFree(req.name, "image");
     for (const id of req.references ?? []) await this.refs.load(id);
-    const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    const request = { ...this.inConcept(req), seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
     return this.queue.submit("image", request, req.count, currentClient(), currentSource());
   }
 
@@ -116,7 +123,7 @@ export class Forge {
     await this.requireComfy();
     await this.requireText(req);
     await this.library.assertNameFree(req.name, "map");
-    const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    const request = { ...this.inConcept(req), seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
     return this.queue.submit("map", request, req.count, currentClient(), currentSource());
   }
 
@@ -127,7 +134,7 @@ export class Forge {
     if (missing.length) throw new UserError(`3D models need ${missing.length} model files that aren't on this computer. Run make models-3d on the asset computer.`);
     await this.library.assertNameFree(req.name, "model");
     if (req.picture) await this.refs.load(req.picture);
-    const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    const request = { ...this.inConcept(req), seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
     return this.queue.submit("model", request, req.count, currentClient(), currentSource(), (10 + 20 * req.count) * 60_000);
   }
 
@@ -143,7 +150,7 @@ export class Forge {
     await this.requireComfy();
     await this.requireText(req);
     await this.library.assertNameFree(req.name, type);
-    const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    const request = { ...this.inConcept(req), seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
     return this.queue.submit(type, request, req.count, currentClient(), currentSource());
   }
 
@@ -245,6 +252,12 @@ export class Forge {
     return this.actions.record("expand prompt", undefined, async () => ({ prompts: await this.imaginer.expand(req, { waitMs: 60_000 }) }), `${req.type}: ${req.prompt.slice(0, 80)}`);
   }
 
+  /** A draft of a concept for the owner to read, edit and save. */
+  async draftConcept(req: ConceptRequest) {
+    if (this.queue.running()?.type === "sprite") throw new UserError("A sprite is being made, and it needs the memory the text model would use. Try again when that job is done.");
+    return this.actions.record("draft concept", undefined, () => this.imaginer.writeConcept(req, { waitMs: 60_000 }), req.request.slice(0, 80));
+  }
+
   async listLore() {
     return (await this.imaginer.lore.list()).map(({ text, ...e }) => ({ ...e, words: text.split(/\s+/).filter(Boolean).length }));
   }
@@ -265,7 +278,7 @@ export class Forge {
   async submitLore(req: LoreRequest): Promise<Job> {
     if (await this.imaginer.lore.exists(req.name)) throw new UserError(`A lore entry named "${req.name}" already exists. Pick another name, or change it with lore_write.`);
     if (!(await this.imaginer.llm.models())) throw new UserError(`The text model server isn't running at ${this.imaginer.llm.url}. Start it with make forge-up on the asset computer.`);
-    return this.queue.submit("lore", req, 1, currentClient(), currentSource());
+    return this.queue.submit("lore", this.inConcept(req), 1, currentClient(), currentSource());
   }
 
   private spriteUrl(name: string, ...parts: string[]): string {

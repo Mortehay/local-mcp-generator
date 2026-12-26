@@ -225,7 +225,7 @@ describe("jobs", () => {
     expect(done[0].versions).toMatchObject([{ name: "beetle-0", version: "v001" }, { name: "beetle-0", version: "v002" }]);
     const a = await call(c, "asset_get", { name: "beetle-0", version: "v002" });
     expect(a.data.record.seed).toBe(1);
-    expect(a.data.record.prompt).toContain("plain flat grey background");
+    expect(a.data.record.prompt).toBe("a brass beetle");
     expect(a.data.record.models.map((m: any) => m.licence)).toEqual(["Apache-2.0", "Apache-2.0", "Apache-2.0"]);
     expect(a.content.some((x) => x.type === "image" && x.mimeType === "image/webp")).toBe(true);
     const file = await fetch(a.data.links["original.png"].replace(/:\d+\//, `:${svc!.port}/`), { headers: auth });
@@ -966,6 +966,104 @@ describe("admin panel", () => {
     const r = await fetch(`${base()}/api/admin/access`, { headers: { ...auth, "X-Forge-Admin": "x" } });
     expect(r.status).toBe(503);
     expect((await r.json()).error).toMatch(/make token/);
+  });
+});
+
+describe("concepts", () => {
+  const key = "c".repeat(44);
+  const admin = async (method: string, p = "", body?: unknown, headers: Record<string, string> = { "X-Forge-Admin": key }) => {
+    const r = await fetch(`${base()}/api/admin/concepts${p}`, { method, headers: { ...auth, "Content-Type": "application/json", ...headers }, body: body && JSON.stringify(body) });
+    return { status: r.status, data: await r.json() as any };
+  };
+  const restart = async () => { await svc!.close(); svc = await startService(env({ ADMIN_TOKEN: key })); };
+  const texts = { title: "Mole Quest!", world: "a puzzle game about moles", image: "chalk drawing", figures: "side view", maps: "chalk map", models: "clay toy" };
+
+  it("start blank, so nothing is added to a prompt or told to the text model", async () => {
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("plain"))).data.jobId);
+    expect((comfy.prompts.at(-1) as any).prompt.inputs.text).toBe("a brass beetle");
+    await waitJob(c, (await call(c, "generate_map", worldMap())).data.jobId);
+    await waitJob(c, (await call(c, "generate_model", { name: "bolt", kind: "prop", prompt: "a bolt", detail: "low" })).data.jobId);
+    expect(JSON.stringify(comfy.prompts)).not.toMatch(/fantasy illustration|hand-inked|dark-fantasy|forge-amber/);
+    await call(c, "expand_prompt", { type: "image", prompt: "a lamp" });
+    expect(llm.requests.at(-1)!.messages[0]!.content).toMatch(/^You write prompts for an image generator\.\n/);
+    expect(JSON.stringify(llm.requests)).not.toMatch(/Fender/);
+    expect((await call(c, "service_status")).data.concept).toMatchObject({ active: "blank", available: expect.arrayContaining([{ id: "forge-and-fender", title: "Forge & Fender" }]) });
+    await c.close();
+  });
+
+  it("are chosen and written in the admin panel, reach every kind of prompt, and outlive a restart", async () => {
+    await restart();
+    for (const [m, p] of [["GET", ""], ["POST", ""], ["POST", "/anime/use"], ["PUT", "/anime"], ["DELETE", "/anime"], ["POST", "/draft"]]) expect((await admin(m!, p, undefined, {})).status, `${m} ${p}`).toBe(403);
+    const made = (await admin("POST", "", texts)).data;
+    expect(made).toMatchObject({ active: "blank", selected: "mole-quest" });
+    expect((await admin("POST", "", { ...texts, title: "Кроти" })).data.selected).toBe("concept");
+    expect((await admin("POST", "/mole-quest/use")).data.active).toBe("mole-quest");
+    await restart();
+
+    const c = await connect();
+    await waitJob(c, (await call(c, "generate_image", image("mole"))).data.jobId);
+    expect((comfy.prompts.at(-1) as any).prompt.inputs.text).toBe("a brass beetle. side view. chalk drawing");
+    await waitJob(c, (await call(c, "generate_image", image("bare", { useHouseStyle: false }))).data.jobId);
+    expect((comfy.prompts.at(-1) as any).prompt.inputs.text).toBe("a brass beetle");
+    const before = comfy.prompts.length;
+    await waitJob(c, (await call(c, "generate_map", worldMap())).data.jobId);
+    for (const p of comfy.prompts.slice(before) as any[]) expect(p.prompt.inputs.text).toContain("chalk map.");
+    const at = comfy.prompts.length;
+    await waitJob(c, (await call(c, "generate_model", { name: "bolt", kind: "prop", prompt: "a bolt", detail: "low" })).data.jobId);
+    expect((comfy.prompts[at] as any).prompt.inputs.text).toContain("clay toy");
+    await call(c, "expand_prompt", { type: "sound", prompt: "a lamp" });
+    expect(llm.requests.at(-1)!.messages[0]!.content).toContain("making assets for a puzzle game about moles.");
+    await c.close();
+  });
+
+  it("stay with the job that was asked for in them, and can be named per request", async () => {
+    await restart();
+    await admin("POST", "", texts);
+    comfy.delayMs = 400;
+    const c = await connect();
+    const first = (await call(c, "generate_image", image("first"))).data.jobId;
+    const second = (await call(c, "generate_image", image("second", { kind: "prop" }))).data.jobId;
+    const named = (await call(c, "generate_image", image("named", { kind: "prop", concept: "mole-quest" }))).data.jobId;
+    await admin("POST", "/anime/use");
+    for (const id of [first, second, named]) await waitJob(c, id);
+    const sent = comfy.prompts.map((p: any) => p.prompt.inputs.text);
+    expect(sent.slice(-2)).toEqual(["a brass beetle", "a brass beetle. chalk drawing"]);
+    expect((await call(c, "job_get", { jobId: second })).data.request.concept).toBe("blank");
+    await waitJob(c, (await call(c, "generate_image", image("game", { concept: "forge-and-fender" }))).data.jobId);
+    expect((comfy.prompts.at(-1) as any).prompt.inputs.text).toMatch(/^a brass beetle\. three-quarter view from slightly above, .*plain flat grey background\. hand-inked dark-fantasy game illustration, .*no logo$/);
+    const unknown = await call(c, "generate_image", image("lost", { concept: "nowhere" }));
+    expect([unknown.isError, unknown.data]).toEqual([true, expect.stringContaining("no concept named")]);
+    await c.close();
+  });
+
+  it("can't lose the blank one, a preset or the one in use", async () => {
+    await restart();
+    const preset = (await admin("GET")).data.concepts.find((x: any) => x.id === "anime");
+    expect((await admin("PUT", "/blank", texts)).status).toBe(400);
+    expect((await admin("DELETE", "/anime")).status).toBe(400);
+    expect((await admin("PUT", "/anime", { ...texts, title: "My anime" })).data.concepts.find((x: any) => x.id === "anime")).toMatchObject({ title: "My anime", preset: true, changed: true });
+    expect((await admin("DELETE", "/anime")).data.concepts.find((x: any) => x.id === "anime")).toEqual(preset);
+    await admin("POST", "", texts);
+    await admin("POST", "/mole-quest/use");
+    expect((await admin("DELETE", "/mole-quest")).data.error).toMatch(/in use/);
+    await admin("POST", "/blank/use");
+    expect((await admin("DELETE", "/mole-quest")).data.concepts.some((x: any) => x.id === "mole-quest")).toBe(false);
+    expect((await admin("PUT", "/nowhere", texts)).status).toBe(400);
+    expect((await admin("POST", "", { ...texts, colour: "red" })).status).toBe(400);
+  });
+
+  it("can be drafted or changed by the text model, without saving anything", async () => {
+    await restart();
+    const draft = await admin("POST", "/draft", { request: "a calm game about lighthouses" });
+    expect(draft.data).toEqual({ title: "drafted title", world: "drafted world", image: "drafted image, no text, no logo", figures: "drafted figures", maps: "drafted maps", models: "drafted models, no text, no logo" });
+    expect(llm.requests.at(-1)!.messages[1]!.content).toContain("lighthouses");
+    expect(llm.requests.at(-1)!.model).toBe("lore");
+    await admin("POST", "/draft", { request: "make it darker", current: texts, model: "writer" });
+    expect(llm.requests.at(-1)!.model).toBe("writer");
+    expect((await admin("POST", "/draft", { request: "make it darker", model: "huge" })).status).toBe(400);
+    expect(llm.requests.at(-1)!.messages[1]!.content).toMatch(/chalk drawing[\s\S]*make it darker/);
+    expect((await admin("GET")).data.concepts.some((x: any) => x.title === "drafted title")).toBe(false);
   });
 });
 

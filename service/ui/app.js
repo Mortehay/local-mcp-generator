@@ -125,6 +125,7 @@ async function loadStatus() {
   try {
     const s = await json("/api/status");
     $("#stale").hidden = s.page === document.documentElement.dataset.version;
+    drawConceptLabel(s.concept);
     const el = $("#status"); el.replaceChildren();
     if (!s.comfyui.running) el.append(h("span", { class: "bad" }, "ComfyUI is not running (make comfy-up)"));
     else {
@@ -134,6 +135,11 @@ async function loadStatus() {
     const run = s.queue.running;
     el.append(` · ${run ? `running: ${run.step}` : s.queue.direct ? "busy with a direct ComfyUI run" : "idle"}${s.queue.waiting ? ` · ${s.queue.waiting} waiting` : ""} · disk ${s.disk.freeGiB} GiB free`);
   } catch { /* shown on next tick */ }
+}
+
+/** Beside each style box: which concept the job will use. */
+function drawConceptLabel({ active, title }) {
+  for (const el of document.querySelectorAll(".concept-label")) el.textContent = active === "blank" ? "Concept style (Blank: adds nothing)" : `Concept style: ${title}`;
 }
 
 // ---- generate ----
@@ -904,7 +910,7 @@ async function loadAdmin() {
   try { drawAdmin(await adminJson("/api/admin/access")); } catch (e) { adminSignOut(e.message); }
 }
 function adminSignOut(message) {
-  $("#rules-json").value = "";
+  $("#rules-json").value = ""; conceptData = undefined;
   sessionStorage.removeItem(ADMIN_KEY);
   hideNewToken();
   $("#admin-body").hidden = true; $("#admin-signin").hidden = false;
@@ -1005,6 +1011,7 @@ $("#token-add").addEventListener("submit", async (e) => {
 function drawAdmin(data) {
   $("#admin-body").hidden = false;
   if (!$("#rules-json").value) loadRules();
+  if (!conceptData) changeConcept();
   loadFirewall();
   drawTokens(data);
   const blocks = Object.entries(LIST_INFO).map(([list, [title, about]]) => {
@@ -1114,6 +1121,77 @@ $("#fw-form").addEventListener("submit", async (e) => {
     body.confirmNoSsh = true;
   }
   await loadFirewall("Saved.", { method: "POST", body: JSON.stringify(body) });
+});
+
+// ---- admin: concept ----
+const CONCEPT_TEXTS = ["title", "world", "image", "figures", "maps", "models"];
+const conceptForm = $("#concept-form");
+let conceptData;
+const picked = () => conceptData.concepts.find((c) => c.id === $("#concept-pick").value);
+const conceptTexts = () => Object.fromEntries(CONCEPT_TEXTS.map((k) => [k, conceptForm.elements[k].value]));
+const conceptEdited = () => CONCEPT_TEXTS.some((k) => conceptForm.elements[k].value !== picked()[k]);
+const fillConcept = (texts) => { for (const k of CONCEPT_TEXTS) conceptForm.elements[k].value = texts[k] ?? ""; };
+
+function drawConcept() {
+  const c = picked(), active = c.id === conceptData.active;
+  $("#concept-use").disabled = active;
+  $("#concept-state").textContent = `${active ? "In use now." : `In use now: ${conceptData.concepts.find((x) => x.id === conceptData.active).title}.`} ` +
+    (c.id === "blank" ? "Blank adds nothing: your prompts are used as they are." : c.changed ? "A preset you have changed." : c.preset ? "A preset." : `Your own concept, named ${c.id} for Claude.`);
+  conceptForm.querySelector("[type=submit]").disabled = c.id === "blank";
+  const remove = $("#concept-remove");
+  remove.textContent = c.changed ? "Put back the preset" : "Delete";
+  remove.hidden = c.preset && !c.changed;
+  remove.disabled = active && !c.preset;
+}
+async function changeConcept(message = "", path = "", opts) {
+  const out = $("#concept-result");
+  try {
+    const data = await adminJson(`/api/admin/concepts${path}`, opts);
+    conceptData = data;
+    const group = (label, list) => list.length ? h("optgroup", { label }, ...list.map((c) => h("option", { value: c.id }, `${c.title}${c.id === data.active ? " (in use)" : ""}`))) : "";
+    $("#concept-pick").replaceChildren(group("Presets", data.concepts.filter((c) => c.preset)), group("Your own", data.concepts.filter((c) => !c.preset)));
+    $("#concept-pick").value = data.concepts.some((c) => c.id === data.selected) ? data.selected : data.active;
+    fillConcept(picked()); drawConcept();
+    drawConceptLabel({ active: data.active, title: data.concepts.find((c) => c.id === data.active).title });
+    out.className = "result"; out.textContent = message;
+  } catch (e) { out.className = "result bad"; out.textContent = e.message; }
+}
+const loseEdits = () => !conceptEdited() || confirm("Your unsaved changes to these texts will be lost. Go on?");
+let shownConcept;
+$("#concept-pick").addEventListener("focus", () => { shownConcept = $("#concept-pick").value; });
+$("#concept-pick").addEventListener("change", () => {
+  const next = $("#concept-pick").value;
+  $("#concept-pick").value = shownConcept;
+  if (loseEdits()) { $("#concept-pick").value = shownConcept = next; fillConcept(picked()); }
+  $("#concept-result").textContent = "";
+  drawConcept();
+});
+$("#concept-use").addEventListener("click", () => {
+  if (loseEdits()) changeConcept(`${picked().title} is in use from now on.`, `/${picked().id}/use`, { method: "POST" });
+});
+conceptForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  changeConcept("Saved.", `/${picked().id}`, { method: "PUT", body: JSON.stringify(conceptTexts()) });
+});
+$("#concept-new").addEventListener("click", () => {
+  if (!conceptForm.reportValidity()) return;
+  changeConcept("Saved as a new concept. Press “Use this concept” to switch to it.", "", { method: "POST", body: JSON.stringify(conceptTexts()) });
+});
+$("#concept-remove").addEventListener("click", () => {
+  const c = picked();
+  if (confirm(c.preset ? "Put back the preset's own texts? Your changes will be lost." : `Delete ${c.title}? This can't be undone.`)) {
+    changeConcept(c.preset ? "The preset is back." : "Deleted.", `/${c.id}`, { method: "DELETE" });
+  }
+});
+$("#concept-draft").addEventListener("click", async () => {
+  const request = $("#concept-request"), note = $("#concept-draft-note"), button = $("#concept-draft"), change = $("#concept-change").checked;
+  if (request.value.trim().length < 3) { note.textContent = "Describe the project first."; request.focus(); return; }
+  if (!change && !loseEdits()) return;
+  button.disabled = true; note.className = "hint"; note.textContent = "Writing… about 20 s, or up to 2 minutes if the model must load first.";
+  try {
+    fillConcept(await adminJson("/api/admin/concepts/draft", { method: "POST", body: JSON.stringify({ request: request.value, model: $("#concept-model").value, ...(change ? { current: { ...conceptTexts(), title: conceptForm.elements.title.value || "Untitled" } } : {}) }) }));
+    note.textContent = "The draft is in the fields below and isn't saved yet. Read it, edit it, then save it as a new concept.";
+  } catch (e) { note.className = "error"; note.textContent = e.message; } finally { button.disabled = false; }
 });
 
 // ---- admin: check rules ----

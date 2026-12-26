@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
+import { ConceptRefused } from "./concepts.js";
 import { type Forge, UserError } from "./forge.js";
 import { KEYS, MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { IMAGE_KINDS, ImageRequest } from "./image.js";
@@ -25,7 +26,7 @@ async function guard(tool: string, body: () => Promise<Content[]>) {
   try {
     return { content: await body() };
   } catch (e) {
-    const known = e instanceof UserError || e instanceof NotFound || e instanceof NameTaken || e instanceof ComfyUnavailable || e instanceof ComfyJobError ||
+    const known = e instanceof UserError || e instanceof ConceptRefused || e instanceof NotFound || e instanceof NameTaken || e instanceof ComfyUnavailable || e instanceof ComfyJobError ||
       e instanceof LlmUnavailable || e instanceof LoreNotFound || e instanceof SpriteNotFound || e instanceof SpriteRefused;
     if (!known) log("tool.error", { tool, error: e instanceof Error ? e.stack : String(e) });
     return { content: [text(known ? (e as Error).message : `Internal error in ${tool}: ${e instanceof Error ? e.message : String(e)}`)], isError: true };
@@ -35,11 +36,13 @@ async function guard(tool: string, body: () => Promise<Content[]>) {
 export function createMcpServer(forge: Forge): McpServer {
   const server = new McpServer({ name: "forge-assets", version: "0.1.0" }, {
     instructions:
-      "Forge Assets makes game art, 3D models and sound for Forge & Fender on the owner's own GPU. Generation is asynchronous: " +
+      "Forge Assets makes pictures, 3D models and sound for games and other projects on the owner's own GPU. " +
+      `The active concept is ${forge.engine.concepts.active.id}: its style is added to pictures, maps and 3D models. The owner chooses it for everyone; ` +
+      "when your project has its own concept, pass its id as concept in every request. service_status lists them. Generation is asynchronous: " +
       "generate_* returns a job id; poll job_get every 10-30 s until the state is done, failed or cancelled. " +
       "Download files from the links with the same Authorization header. Never approve assets on your own: only the owner decides. " +
       "For more varied results from a short idea, pass imagine: true to generate_* (a text model writes a different detailed prompt per version), " +
-      "or call expand_prompt first to read and edit the long prompts. The game's lore lives in lore_*; useLore: true lets it shape prompts. " +
+      "or call expand_prompt first to read and edit the long prompts. The project's lore lives in lore_*; useLore: true lets it shape prompts. " +
       "Animated sprites live in sprite_*: sprite_create a set from a picture, sprite_views for a direction, the owner approves it, sprite_animate an action. " +
       "Make only the actions and directions asked for; more can be added or redone at any time.",
   });
@@ -54,7 +57,7 @@ export function createMcpServer(forge: Forge): McpServer {
 
   server.registerTool("service_status", {
     title: "Service status",
-    description: "ComfyUI state, graphics card, free card memory and disk, which model files are present, and the job queue.",
+    description: "The active concept and the others to choose from, ComfyUI state, graphics card, free card memory and disk, which model files are present, and the job queue.",
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
   }, async () => guard("service_status", async () => [text(await forge.status())]));
@@ -142,14 +145,14 @@ export function createMcpServer(forge: Forge): McpServer {
     description:
       "Turn a short idea into 1-3 detailed prompts for generate_image, generate_map, generate_sound, generate_music or generate_model, each different. " +
       "Written by a local text model on the processor: about 30-60 s per prompt, longer if the model must load first. Nothing is queued " +
-      "or saved; pass a prompt you like to generate_*. The house style is still added to images and maps.",
+      "or saved; pass a prompt you like to generate_*. The concept's style is still added to images and maps.",
     inputSchema: ExpandRequest,
     annotations: { readOnlyHint: true },
   }, async (args) => guard("expand_prompt", async () => [text(await forge.expand(args))]));
 
   server.registerTool("lore_list", {
     title: "List lore",
-    description: "The game's lore entries (world, places, characters, factions, creatures, items, events, stories, notes), without their text.",
+    description: "The lore entries (world, places, characters, factions, creatures, items, events, stories, notes), without their text.",
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
   }, async () => guard("lore_list", async () => [text(await forge.listLore())]));

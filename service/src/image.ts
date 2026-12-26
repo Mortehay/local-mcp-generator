@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
+import { conceptField } from "./concepts.js";
 import type { Engine } from "./engine.js";
 import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import type { JobContext } from "./jobs.js";
@@ -19,7 +20,7 @@ const side = z.number().int().min(256).max(2048).refine((n) => n % 16 === 0, "mu
 export const ImageRequest = z.object({
   name: Name.describe("Asset name, lower-case with dashes, e.g. rivet-beetle"),
   kind: z.enum(IMAGE_KINDS),
-  prompt: z.string().min(3).max(2000).describe("What to draw. The house style is added unless useHouseStyle is false."),
+  prompt: z.string().min(3).max(2000).describe("What to draw. The style of the concept is added unless useHouseStyle is false."),
   avoid: z.string().max(500).optional().describe("Things to leave out. Added to the prompt as 'Do not include: …'; this model ignores separate negative prompts."),
   references: z.array(ReferenceId).max(4).optional()
     .describe("Up to 4 reference images: names uploaded with PUT /references/{name}, or earlier images as name@v001"),
@@ -28,20 +29,21 @@ export const ImageRequest = z.object({
   count: z.number().int().min(1).max(8).default(1).describe("Number of versions to make, each with seed, seed+1, …"),
   seed: z.number().int().min(0).max(MAX_SEED).optional().describe("Omit to let the service choose and record one"),
   transparent: z.boolean().default(false).describe("Also produce a PNG with the background removed, trimmed with 16 px of space"),
-  useHouseStyle: z.boolean().default(true),
+  useHouseStyle: z.boolean().default(true).describe("Add the style texts of the concept"),
+  ...conceptField,
   ...imagineFields,
 });
 export type ImageRequest = z.infer<typeof ImageRequest>;
 
-export async function buildImagePrompt(engine: Engine, r: ImageRequest): Promise<string> {
+export function buildImagePrompt(engine: Engine, r: ImageRequest): string {
   const parts = [r.prompt.trim().replace(/[.\s]+$/, "")];
   if (r.useHouseStyle) {
-    const style = await engine.houseStyle();
+    const style = engine.concepts.get(r.concept);
     if (FIGURE_KINDS.has(r.kind)) parts.push(style.figures);
-    parts.push(style.base);
+    parts.push(style.image);
   }
   if (r.avoid?.trim()) parts.push(`Do not include: ${r.avoid.trim()}`);
-  return parts.join(". ");
+  return parts.filter(Boolean).join(". ");
 }
 
 /** Snaps near-solid and near-clear alpha, keeping the picture's size. */
@@ -81,10 +83,10 @@ export function imageRunner(engine: Engine, library: Library, refs: References, 
   return async (ctx: JobContext): Promise<void> => {
     const r = ImageRequest.parse(ctx.job.request);
     const seed = r.seed!;
-    // The house style can change while a job waits; a resumed job keeps the prompt it started with.
+    // A concept can be edited while a job waits; a resumed job keeps the prompt it started with.
     const imagined = await imaginedPrompts(ctx, imaginer, "image", r);
-    const fullPrompt = await ctx.step("prepare", () => buildImagePrompt(engine, r));
-    const perVersion = imagined && await ctx.step("prepare imagined", () => Promise.all(imagined.map((p) => buildImagePrompt(engine, { ...r, prompt: p }))));
+    const fullPrompt = await ctx.step("prepare", async () => buildImagePrompt(engine, r));
+    const perVersion = imagined && await ctx.step("prepare imagined", async () => imagined.map((p) => buildImagePrompt(engine, { ...r, prompt: p })));
     const promptOf = (i: number) => perVersion?.[i] ?? fullPrompt;
     const base = await loadWorkflow(engine.config.workflowsDir, "image.json");
     const fragment = r.references?.length ? await loadWorkflow(engine.config.workflowsDir, "image-reference.json") : undefined;

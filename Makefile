@@ -18,7 +18,7 @@ DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo
         comfy-logs comfy-ps comfy-check comfy-shell comfy-versions \
         token forge-build forge-up forge-stop forge-restart forge-logs forge-url firewall-help \
         llm-logs llm-restart llm-status cam-up cam-down cam-logs \
-        firewall-allow firewall-remove firewall-status firewall-install firewall-uninstall firewall-log mcp-command \
+        firewall-allow firewall-remove firewall-status firewall-install firewall-uninstall firewall-log mcp-command concepts-backup concepts-restore \
         dev-image svc-install svc-test svc-typecheck
 
 help: ## List commands
@@ -142,6 +142,12 @@ mcp-command: ## Print the `claude mcp add` command for the game computer (shows 
 	t=$$(grep -E '^FORGE_TOKEN=' .env | cut -d= -f2); [ -n "$$t" ] || { echo "No FORGE_TOKEN in .env. Run: make token"; exit 1; }; \
 	echo "Run this on the game computer. It contains the token: don't paste it into chats, tickets or screenshots."; echo; \
 	echo "claude mcp add --transport http forge-assets http://$$h:$$p/mcp --header \"Authorization: Bearer $$t\""
+
+concepts-backup: ## Save your concepts to data/forge/concepts.sql
+	@$(COMPOSE) exec -T postgres pg_dump -U forge -d forge_jobs -n forge --clean --if-exists > data/forge/concepts.sql.tmp && mv data/forge/concepts.sql.tmp data/forge/concepts.sql && echo "Saved to data/forge/concepts.sql"
+concepts-restore: ## Replace the concepts with those in data/forge/concepts.sql, then run make forge-restart
+	@[ -s data/forge/concepts.sql ] || { echo "No data/forge/concepts.sql. Run make concepts-backup first, or copy yours there."; exit 1; }
+	@$(COMPOSE) exec -T postgres psql -q -v ON_ERROR_STOP=1 --single-transaction -U forge -d forge_jobs < data/forge/concepts.sql && echo "Restored. Now run: make forge-restart"
 
 ## --- Development ---
 dev-image: ## Build the Node container used for development

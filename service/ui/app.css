@@ -130,6 +130,10 @@ dialog .close button { background: none; color: var(--muted); font-size: 1.4rem;
 .badge.check-ok { color: var(--ok); }
 .badge.check-warn { color: var(--warn); }
 .badge.check-bad { color: var(--bad); }
+.concept-form { max-width: none; }
+.concept-form .row { align-items: end; }
+.concept-writer { border: 1px solid var(--line); border-radius: 6px; padding: .8rem 1rem; margin: .4rem 0; display: grid; gap: .6rem; justify-items: start; }
+.concept-writer label:not(.check) { width: 100%; }
 .rules-form { max-width: none; margin-top: 1.4rem; }
 .rules-form textarea { white-space: pre; overflow: auto; }
 .review textarea { margin-bottom: .5rem; }

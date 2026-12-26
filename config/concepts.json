@@ -1,0 +1,82 @@
+{
+  "forge-and-fender": {
+    "title": "Forge & Fender",
+    "world": "Forge & Fender: Dark Realm Car Service, a dark-fantasy game about a mechanic's workshop that repairs enchanted vehicles",
+    "image": "hand-inked dark-fantasy game illustration, bold uneven ink outlines, painted shading, warm brass and forge-amber light against cold blue-grey stone, cyan rune glow, worn metal, readable silhouette, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat grey background",
+    "maps": "hand-inked dark-fantasy game map on worn parchment, bold uneven ink outlines, painted shading, warm brass and forge-amber light against cold blue-grey stone, worn metal, clear readable shapes",
+    "models": "dark-fantasy game asset, stylised hand-painted materials, chunky readable shapes, aged brass, iron and leather, even neutral light, no outlines, no cast shadow, no text, no logo"
+  },
+  "cosy-cartoon": {
+    "title": "Cosy cartoon",
+    "world": "a cosy, cheerful game for all ages about everyday life in a friendly small community",
+    "image": "bright cartoon game illustration, soft rounded shapes, thin warm-brown outlines, smooth two-tone shading, cheerful pastel colours, gentle sunny light, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat light background",
+    "maps": "cheerful cartoon map, soft rounded shapes, thin warm-brown outlines, bright pastel greens and blues, clear readable shapes",
+    "models": "cosy cartoon game asset, soft rounded chunky shapes, smooth clean materials, bright pastel colours, even neutral light, no outlines, no cast shadow, no text, no logo"
+  },
+  "space-science-fiction": {
+    "title": "Space science fiction",
+    "world": "a grounded science-fiction game about crews, ships and stations far from Earth",
+    "image": "realistic science-fiction concept art, precise hard-surface shapes, worn white and gunmetal panels, small orange safety markings, cool rim light, deep shadows, fine detail, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat grey background",
+    "maps": "satellite survey map seen from orbit, realistic terrain, cool muted colours, crisp relief shading, clear readable shapes",
+    "models": "realistic science-fiction game asset, precise hard-surface shapes, worn white and gunmetal panels, small orange accents, even neutral light, no cast shadow, no text, no logo"
+  },
+  "neon-city": {
+    "title": "Neon city",
+    "world": "a cyberpunk game set in a crowded, rain-soaked city of the near future",
+    "image": "cyberpunk digital painting, magenta and cyan neon light, wet reflective surfaces, dark blue shadows, sharp angular shapes, high contrast, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat dark grey background",
+    "maps": "night-time city map seen from above, dark blue blocks, glowing magenta and cyan lines, high contrast, clear readable shapes",
+    "models": "cyberpunk game asset, sharp angular shapes, dark metal and scuffed plastic, magenta and cyan accents, even neutral light, no cast shadow, no text, no logo"
+  },
+  "retro-pixel": {
+    "title": "Retro pixel art",
+    "world": "a retro game in the spirit of 16-bit consoles",
+    "image": "16-bit pixel art, large visible square pixels, small limited palette, dark one-pixel outlines, simple dithered shading, no blur, no text, no logo",
+    "figures": "side view, full body in frame, limbs separate from the body, plain flat single-colour background",
+    "maps": "16-bit pixel art overworld map, large visible square pixels, small limited palette, simple repeated terrain, clear readable shapes",
+    "models": "blocky voxel game asset, built from small cubes, small limited palette, flat matt colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "anime": {
+    "title": "Anime",
+    "world": "a story-driven adventure game in the style of an animated series",
+    "image": "anime illustration, clean thin line work, flat cel shading with crisp shadow edges, vivid colours, soft bright light, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat light grey background",
+    "maps": "anime adventure map, clean thin line work, flat cel shading, vivid greens and blues, clear readable shapes",
+    "models": "anime-style game asset, clean simplified shapes, flat cel-shaded colours, smooth matt materials, even neutral light, no outlines, no cast shadow, no text, no logo"
+  },
+  "storybook-watercolour": {
+    "title": "Storybook watercolour",
+    "world": "an illustrated storybook for children",
+    "image": "watercolour storybook illustration, soft pigment edges, visible paper grain, loose pencil lines, gentle muted colours, warm quiet light, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain white paper background",
+    "maps": "watercolour storybook map on white paper, soft pigment edges, loose pencil lines, gentle muted colours, clear readable shapes",
+    "models": "storybook toy figure, simple rounded shapes, hand-painted wood and felt, gentle muted colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "low-poly": {
+    "title": "Low poly",
+    "world": "a stylised low-poly game with simple, clean shapes",
+    "image": "low-poly 3D render, flat shaded triangular facets, simple geometric shapes, clean limited colours, soft even light, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat light grey background",
+    "maps": "low-poly 3D terrain map, flat shaded triangular facets, clean limited colours, soft even light, clear readable shapes",
+    "models": "low-poly game asset, flat shaded triangular facets, simple geometric shapes, clean limited colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "flat-vector": {
+    "title": "Flat vector, for apps and websites",
+    "world": "clear, friendly illustrations for apps, websites and presentations",
+    "image": "flat vector illustration, simple geometric shapes, solid colours, limited modern palette of blue, coral and off-white, no outlines, no texture, generous empty space, no text, no logo",
+    "figures": "simple front three-quarter view, full body in frame, limbs separate from the body, plain white background",
+    "maps": "flat vector map, simple geometric shapes, solid pale colours, no texture, clear readable shapes",
+    "models": "simple clay-like 3D icon, smooth rounded shapes, solid matt colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "realistic-photo": {
+    "title": "Realistic photo",
+    "world": "realistic pictures for presentations, products and articles",
+    "image": "realistic photograph, natural light, true colours, fine surface detail, shallow depth of field, no text, no logo",
+    "figures": "eye-level view, full body in frame, plain light grey studio background",
+    "maps": "realistic aerial photograph of terrain from directly above, natural light, true colours, clear readable shapes",
+    "models": "realistic object, true-to-life proportions, natural materials with fine surface detail, even neutral light, no cast shadow, no text, no logo"
+  }
+}

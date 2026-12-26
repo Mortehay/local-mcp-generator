@@ -12,10 +12,11 @@ import { type Firewall, FirewallRequest } from "./firewall.js";
 import { type Access, LISTS, type ListName, parseEntry } from "./access.js";
 import type { Config } from "./config.js";
 import { currentClient, requestClient, requestSource, requestUser, type Source } from "./client.js";
+import { ConceptInput, ConceptRefused } from "./concepts.js";
 import { type Forge, type Page, UserError } from "./forge.js";
 import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
-import { ExpandRequest, LoreRequest } from "./imagine.js";
+import { ConceptRequest, ExpandRequest, LoreRequest } from "./imagine.js";
 import { LlmUnavailable } from "./llm.js";
 import { LoreEntryInput, LoreNotFound } from "./lore.js";
 import { DIRECTIONS, SPRITE_ACTIONS } from "./sprite-actions.js";
@@ -61,7 +62,7 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
 
 function statusFor(e: unknown): [number, string] {
   if (e instanceof z.ZodError) return [400, e.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")];
-  if (e instanceof UserError) return [400, e.message];
+  if (e instanceof UserError || e instanceof ConceptRefused) return [400, e.message];
   if (e instanceof AdminRefused) return [e.status, e.message];
   if (e instanceof NotFound || e instanceof LoreNotFound) return [404, e.message];
   if (e instanceof SpriteNotFound) return [404, e.message];
@@ -277,6 +278,31 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
           Object.entries(body.modes).map(([k, v]) => `${k}: ${v}`).join(", "));
       } else if (req.method !== "GET") return send(res, 404, "Not found.");
       return send(res, 200, await firewall.view());
+    }
+    if (a === "admin" && b === "concepts") {
+      requireAdmin(req);
+      const { concepts } = forge.engine;
+      const view = (selected?: string) => send(res, 200, { ...concepts.view(), selected });
+      if (!c && req.method === "GET") return view();
+      if (!c && req.method === "POST") {
+        const input = ConceptInput.parse(await json());
+        return view((await forge.actions.record("create concept", input.title, () => concepts.create(input))).id);
+      }
+      if (c === "draft" && !d && req.method === "POST") return send(res, 200, await forge.draftConcept(ConceptRequest.parse(await json())));
+      if (c && d === "use" && req.method === "POST") {
+        await forge.actions.record("use concept", c, () => concepts.use(c));
+        return view(c);
+      }
+      if (c && !d && req.method === "PUT") {
+        const input = ConceptInput.parse(await json());
+        await forge.actions.record("change concept", c, () => concepts.save(c, input));
+        return view(c);
+      }
+      if (c && !d && req.method === "DELETE") {
+        await forge.actions.record("remove own concept", c, () => concepts.remove(c));
+        return view(c);
+      }
+      return send(res, 404, "Not found.");
     }
     if (a === "admin" && b === "check-rules" && !c) {
       requireAdmin(req);
