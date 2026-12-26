@@ -278,7 +278,7 @@ The same request with the same seed gives the same result. A new version never r
 | Step | Guide |
 |---|---|
 | 1. Set up ComfyUI and download the models | [docs/comfyui-setup.md](docs/comfyui-setup.md) |
-| 2. Create the token and start the service | `make token`, then `make forge-up` |
+| 2. Create the settings file and start the service | `cp .env.example .env`, then `make token`, fill in the rest as [.env.example](.env.example) explains, then `make forge-up` |
 | 3. Connect the game computer | [docs/mcp-connect.md](docs/mcp-connect.md) |
 | 4. Back up | [docs/backup.md](docs/backup.md) |
 
@@ -339,6 +339,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | [workflows/](workflows/) | ComfyUI workflows the service fills in | yes |
 | [config/](config/) | House style texts, the model list with licences, and [config/llm-models.ini](config/llm-models.ini) for the text models | yes |
 | [docker/](docker/), [docker-compose.yml](docker-compose.yml) | Container definitions | yes |
+| [.env.example](.env.example) | Every setting explained, to copy to `.env` | yes |
 | `.env` | Token, addresses, Hugging Face token | **no**, secret |
 | `data/forge/library/` | Every asset version: `{type}/{name}/v001/…` | no |
 | `data/forge/jobs/` | Every job's state, progress and versions, one file per job | no |

@@ -32,7 +32,7 @@ make models-image                    # or one group at a time: models-music, mod
 ```
 
 The download script, [scripts/fetch-models.sh](../scripts/fetch-models.sh):
-- reads `HF_TOKEN` from [.env](../.env) and never prints it;
+- reads `HF_TOKEN` from `.env` and never prints it ([.env.example](../.env.example) says how to create both);
 - resumes broken downloads;
 - skips files it already has;
 - checks every file's SHA-256 against Hugging Face, and stops if one doesn't match.
