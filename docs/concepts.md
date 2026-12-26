@@ -17,7 +17,7 @@ The presets:
 | Preset | Name for Claude | Good for |
 |---|---|---|
 | Blank | `blank` | No style: only your own prompt |
-| Forge & Fender | `forge-and-fender` | The dark-fantasy garage game this service was first built for |
+| Forge & Fender | `forge-and-fender` | Dark fantasy with ink lines, brass and glowing runes |
 | Cosy cartoon | `cosy-cartoon` | Friendly games for all ages |
 | Space science fiction | `space-science-fiction` | Realistic ships, stations and crews |
 | Neon city | `neon-city` | Cyberpunk |

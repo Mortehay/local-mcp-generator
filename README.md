@@ -2,13 +2,19 @@
 
 # Forge Assets
 
-A local service that makes pictures, 3D models and sound for games and other projects. Each project can have its own style, called a [concept](docs/concepts.md). It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
+A local service that makes pictures, 3D models and sound for games and other projects. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
+
+**It isn't tied to one game or style.** Its pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and the look of its pictures, characters, maps and 3D models. Start from Blank or one of ten presets, then change it in either place:
+- **In the Admin tab:** choose, edit or add concepts, or let a text model write one from a sentence. It works at once.
+- **In a JSON file:** edit the presets in [config/concepts.json](config/concepts.json), then run `make forge-restart`. A preset you have changed in the Admin tab keeps your version until you put it back.
+
+The guide is [docs/concepts.md](docs/concepts.md).
 
 Everything runs in Docker. Nothing is installed on the host apart from Docker and the NVIDIA container toolkit.
 
 ## Examples
 
-All made by this service on the RTX 3060. Apart from the first two sections, they use the Forge & Fender concept, for the game *Forge & Fender: Dark Realm Car Service*. The pictures under Images are versions the owner approved, shown at 256 px; the originals are 1024 px.
+All made by this service on the RTX 3060. The first two sections show different concepts; the rest use the dark-fantasy preset. The pictures under Images are versions the owner approved, shown at 256 px; the originals are 1024 px.
 
 ### One prompt, eleven styles
 
