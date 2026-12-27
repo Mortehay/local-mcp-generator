@@ -7,7 +7,7 @@
 | **The asset library** | `data/forge/library/` | about 0.4 GB | You can't. Same request and seed gives the same file, but only with the same models and ComfyUI version, and your review decisions are lost. **Back this up.** |
 | **The sprites** | `data/forge/sprites/` | about 15 MB per animation | You can't get the same approvals and frames back. **Back this up** with the library. |
 | **The lore** | `data/forge/lore/` | tiny | You can't: it's your writing and the lore model's. **Back this up** with the library. Its `history/` folder keeps older texts. |
-| **`.env`** | project root | tiny | Partly. `make token` makes a new token, and then the game computer needs the new one. The Hugging Face token has to be copied again from your account. |
+| **`.env`** | project root | tiny | Partly. `make token` makes a new token, and then your other computers need the new one. The Hugging Face token has to be copied again from your account. |
 | **Your concepts** | in `data/postgres/`; `make concepts-backup` copies them to `data/forge/concepts.sql` | tiny | The presets come back by themselves. Your own concepts and changed presets don't: **back this up**. See [concepts.md](concepts.md). |
 | The code, workflows and concept presets | the git repository | small | From git. Commit your changes, and push the repo to a private remote if you want a copy off this computer. |
 | Job history | `data/forge/jobs/` | tiny | Only history. Safe to skip. |
@@ -64,7 +64,7 @@ rsync -a --info=progress2 data/comfyui/models/ /media/backup/forge-assets/models
 6. Build and start: `make comfy-build forge-build forge-up`.
 7. Put your concepts back: `cp /media/backup/forge-assets/concepts.sql data/forge/`, then `make concepts-restore forge-restart`.
 8. Check: `make comfy-check`, then open the web page (`make forge-url`) and look at the Library tab.
-9. If the token changed, run the connect step again on the game computer; see [mcp-connect.md](mcp-connect.md).
+9. If the token changed, run the connect step again on your other computers; see [mcp-connect.md](mcp-connect.md).
 10. If the asset computer's address changed, update `FORGE_HOST` in `.env` and the firewall rule; see [mcp-connect.md](mcp-connect.md).
 
 Files restored by `rsync` or `tar` keep your user as their owner. If `make dirs` says part of `data/` isn't yours, fix it once with `sudo chown -R $(id -u):$(id -g) data`.

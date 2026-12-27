@@ -1,6 +1,6 @@
 # What to ask Claude: prompt examples
 
-Things you can type in Claude Code on the game computer once `forge-assets` is connected ([how to connect](mcp-connect.md)). Copy one and change the names and details.
+Things you can type in Claude Code on any connected computer once `forge-assets` is connected ([how to connect](mcp-connect.md)). Copy one and change the names and details.
 
 - [Before you start](#before-you-start)
 - [Images](#images)
@@ -53,7 +53,7 @@ A reference keeps a character or style the same in a new picture. Use up to 4, f
 
 > Upload ./sketches/teo.png to forge-assets as the reference teo-sketch, then use it to generate a character named teo.
 
-Uploading and downloading use plain web requests, so Claude needs the token in the `FORGE_TOKEN` variable on the game computer ([option C in the guide](mcp-connect.md#3-add-the-service-to-claude-code-game-computer)). PNG, WebP and JPEG work, up to 20 MB.
+Uploading and downloading use plain web requests, so Claude needs the token in the `FORGE_TOKEN` variable on the computer it runs on ([option C in the guide](mcp-connect.md#3-add-the-service-to-claude-code-other-computer)). PNG, WebP and JPEG work, up to 20 MB.
 
 ## Maps
 

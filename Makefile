@@ -137,10 +137,10 @@ firewall-uninstall: ## Remove that helper; ufw keeps its current rules (asks for
 firewall-log: ## Show what the firewall helper did last
 	@cat data/forge/firewall-status.json 2>/dev/null || echo "The helper hasn't run. Install it with make firewall-install."
 	@journalctl -u forge-firewall.service -n 20 --no-pager 2>/dev/null || true
-mcp-command: ## Print the `claude mcp add` command for the game computer (shows the token on screen)
+mcp-command: ## Print the `claude mcp add` command for another computer (shows the token on screen)
 	@h=$$(grep -E '^FORGE_HOST=' .env | cut -d= -f2); p=$$(grep -E '^FORGE_PORT=' .env | cut -d= -f2); p=$${p:-8765}; \
 	t=$$(grep -E '^FORGE_TOKEN=' .env | cut -d= -f2); [ -n "$$t" ] || { echo "No FORGE_TOKEN in .env. Run: make token"; exit 1; }; \
-	echo "Run this on the game computer. It contains the token: don't paste it into chats, tickets or screenshots."; echo; \
+	echo "Run this on the other computer. It contains the token: don't paste it into chats, tickets or screenshots."; echo; \
 	echo "claude mcp add --transport http forge-assets http://$$h:$$p/mcp --header \"Authorization: Bearer $$t\""
 
 concepts-backup: ## Save your concepts to data/forge/concepts.sql

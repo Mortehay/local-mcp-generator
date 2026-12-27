@@ -1,6 +1,6 @@
-# Connecting the game computer to Forge Assets
+# Connecting another computer to Forge Assets
 
-Forge Assets runs on the **asset computer** (`FORGE_HOST`, now `192.168.0.217`). The **game computer** (now `192.168.0.247`) reaches it over the home network.
+Forge Assets runs on the **asset computer** (`FORGE_HOST`, now `192.168.0.217`). The **other computer** is the one you work on with Claude Code (now `192.168.0.247`). It reaches the service over the home network. To connect several, repeat the steps for each.
 
 All `make` commands run on the asset computer, from the project root.
 
@@ -21,11 +21,11 @@ Keep it secret. Anyone on your network with the token can generate and download 
 **To change the token:**
 1. Delete the `FORGE_TOKEN=` line from `.env`.
 2. Run `make token`, then `make forge-restart`.
-3. Run the `claude mcp add` step again on the game computer.
+3. Run the `claude mcp add` step again on the other computer.
 
 The old token stops working at once.
 
-## 2. Open the port for the game computer (asset computer)
+## 2. Open the port for the other computer (asset computer)
 
 **Is the firewall on?** Check with `make firewall-status`. When it's off, there is nothing to open, though the service still checks addresses itself.
 
@@ -65,7 +65,7 @@ Never open port 8188. ComfyUI has no login and listens on `127.0.0.1` only.
 
 Reserve `192.168.0.217` for the asset computer in your router, so it doesn't change. If it does change, update `FORGE_HOST` in `.env` and run `make forge-restart`.
 
-## 3. Add the service to Claude Code (game computer)
+## 3. Add the service to Claude Code (other computer)
 
 **Option A:** on the asset computer, run:
 
@@ -73,18 +73,18 @@ Reserve `192.168.0.217` for the asset computer in your router, so it doesn't cha
 make mcp-command
 ```
 
-It prints the full command with the address and token filled in. Copy it to the game computer by hand or over SSH, and run it there. The token appears on screen, so clear the terminal afterwards if others can see it.
+It prints the full command with the address and token filled in. Copy it to the other computer by hand or over SSH, and run it there. The token appears on screen, so clear the terminal afterwards if others can see it.
 
-**Option B:** type it yourself on the game computer, replacing `<FORGE_TOKEN>` with the value from step 1:
+**Option B:** type it yourself on the other computer, replacing `<FORGE_TOKEN>` with the value from step 1:
 
 ```bash
 claude mcp add --transport http forge-assets http://192.168.0.217:8765/mcp \
   --header "Authorization: Bearer <FORGE_TOKEN>"
 ```
 
-**Option C: a `.mcp.json` file in the game's project.** Use this when you want the server set up for everyone who opens the game repository in Claude Code, or just want it in a file instead of a command.
+**Option C: a `.mcp.json` file in your project.** Use this when you want the server set up for everyone who opens the project's repository in Claude Code, or just want it in a file instead of a command.
 
-Create `.mcp.json` in the root of the game project on the game computer:
+Create `.mcp.json` in the root of your project on the other computer:
 
 ```json
 {
@@ -100,13 +100,13 @@ Create `.mcp.json` in the root of the game project on the game computer:
 }
 ```
 
-**The token is not in the file.** Claude Code replaces `${FORGE_TOKEN}` with the environment variable of the same name when it starts. So `.mcp.json` can be committed to the game's repository safely. Set the variable on the game computer, for example in `~/.bashrc` or `~/.zshrc`:
+**The token is not in the file.** Claude Code replaces `${FORGE_TOKEN}` with the environment variable of the same name when it starts. So `.mcp.json` can be committed to the project's repository safely. Set the variable on the other computer, for example in `~/.bashrc` or `~/.zshrc`:
 
 ```bash
 export FORGE_TOKEN='paste the value from FORGE_TOKEN= in .env on the asset computer'
 ```
 
-Then open a new terminal, so the variable is loaded, and start Claude Code in the game project. Claude Code asks once whether to trust servers from a project's `.mcp.json`; answer yes for `forge-assets`.
+Then open a new terminal, so the variable is loaded, and start Claude Code in your project. Claude Code asks once whether to trust servers from a project's `.mcp.json`; answer yes for `forge-assets`.
 
 Never write the real token into `.mcp.json`. If you did, and committed it, change the token as described in step 1.
 
@@ -123,17 +123,17 @@ The same parts appear in `.mcp.json` as `type`, the `mcpServers` key, `url` and 
 
 Which option to use:
 
-| Option | Stored where | Shared with the game repository |
+| Option | Stored where | Shared with the project's repository |
 |---|---|---|
-| A or B (`claude mcp add`) | your Claude Code settings on the game computer, current project only | no |
+| A or B (`claude mcp add`) | your Claude Code settings on the other computer, current project only | no |
 | A or B with `--scope user` | your Claude Code settings, all projects | no |
-| C (`.mcp.json`) | the game project's root folder | yes, without the token |
+| C (`.mcp.json`) | your project's root folder | yes, without the token |
 
 **Check it:**
-1. In Claude Code on the game computer, run `/mcp`. `forge-assets` should be listed as connected.
+1. In Claude Code on the other computer, run `/mcp`. `forge-assets` should be listed as connected.
 2. Ask: *"Call service_status on forge-assets."* It should report ComfyUI running and the RTX 3060.
 3. Ask for an image, for example: *"Generate a creature named rivet-beetle: a dog-sized beetle built from riveted brass plates, facing left, transparent background. Show me the preview when it's done."*
-4. For more varied results from a short idea, ask for *"two versions with imagine on"*, or ask Claude to call `expand_prompt` first and show you the long prompts. To keep the game's world in one place, ask it to store lore with `lore_write`, or to write new lore with `lore_imagine`.
+4. For more varied results from a short idea, ask for *"two versions with imagine on"*, or ask Claude to call `expand_prompt` first and show you the long prompts. To keep your project's world in one place, ask it to store lore with `lore_write`, or to write new lore with `lore_imagine`.
 5. For animated sprites, ask for *"a sprite set from grimli@v001, walking south-east"*. Claude draws the view first and waits for you to approve it, then animates it.
 
 More things to ask, for every part of the service: [prompt examples](prompt-examples.md).
@@ -144,7 +144,7 @@ More things to ask, for every part of the service: [prompt examples](prompt-exam
 |---|---|
 | Connection refused or timed out | The firewall blocks the port: on the asset computer, open it in the web page's Admin tab, Firewall section, or with step 2 if the helper isn't installed. Or the service is stopped (`make forge-up`) |
 | `401` | Wrong token, or extra spaces or quotes around it |
-| `403` | The game computer's address isn't allowed: add it in the Admin tab under "Let in a computer", or in `MCP_RECEIVERS`. Or its address changed. The error message names the address the service saw |
+| `403` | The other computer's address isn't allowed: add it in the Admin tab under "Let in a computer", or in `MCP_RECEIVERS`. Or its address changed. The error message names the address the service saw |
 | "ComfyUI is not running" | Run `make comfy-up` on the asset computer |
 | "The text model server is not running" | Run `make forge-up` on the asset computer; `make llm-status` shows it |
 | "The text model is busy" | A lore job or another long prompt is using it; try again in a few minutes |
@@ -155,7 +155,7 @@ Run `make forge-logs` on the asset computer to see each request with its address
 
 ## 4. The web page
 
-Open `http://192.168.0.217:8765/ui/` on the asset computer or the game computer, and paste the token. `make forge-url` prints the address.
+Open `http://192.168.0.217:8765/ui/` on the asset computer or the other computer, and paste the token. `make forge-url` prints the address.
 
 **To open the page from another device,** such as a laptop or phone, without giving it MCP:
 1. In the Admin tab, add its address or name to "Web page only".
@@ -179,7 +179,7 @@ Give each device a fixed address in your router, or add it by computer name. If 
 - **Actions:** everything that made or changed something, and where it came from.
 - **History:** every job, from you or the assistant, with its state, errors and thumbnails.
 - **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject. The automatic check says on each version what it found and why; you can filter by it. Actions, History and Library have a search box and show 30 rows a page; you can choose another number below the list.
-- **Lore:** the game's world, one entry each: write and edit entries, or let the big text model imagine a new one that fits.
+- **Lore:** your project's world, one entry each: write and edit entries, or let the big text model imagine a new one that fits.
 - **Usage:** card time, runs, model loads and output, per model, per computer and per day, and the tokens the text models read and wrote. It also explains what each model is used for, and what else it could do.
 - **Settings:** the [concept](concepts.md), or style, that everything is made in. It counts for everyone, and needs no admin password.
 - **Admin:** who may use the service, and the rules of the automatic check; see below.
