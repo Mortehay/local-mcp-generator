@@ -7,7 +7,7 @@ import type { Engine } from "./engine.js";
 import { cleanAlpha } from "./image.js";
 import type { JobContext } from "./jobs.js";
 import type { Llm } from "./llm.js";
-import { ACTION_TEXT, clipPrompt, FRONT_PROMPT, MIRRORED, posePrompt, vehiclePrompt, viewPrompt } from "./sprite-actions.js";
+import { ACTION_TEXT, actionText, actionTitle, cellKey, clipPrompt, FRONT_PROMPT, MIRRORED, posePrompt, vehiclePrompt, viewPrompt } from "./sprite-actions.js";
 import { CANVAS, Motion, standScale, startPicture, unturned } from "./sprite-frames.js";
 import { approved, isVehicle, pickFrames, SpriteAnimate, SpriteRefused, type Sprites, SpriteViews } from "./sprites.js";
 import { fill, type Graph, loadWorkflow, modelFiles } from "./workflows.js";
@@ -125,7 +125,7 @@ async function makeReversed(ctx: JobContext, sprites: Sprites, r: SpriteAnimate)
 async function makeClips(ctx: JobContext, engine: Engine, sprites: Sprites, r: SpriteAnimate): Promise<void> {
   const base = await loadWorkflow(engine.config.workflowsDir, CLIP_WORKFLOW);
   await ctx.setState("running", "checking the model files (a few minutes the first time)");
-  const act = ACTION_TEXT[r.action];
+  const act = actionText(r), key = cellKey(r);
   if (act.stays) delete base.graph.cond!.inputs.end_image;
   const models = await engine.models(base.graph);
 
@@ -170,17 +170,17 @@ async function makeClips(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
   for (const direction of r.directions) {
     for (let i = 0; i < r.count; i++) {
       const version = await ctx.step(`clip ${direction} ${i + 1}`, async (signal) => {
-        const label = `${ACTION_TEXT[r.action].title.toLowerCase()} ${direction}, ${i + 1} of ${r.count}`;
+        const label = `${actionTitle(r).toLowerCase()} ${direction}, ${i + 1} of ${r.count}`;
         await engine.useGroup("animate");
         const { set, view, standing } = await approvedView(direction);
         const pose = poses.get(`${direction}-${i}`);
         const image = pose?.image ?? await engine.comfy.upload(`forge-${ctx.job.id}-${direction}.png`, standing);
-        const prompt = clipPrompt(set.description, r.action, direction, r.detail);
+        const prompt = clipPrompt(set.description, r, direction, r.detail);
         const attempt = async (seed: number) => {
           const clip = await generate(fill(structuredClone(base.graph), {
             "load.image": image, "prompt.text": prompt, "s1.noise_seed": seed, "save.filename_prefix": `forge/${ctx.job.id}/${direction}-${i}-${seed}`,
           }), signal);
-          return { clip, seed, pick: pickFrames(await Motion.of(clip), r.action, r.frames) };
+          return { clip, seed, pick: pickFrames(await Motion.of(clip), r, r.frames) };
         };
         await ctx.setState("running", `animating ${label}`);
         let best = await attempt(r.seed! + i);
@@ -191,11 +191,11 @@ async function makeClips(ctx: JobContext, engine: Engine, sprites: Sprites, r: S
         }
         await ctx.setState("processing", `cutting ${label} into frames`);
         const clip = await Promise.all(best.clip.map(cleanAlpha));
-        return sprites.addCell(r.name, r.action, direction, clip, best.pick, { prompt, detail: r.detail, seed: best.seed, models, jobId: ctx.job.id, view: pose?.view ?? view.version });
+        return sprites.addCell(r.name, key, direction, clip, best.pick, { prompt, detail: r.detail, loop: r.loop || undefined, stays: r.stays || undefined, seed: best.seed, models, jobId: ctx.job.id, view: pose?.view ?? view.version });
       });
-      made.push(`${r.action} ${direction} ${version}`);
+      made.push(`${key} ${direction} ${version}`);
       await ctx.setResult({ sprite: r.name, made: [...made] });
-      await ctx.progress(++n, `made ${r.action} ${direction} ${version}`);
+      await ctx.progress(++n, `made ${key} ${direction} ${version}`);
     }
   }
 }

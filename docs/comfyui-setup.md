@@ -39,6 +39,18 @@ The download script, [scripts/fetch-models.sh](../scripts/fetch-models.sh):
 
 You can run it again at any time.
 
+Three groups are left out of a plain `make models`, and have their own commands: `make models-turn` and `make models-animate` for sprites, `make models-3d` for 3D models.
+
+**Speech** also needs its own server, because Qwen3-TTS doesn't run in ComfyUI:
+
+```bash
+make models-voice   # Qwen3-TTS VoiceDesign and Base, Apache 2.0, 8.4 GB
+make tts-build      # once: builds the server
+make tts-up         # starts it; it listens only on this computer, port 8092
+```
+
+It holds no card memory until the first speech job, and gives the memory back when another kind of job needs the card.
+
 | Group | Model | Licence | Download |
 |---|---|---|---|
 | `image` | FLUX.2 klein 4B fp8 + Qwen3 4B encoder + FLUX.2 VAE | Apache 2.0 | 12.45 GB |

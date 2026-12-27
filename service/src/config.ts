@@ -14,6 +14,8 @@ export interface Config {
   comfyUrl: string;
   /** The llama.cpp router with the text models. */
   llmUrl: string;
+  /** The Qwen3-TTS server. */
+  ttsUrl: string;
   databaseUrl: string;
   queuePollMs: number;
   dataDir: string;
@@ -61,6 +63,7 @@ const EnvSchema = z.object({
   WEB_RECEIVERS: ipList.default([]),
   COMFY_URL: z.url().default("http://127.0.0.1:8188"),
   LLM_URL: z.url().default("http://127.0.0.1:8090"),
+  TTS_URL: z.url().default("http://127.0.0.1:8092"),
   FORGE_DATABASE_URL: z.string({ error: "FORGE_DATABASE_URL is missing: the job queue needs its Postgres database." })
     .regex(/^postgres(ql)?:\/\/[^:]+:[^@]+@/, "FORGE_DATABASE_URL must be postgresql://user:password@host:port/database. Run `make token` for the password."),
   FORGE_QUEUE_POLL_MS: z.coerce.number().int().min(50).max(10_000).default(500),
@@ -88,6 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webReceivers: e.WEB_RECEIVERS,
     comfyUrl: e.COMFY_URL.replace(/\/$/, ""),
     llmUrl: e.LLM_URL.replace(/\/$/, ""),
+    ttsUrl: e.TTS_URL.replace(/\/$/, ""),
     databaseUrl: e.FORGE_DATABASE_URL,
     queuePollMs: e.FORGE_QUEUE_POLL_MS,
     dataDir: path.resolve(e.FORGE_DATA),

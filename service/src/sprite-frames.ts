@@ -162,6 +162,16 @@ export function pickLoop(m: Motion, count: number, pace: number): Pick {
   };
 }
 
+/** Frames spread evenly over a clip that ends on the picture it started from; the last frame equals the first and is left out. */
+export function pickWhole(m: Motion, count: number): Pick {
+  const last = m.length - 1, steps = m.steps(), step = steps.reduce((a, b) => a + b, 0) / steps.length;
+  return {
+    frames: Array.from({ length: count }, (_, k) => Math.round((k * last) / count)),
+    frameMs: Math.round(((last / FPS) * 1000) / count),
+    seam: step > 0 ? Math.round((m.between(0, last) / step) * 100) / 100 : 0,
+  };
+}
+
 /** Whether the character touches the edge of any of these pictures, so part of it is probably missing. */
 export async function touchesEdge(frames: Buffer[]): Promise<boolean> {
   for (const f of frames) {

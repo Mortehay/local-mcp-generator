@@ -7,9 +7,9 @@ import type { Engine } from "./engine.js";
 import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import type { JobContext } from "./jobs.js";
 import type { AssetRecord, Library } from "./library.js";
-import { Name, ReferenceId } from "./names.js";
+import { clientRefField, Name, ReferenceId } from "./names.js";
 import type { References } from "./references.js";
-import { addReferences, fill, loadWorkflow, type Graph } from "./workflows.js";
+import { addCutout, addReferences, fill, loadWorkflow, type Graph } from "./workflows.js";
 
 export const IMAGE_KINDS = ["character", "creature", "prop", "vehicle", "icon", "background", "story-panel", "portrait"] as const;
 const FIGURE_KINDS = new Set(["character", "creature"]);
@@ -32,6 +32,7 @@ export const ImageRequest = z.object({
   useHouseStyle: z.boolean().default(true).describe("Add the style texts of the concept"),
   ...conceptField,
   ...imagineFields,
+  ...clientRefField,
 });
 export type ImageRequest = z.infer<typeof ImageRequest>;
 
@@ -100,9 +101,10 @@ export function imageRunner(engine: Engine, library: Library, refs: References, 
 
     await engine.useGroup("image");
     const original = (i: number) => path.join(ctx.workDir, `${i}-original.png`);
+    const cutout = (i: number) => path.join(ctx.workDir, `${i}-cutout.png`);
     const sentGraph = (i: number) => path.join(ctx.workDir, `${i}-workflow.json`);
 
-    // Leaves the picture and the graph sent in the work folder; returns the seconds it took.
+    // Leaves the picture, its cutout when asked for, and the graph sent in the work folder; returns the seconds it took.
     const generate = (i: number) => ctx.step(`generate ${i + 1}`, async (signal) => {
       const started = Date.now();
       await ctx.setState("running", `generating ${i + 1} of ${r.count}`);
@@ -114,30 +116,23 @@ export function imageRunner(engine: Engine, library: Library, refs: References, 
         "save.filename_prefix": `forge/${ctx.job.id}/${i}`,
       });
       if (fragment) addReferences(graph, fragment.graph, uploaded);
+      if (rmbg) fill(addCutout(graph, rmbg.graph), { "cut_save.filename_prefix": `forge/${ctx.job.id}/${i}-cut` });
       const { promptId, files } = await engine.run(graph, ctx.job.id, signal);
-      const out = files[0];
+      const cut = files.find((f) => f.filename.includes(`${i}-cut`)), out = files.find((f) => f !== cut);
       if (!out) throw new Error("ComfyUI finished but returned no image.");
+      if (rmbg && !cut) throw new Error("Background removal returned no image.");
       await fs.writeFile(original(i), await engine.take(out, promptId));
+      if (cut) await fs.writeFile(cutout(i), await engine.take(cut, promptId));
       await fs.writeFile(sentGraph(i), JSON.stringify(graph, null, 2));
       return (Date.now() - started) / 1000;
     });
 
-    const finish = (i: number, generateSeconds: number) => ctx.step(`version ${i + 1}`, async (signal) => {
+    const finish = (i: number, generateSeconds: number) => ctx.step(`version ${i + 1}`, async () => {
       const started = Date.now();
       const png = await fs.readFile(original(i));
       const graph = JSON.parse(await fs.readFile(sentGraph(i), "utf8")) as Graph;
       await ctx.setState("processing", `finishing ${i + 1} of ${r.count}`);
-      let cutout: { png: Buffer; graph: Graph } | undefined;
-      if (rmbg) {
-        await ctx.setState("processing", `removing background ${i + 1} of ${r.count}`);
-        const name = await engine.comfy.upload(`forge-${ctx.job.id}-${i}.png`, png);
-        const g = fill(structuredClone(rmbg.graph), { "load.image": name, "save.filename_prefix": `forge/${ctx.job.id}/${i}-rmbg` });
-        const res = await engine.run(g, ctx.job.id, signal);
-        engine.imageModelDisplaced();
-        const cut = res.files[0];
-        if (!cut) throw new Error("Background removal returned no image.");
-        cutout = { png: await cleanCutout(await engine.take(cut, res.promptId)), graph: g };
-      }
+      const transparent = rmbg && await cleanCutout(await fs.readFile(cutout(i)));
 
       const { version, dir } = await library.newVersion("image", r.name);
       const written = ["original.png", "final.webp", "workflow.json"];
@@ -145,13 +140,10 @@ export function imageRunner(engine: Engine, library: Library, refs: References, 
       await sharp(png).webp({ quality: 90 }).toFile(path.join(dir, "final.webp"));
       await fs.writeFile(path.join(dir, "workflow.json"), JSON.stringify(graph, null, 2));
       const models = await engine.models(graph);
-      const workflowFiles = [base, ...(fragment ? [fragment] : [])];
-      if (cutout && rmbg) {
-        await fs.writeFile(path.join(dir, "transparent.png"), cutout.png);
-        await fs.writeFile(path.join(dir, "workflow-rmbg.json"), JSON.stringify(cutout.graph, null, 2));
-        written.push("transparent.png", "workflow-rmbg.json");
-        models.push(...(await engine.models(cutout.graph)));
-        workflowFiles.push(rmbg);
+      const workflowFiles = [base, fragment, rmbg].filter((w) => w !== undefined);
+      if (transparent) {
+        await fs.writeFile(path.join(dir, "transparent.png"), transparent);
+        written.push("transparent.png");
       }
 
       const record: AssetRecord = {
@@ -170,19 +162,9 @@ export function imageRunner(engine: Engine, library: Library, refs: References, 
       await library.writeRecord(dir, record);
       return `${r.name}@${version}`;
     });
-    const keep = async (i: number, label: string) => {
-      await ctx.addVersion(label);
+    for (let i = 0; i < r.count; i++) {
+      await ctx.addVersion(await finish(i, await generate(i)));
       await ctx.progress(i + 1, `finished ${i + 1} of ${r.count}`);
-    };
-
-    // Background removal pushes the image model off the card, so a transparent job makes
-    // every picture first and removes the backgrounds afterwards: one model swap, not one per version.
-    if (rmbg) {
-      const seconds: number[] = [];
-      for (let i = 0; i < r.count; i++) seconds.push(await generate(i));
-      for (let i = 0; i < r.count; i++) await keep(i, await finish(i, seconds[i]!));
-    } else {
-      for (let i = 0; i < r.count; i++) await keep(i, await finish(i, await generate(i)));
     }
   };
 }

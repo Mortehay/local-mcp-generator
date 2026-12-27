@@ -18,10 +18,13 @@ import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
 import { ConceptRequest, ExpandRequest, LoreRequest } from "./imagine.js";
 import { LlmUnavailable } from "./llm.js";
+import { RefReused } from "./jobs.js";
 import { LoreEntryInput, LoreNotFound } from "./lore.js";
 import { DIRECTIONS, SPRITE_ACTIONS } from "./sprite-actions.js";
 import { SpriteAnimate, SpriteCreate, SpriteNotFound, SpriteRefused, SpriteReframe, SpriteReview, SpriteViews } from "./sprites.js";
 import { LeaseRequest } from "./lease.js";
+import { MixRequest } from "./mix.js";
+import { SpeechRequest } from "./speech.js";
 import { MapRequest } from "./map.js";
 import { ModelRequest } from "./model.js";
 import { PrintHeight } from "./print.js";
@@ -35,7 +38,7 @@ import { createMcpServer } from "./tools.js";
 
 const MIME: Record<string, string> = {
   ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".json": "application/json",
-  ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4", ".glb": "model/gltf-binary",
+  ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav", ".glb": "model/gltf-binary",
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
 };
 
@@ -66,7 +69,7 @@ function statusFor(e: unknown): [number, string] {
   if (e instanceof AdminRefused) return [e.status, e.message];
   if (e instanceof NotFound || e instanceof LoreNotFound) return [404, e.message];
   if (e instanceof SpriteNotFound) return [404, e.message];
-  if (e instanceof SpriteRefused) return [409, e.message];
+  if (e instanceof SpriteRefused || e instanceof RefReused) return [409, e.message];
   if (e instanceof LlmUnavailable) return [503, e.message];
   if (e instanceof NameTaken || e instanceof ReferenceConflict) return [409, e.message];
   if (e instanceof BadImage) return [415, e.message];
@@ -205,7 +208,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     return send(res, 404, "Not found.");
   };
 
-  const DIRECTION = DIRECTIONS.join("|"), ACTION = SPRITE_ACTIONS.join("|");
+  const DIRECTION = DIRECTIONS.join("|"), ACTION = `${SPRITE_ACTIONS.join("|")}|do-something\\.[a-z0-9]+(?:-[a-z0-9]+)*`;
   const SPRITE_FILE = new RegExp(`^(views/(${DIRECTION})/v\\d{3}\\.png|cells/(${ACTION})/(${DIRECTION})/v\\d{3}/(preview\\.webp|strip\\.png|clip/\\d{3}\\.png))$`);
   const SHEET = new RegExp(`^sheets/(${ACTION})\\.(png|json)$`);
 
@@ -357,6 +360,10 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (a === "jobs" && b === "music" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitMusic(MusicRequest.parse(await json()))));
     }
+    if (a === "jobs" && b === "speech" && req.method === "POST") {
+      return send(res, 202, forge.jobView(await forge.submitSpeech(SpeechRequest.parse(await json()))));
+    }
+    if (a === "mix" && !b && req.method === "POST") return send(res, 200, await forge.mix(MixRequest.parse(await json())));
     if (a === "jobs" && b === "lore" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitLore(LoreRequest.parse(await json()))));
     }
@@ -387,8 +394,8 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (a === "jobs" && b && !c && req.method === "GET") return send(res, 200, forge.getJob(b));
     if (a === "jobs" && b && c === "cancel" && req.method === "POST") return send(res, 200, await forge.cancelJob(b));
     if (a === "assets" && !b && req.method === "GET") {
-      const q = Object.fromEntries(url.searchParams);
-      return send(res, 200, await forge.listAssets(q as never));
+      const { type, kind, status, search } = Object.fromEntries(url.searchParams);
+      return send(res, 200, await forge.listAssets({ type, kind, status, search } as never));
     }
     if (a === "assets" && b && c && NAME_RE.test(b) && VERSION_RE.test(c)) {
       if (!d && req.method === "GET") {

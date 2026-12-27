@@ -23,5 +23,7 @@
   "vae/trellis_2_texture_vae_bf16.safetensors": { "licence": "MIT", "source": "https://huggingface.co/Comfy-Org/TRELLIS.2" },
   "diffusion_models/pixal3d_int8_convrot.safetensors": { "licence": "MIT", "source": "https://huggingface.co/Comfy-Org/Pixal3D" },
   "clip_vision/dino_v3_L_naf_fp32.safetensors": { "licence": "DINOv3 License; NAF Apache-2.0", "source": "https://huggingface.co/Comfy-Org/Pixal3D" },
-  "geometry_estimation/moge_2_vitl_normal_fp16.safetensors": { "licence": "MIT", "source": "https://huggingface.co/Comfy-Org/MoGe" }
+  "geometry_estimation/moge_2_vitl_normal_fp16.safetensors": { "licence": "MIT", "source": "https://huggingface.co/Comfy-Org/MoGe" },
+  "tts/Qwen3-TTS-12Hz-1.7B-VoiceDesign/model.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign" },
+  "tts/Qwen3-TTS-12Hz-1.7B-Base/model.safetensors": { "licence": "Apache-2.0", "source": "https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base" }
 }

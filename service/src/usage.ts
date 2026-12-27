@@ -40,6 +40,7 @@ const NAMES: [RegExp, string][] = [
   [/wan2\.2_i2v/i, "Wan 2.2 14B"],
   [/trellis_2/i, "TRELLIS.2 4B"],
   [/pixal3d/i, "Pixal3D"],
+  [/qwen3-tts/i, "Qwen3-TTS 1.7B"],
 ];
 /** The first folder with a match wins, so a run that also cuts out the background is named after what drew it. */
 const MAIN_DIRS = ["diffusion_models/", "checkpoints/", "background_removal/"];
@@ -53,7 +54,9 @@ export function mainModel(files: string[]): string {
 /** What a run made, read from the graph that was sent and the files that came back. */
 export function runOutputs(graph: Graph, files: OutputFile[]): Pick<UsageRun, "images" | "audioSeconds" | "audioCodes" | "models3d"> {
   const out: Pick<UsageRun, "images" | "audioSeconds" | "audioCodes" | "models3d"> = {};
-  const images = files.filter((f) => /\.(png|webp|jpe?g)$/i.test(f.filename)).length;
+  const pictures = files.filter((f) => /\.(png|webp|jpe?g)$/i.test(f.filename));
+  // A cutout made in the same run is not another picture.
+  const images = pictures.filter((f) => !/-cut_/.test(f.filename)).length || pictures.length;
   const models3d = files.filter((f) => /\.glb$/i.test(f.filename)).length;
   if (models3d) out.models3d = models3d;
   else if (images) out.images = images;

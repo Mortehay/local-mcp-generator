@@ -49,6 +49,21 @@ export function addReferences(graph: Graph, fragment: Graph, uploadedNames: stri
   return graph;
 }
 
+/**
+ * Adds the background removal to a graph that draws a picture, so both run as one: ComfyUI drops the models
+ * a run doesn't use, and separate runs would read the drawing models from the disk again for every picture.
+ */
+export function addCutout(graph: Graph, fragment: Graph): Graph {
+  const { load: _picture, ...nodes } = structuredClone(fragment);
+  for (const [id, node] of Object.entries(nodes)) {
+    for (const [input, v] of Object.entries(node.inputs)) {
+      if (Array.isArray(v)) node.inputs[input] = v[0] === "load" ? graph.save!.inputs.images : [`cut_${v[0]}`, v[1]];
+    }
+    graph[`cut_${id}`] = node;
+  }
+  return graph;
+}
+
 /** Lists model files a graph loads, as paths under the models folder. */
 export function modelFiles(graph: Graph): string[] {
   const where: Record<string, [string, string]> = {

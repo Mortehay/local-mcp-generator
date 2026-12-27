@@ -7,16 +7,18 @@ import { ModelHashes } from "./hashes.js";
 import type { ModelUse } from "./library.js";
 import { safeJoin } from "./names.js";
 import { mainModel, runOutputs, UsageLog } from "./usage.js";
+import { Tts } from "./tts.js";
 import { type Graph, modelFiles } from "./workflows.js";
 
-export type ModelGroup = "image" | "sound" | "music" | "turn" | "animate" | "model";
-/** The sprite families fill most of the card and the memory, so they never share either. */
-const BIG: ModelGroup[] = ["turn", "animate"];
+export type ModelGroup = "image" | "sound" | "music" | "turn" | "animate" | "model" | "speech";
+/** The sprite families fill most of the card and the memory, and speech runs outside ComfyUI, so they never share either. */
+const BIG: ModelGroup[] = ["turn", "animate", "speech"];
+/** Free card memory, in bytes, that speech needs. */
+const SPEECH_NEEDS = 7 * 2 ** 30;
 
 /** Shared GPU-side plumbing for all job runners. */
 export class Engine {
   private loadedGroup?: ModelGroup;
-  private imageModelOut = false;
   /** Model files the last run used; a run needing any other file loads it first. */
   private onCard = new Set<string>();
   /** The last good run, kept in ComfyUI's history while its models stay on the card. */
@@ -24,24 +26,22 @@ export class Engine {
   readonly usage: UsageLog;
   private licences?: Record<string, { licence: string; source?: string }>;
   readonly hashes: ModelHashes;
+  readonly tts: Tts;
 
   constructor(readonly comfy: Comfy, readonly config: Config, readonly concepts: Concepts, private comfyOutputDir: string) {
     this.hashes = new ModelHashes(config.modelsDir, path.join(config.dataDir, "cache", "model-hashes.json"));
+    this.tts = new Tts(config.ttsUrl);
     this.usage = new UsageLog(path.join(config.dataDir, "usage.jsonl"));
   }
 
   /** The model family ready on the card now, if known. */
   get currentGroup(): ModelGroup | undefined {
-    return this.imageModelOut ? undefined : this.loadedGroup;
-  }
-
-  /** Background removal has pushed the image model off the card. */
-  imageModelDisplaced(): void {
-    this.imageModelOut = true;
+    return this.loadedGroup;
   }
 
   /** After a service restart, picks up the last run's models; run() checks ComfyUI still has them. */
   async resume(): Promise<void> {
+    await this.tts.unload();
     const last = (await this.usage.all()).filter((r) => r.device !== "processor").at(-1);
     if (!last?.ok || !last.promptId) return;
     this.onCard = new Set(last.files);
@@ -58,8 +58,31 @@ export class Engine {
   /** Unloads models when the next job needs a different family. */
   async useGroup(group: ModelGroup): Promise<void> {
     if (this.loadedGroup !== group && (this.loadedGroup || BIG.includes(group))) await this.free();
+    if (group === "speech" && this.loadedGroup !== group) await this.waitForCard();
     this.loadedGroup = group;
-    this.imageModelOut = false;
+  }
+
+  /** ComfyUI answers at once when asked to unload, and does it a moment later. */
+  private async waitForCard(): Promise<void> {
+    for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((r) => setTimeout(r, 250))) {
+      if ((await this.comfy.stats()).devices.every((d) => d.vram_free >= SPEECH_NEEDS)) return;
+    }
+  }
+
+  /** Runs one piece of speech and logs it like any other model run. */
+  async speak(jobId: string, file: string, run: () => Promise<Buffer>, length: (wav: Buffer) => Promise<number>): Promise<Buffer> {
+    const at = new Date(), cold = (await this.tts.health())?.loaded !== (file.includes("VoiceDesign") ? "design" : "speak");
+    const logRun = (ok: boolean, audioSeconds?: number) => this.usage.add({
+      at: at.toISOString(), jobId, model: mainModel([file]), files: [file], seconds: Math.round((Date.now() - at.getTime()) / 100) / 10, cold, ok, audioSeconds,
+    });
+    try {
+      const wav = await run();
+      await logRun(true, Math.round((await length(wav)) * 10) / 10);
+      return wav;
+    } catch (e) {
+      await logRun(false);
+      throw e;
+    }
   }
 
   /** Queues a graph and waits; on out-of-memory frees all models and retries once. */
@@ -105,7 +128,7 @@ export class Engine {
   }
 
   private async free(): Promise<void> {
-    await this.comfy.free();
+    await Promise.all([this.comfy.free(), this.tts.unload()]);
     this.onCard.clear();
     if (this.marker) await this.comfy.forget(this.marker);
     this.marker = undefined;
@@ -121,10 +144,14 @@ export class Engine {
     return data;
   }
 
-  async models(graph: Graph): Promise<ModelUse[]> {
+  models(graph: Graph): Promise<ModelUse[]> {
+    return this.modelUses(modelFiles(graph));
+  }
+
+  async modelUses(files: string[]): Promise<ModelUse[]> {
     this.licences ??= JSON.parse(await fs.readFile(path.join(this.config.configDir, "models.json"), "utf8"));
     const out: ModelUse[] = [];
-    for (const rel of modelFiles(graph)) {
+    for (const rel of files) {
       const lic = this.licences![rel];
       out.push({ file: rel, sha256: await this.hashes.get(rel), licence: lic?.licence ?? "unknown", source: lic?.source });
     }

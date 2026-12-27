@@ -38,6 +38,11 @@ export async function encodeOpus(p: Pcm, file: string, kbps: number): Promise<vo
   await ffmpeg([...raw(p), "-c:a", "libopus", "-b:a", `${kbps}k`, "-application", "audio", "-f", "webm", "-y", file], bytes(p));
 }
 
+/** FLAC: a smaller file with nothing lost. */
+export async function encodeFlac(p: Pcm, file: string): Promise<void> {
+  await ffmpeg([...raw(p), "-c:a", "flac", "-sample_fmt", "s32", "-f", "flac", "-y", file], bytes(p));
+}
+
 /** AAC in .m4a: the fallback for older iPhones. */
 export async function encodeAac(p: Pcm, file: string, kbps: number): Promise<void> {
   await ffmpeg([...raw(p), "-c:a", "aac", "-b:a", `${kbps}k`, "-movflags", "+faststart", "-f", "ipod", "-y", file], bytes(p));
@@ -76,7 +81,7 @@ export function slice(p: Pcm, fromFrame: number, toFrame: number): Pcm {
 }
 
 /** Removes leading and trailing audio quieter than `thresholdDb`, keeping a few milliseconds. */
-export function trimSilence(p: Pcm, thresholdDb: number, keepMs = 5): Pcm {
+export function trimSilence(p: Pcm, thresholdDb: number, keepMs = 5, keepEndMs = keepMs): Pcm {
   const thr = 10 ** (thresholdDb / 20);
   const n = frames(p);
   const loud = (f: number) => { for (let c = 0; c < p.channels; c++) if (Math.abs(p.data[f * p.channels + c]!) > thr) return true; return false; };
@@ -85,8 +90,8 @@ export function trimSilence(p: Pcm, thresholdDb: number, keepMs = 5): Pcm {
   if (start === n) throw new Error("The generated audio is silent.");
   let end = n - 1;
   while (end > start && !loud(end)) end--;
-  const keep = Math.round((keepMs / 1000) * p.rate);
-  return slice(p, Math.max(0, start - keep), Math.min(n, end + 1 + keep));
+  const kept = (ms: number) => Math.round((ms / 1000) * p.rate);
+  return slice(p, Math.max(0, start - kept(keepMs)), Math.min(n, end + 1 + kept(keepEndMs)));
 }
 
 export function fade(p: Pcm, inMs: number, outMs: number): Pcm {

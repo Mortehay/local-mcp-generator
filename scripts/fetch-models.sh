@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download Forge Assets' ComfyUI models and verify each against Hugging Face's SHA-256.
-# Usage: scripts/fetch-models.sh [image] [music] [sfx] [rmbg] [turn] [animate] [3d]   (no arguments = all except turn, animate and 3d)
+# Usage: scripts/fetch-models.sh [image] [music] [sfx] [rmbg] [turn] [animate] [3d] [voice]   (no arguments = image, music, sfx and rmbg)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,6 +48,26 @@ fetch() {
   verify "$dest" "$sha"
 }
 
+# Speech models are whole directories, at a fixed commit.
+VOICES="$MODELS/tts"
+fetch_voice() {
+  local name=$1 rev=$2 sha=$3 dir="$VOICES/$1" base="$HF/Qwen/$1/resolve/$2" f
+  mkdir -p "$dir/speech_tokenizer"
+  for f in config.json generation_config.json merges.txt preprocessor_config.json tokenizer_config.json vocab.json \
+           speech_tokenizer/{config,configuration,preprocessor_config}.json; do
+    curl -sfL --retry 5 "${auth[@]}" -o "$dir/$f" "$base/$f"
+  done
+  fetch_voice_weights "$base/model.safetensors" "$dir/model.safetensors" "$sha"
+  fetch_voice_weights "$base/speech_tokenizer/model.safetensors" "$dir/speech_tokenizer/model.safetensors" "$VOICE_CODEC_SHA"
+}
+fetch_voice_weights() {
+  local url=$1 dest=$2 sha=$3
+  if [[ -f $dest ]] && [[ $(sha256sum "$dest" | cut -d' ' -f1) == "$sha" ]]; then echo "have ${dest#"$VOICES/"}"; return; fi
+  echo "get  ${dest#"$VOICES/"}"
+  curl -fL -C - --retry 5 "${auth[@]}" -o "$dest" "$url"
+  verify "$dest" "$sha"
+}
+
 mkdir -p "$MODELS"/{diffusion_models,text_encoders,vae,checkpoints,background_removal,loras,clip_vision,geometry_estimation} \
          "$ROOT"/data/comfyui/{output,input,user,temp}
 
@@ -86,6 +106,14 @@ if want 3d; then
   fetch Comfy-Org/Pixal3D/resolve/main/diffusion_models/pixal3d_int8_convrot.safetensors diffusion_models/pixal3d_int8_convrot.safetensors
   fetch Comfy-Org/Pixal3D/resolve/main/clip_vision/dino_v3_L_naf_fp32.safetensors clip_vision/dino_v3_L_naf_fp32.safetensors
   fetch Comfy-Org/MoGe/resolve/main/geometry_estimation/moge_2_vitl_normal_fp16.safetensors geometry_estimation/moge_2_vitl_normal_fp16.safetensors
+fi
+if want voice; then
+  VOICE_CODEC_SHA=836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258
+  fetch_voice Qwen3-TTS-12Hz-1.7B-VoiceDesign 5ecdb67327fd37bb2e042aab12ff7391903235d3 391e8db219f292c515297cdceeb43e4eae67cdde35fa57e79a6a8a532fca0522
+  # Both models use the same sound decoder: share the file instead of downloading it twice.
+  mkdir -p "$VOICES/Qwen3-TTS-12Hz-1.7B-Base/speech_tokenizer"
+  ln -f "$VOICES"/Qwen3-TTS-12Hz-1.7B-{VoiceDesign,Base}/speech_tokenizer/model.safetensors
+  fetch_voice Qwen3-TTS-12Hz-1.7B-Base fd4b254389122332181a7c3db7f27e918eec64e3 38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c
 fi
 if want rmbg; then
   dest="$MODELS/background_removal/birefnet.safetensors"

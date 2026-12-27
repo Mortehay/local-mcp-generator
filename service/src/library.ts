@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import type { MixRequest } from "./mix.js";
 import { ASSET_TYPES, type AssetType, TYPE_DIRS, VERSION_RE, safeJoin, versionLabel } from "./names.js";
 
 export type AssetStatus = "new" | "approved" | "rejected";
@@ -8,8 +9,9 @@ export interface ModelUse { file: string; sha256: string; licence: string; sourc
 
 export interface AudioInfo {
   loop: boolean;
-  requestedSeconds: number;
-  generatedSeconds: number;
+  /** Not set for speech, which lasts as long as its text. */
+  requestedSeconds?: number;
+  generatedSeconds?: number;
   sampleRate: number;
   channels: number;
   bpm?: number;
@@ -20,6 +22,11 @@ export interface AudioInfo {
   samplePeakDb: number;
   note?: string;
 }
+
+/** Who speaks, and the words said in voice-sample.wav, which another job can copy the voice from. */
+export interface SpeechInfo { voice: string; sameVoiceAs?: string; sampleText: string; parts: SpeechPart[] }
+/** One piece of the text and when it is said, in seconds. Paragraphs count from 1. */
+export interface SpeechPart { text: string; paragraph: number; start: number; seconds: number }
 
 export interface MeshInfo { triangles: number; vertices: number; textureSize: number; megabytes: number }
 
@@ -46,6 +53,9 @@ export interface AssetRecord {
   size?: { width: number; height: number };
   seconds?: number;
   audio?: AudioInfo;
+  speech?: SpeechInfo;
+  /** Mixes: what went in and how loud, enough to make it again or with another speech. */
+  mix?: Omit<MixRequest, "name">;
   /** 3D models: what the GLB file holds. */
   mesh?: MeshInfo;
   /** Maps: each place painted into its circle after the layout pass, with its own seed and prompt. */

@@ -2,7 +2,7 @@
 
 # Forge Assets
 
-A local service that makes pictures, maps, sprites, 3D models, sound and music for games, apps, websites and other projects. It runs on one computer with a graphics card, the *asset computer* (here an RTX 3060 12 GB), and generates through ComfyUI. Claude Code on your other computers calls it over MCP. A web page offers nearly all the same actions.
+A local service that makes pictures, maps, sprites, 3D models, sound, music and speech for games, apps, websites and other projects. It runs on one computer with a graphics card, the *asset computer* (here an RTX 3060 12 GB), and generates through ComfyUI. Claude Code on your other computers calls it over MCP. A web page offers nearly all the same actions.
 
 **You choose the style.** Pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and look. There are 23 ready-made ones, such as anime, comic book, steampunk, low poly and realistic photo, plus Blank, which adds nothing.
 
@@ -136,10 +136,13 @@ The `generate_*` tools, `expand_prompt` and `lore_imagine` take an optional `con
 | | `generate_map` | A map without writing, from a layout of areas, paths and places. |
 | | `generate_sound` | A sound effect, 0.2–30 s, optionally a seamless loop. |
 | | `generate_music` | An instrumental track, 10–240 s, with key and tempo, optionally a loop cut to whole bars. |
+| | `generate_speech` | An English voice reading your text aloud, in a voice you describe or in the voice of an earlier version. |
+| | `audio_mix` | Speech together with music and sounds from the library. The music goes down while the voice speaks. The settings can be used again for the next speech. |
 | | `generate_model` | A textured 3D model (GLB) from a prompt or from a library picture, for the game or for a 3D printer. |
 | | `model_print` | Any 3D model as an STL for a 3D printer, at a height in millimetres, with a check for holes and loose pieces. |
 | | `asset_mirror` | The next version of an image as a left-right flip, in about a second. |
 | Prompts | `expand_prompt` | Turns a short idea into 1–3 detailed prompts to pick from. Nothing is queued. |
+| | `text_generate` | Follows your own instruction and answers as JSON in the shape you give: sorting, pulling out facts, texts in a set form. |
 | Concepts | `concept_list`, `concept_get` | The concepts, which one is in use, and their texts. |
 | | `concept_create`, `concept_update` | Add a concept, or change one of your own. Presets, deleting and choosing the one in use stay in the Settings tab. |
 | Lore | `lore_list`, `lore_get`, `lore_write` | Read and store your project's world: places, characters, factions, stories. |
@@ -156,7 +159,11 @@ The `generate_*` tools, `expand_prompt` and `lore_imagine` take an optional `con
 | Queue | `job_get`, `job_list`, `job_cancel` | A job's progress and place in line, recent jobs, and cancelling. |
 | | `service_status` | The concept in use and the others, ComfyUI, the graphics card, free memory and disk, model files present, and the queue. |
 
-Claude records a review only when you've said what you decide; it never approves or rejects on its own, and never approves audio, which it can't hear. Download links and previews need the same token as MCP. Reference pictures are uploaded with `PUT /references/{name}`.
+**For programs that use the service:**
+- **`clientRef`** on `generate_*`, `sprite_views` and `sprite_animate` is your own id for a request. Send the same request with the same id again, for example after a restart, and you get the job it already made, even one that failed or was cancelled. Use a new id to try again. The same id with a different request is refused. Ids belong to the token's holder, or to the computer's address when the main token is used. `job_list` finds jobs by `clientRef`.
+- **`prefix`, `limit` and `offset`** on `asset_list`, `sprite_list` and `job_list` send part of a long list, as `{ total, offset, limit, … }`. Without them the answer is a plain list, as before. On `job_list`, `limit` alone also keeps the plain list.
+
+Claude records a review only when you've said what you decide; it never approves or rejects on its own, and never approves audio, which it can't hear. The one exception is for sprites: a project's own admin page may pass on your click on Approve, for exactly the version you clicked, never automatically or in bulk. Download links and previews need the same token as MCP. Reference pictures are uploaded with `PUT /references/{name}`.
 
 What to ask Claude, for example (many more, for every part of the service, in [docs/prompt-examples.md](docs/prompt-examples.md)):
 - *"Generate a creature named rivet-beetle: a dog-sized beetle of riveted brass plates, facing left, transparent background. Show me the preview."*
@@ -173,7 +180,7 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 
 | Tab | What you can do |
 |---|---|
-| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background). Make a map from a JSON layout of areas, places and paths. Both forms show the concept they will use, with a preview: click it to pick another for that form only, or untick **Add the concept's style**. Make a sound effect (0.2–30 s, optional seamless loop). Make music (10–240 s, BPM, key, 1–4 versions, optional loop). Upload a reference picture to use in References. Under every prompt: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
+| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background). Make a map from a JSON layout of areas, places and paths. Both forms show the concept they will use, with a preview: click it to pick another for that form only, or untick **Add the concept's style**. Make a sound effect (0.2–30 s, optional seamless loop). Make music (10–240 s, BPM, key, 1–4 versions, optional loop). Make speech from an English text, in a new voice you describe or in the voice of an earlier version (**Whose voice**, or **Use this voice** in a speech version). Mix a speech with music and sounds: choose each sound's level and the paragraph it plays at, and **Use this mix again** for the next one. Upload a reference picture to use in References. Under every prompt, but not under speech: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
 | **Queue** | A live timeline of the last 15 minutes to 7 days: one row per computer and a Card row, with estimated start and finish for waiting jobs. Below it, the jobs running and waiting now. |
 | **Actions** | Everything that made or changed something, with where it came from (MCP, web page, script, direct to ComfyUI). Search, filter by source, choose the time span, page through. |
 | **History** | Every job with its state, progress, place in line and results. Search, filter by state, **Cancel** a waiting or running job, open a result, or jump to its sprite set or lore entry. |
@@ -198,6 +205,8 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 | `generate_map` | world, region and hunt-path maps from a layout | `final.webp`, `overlay.png`, `guide.png`, `layout.json` |
 | `generate_sound` | sound effects, 0.2–30 s, optional loop | `final.webm` (Opus), `final.m4a` (AAC), `original.flac`, `waveform.png` |
 | `generate_music` | instrumental music, 10–240 s, optional loop | the same, plus `loop-test.webm` for loops |
+| `generate_speech` | an English text read aloud, up to 5,000 characters | the same as sound, plus `voice-sample.wav`, which the voice is copied from |
+| `audio_mix` | a story: speech with music and sounds around it | `final.webm` (Opus stereo), `final.m4a` (AAC), `original.flac`, `waveform.png` |
 | `generate_model` | 3D models of props, vehicles, buildings, characters and creatures | `model.glb`, `views.webp` (four sides), `picture.png` it was made from |
 | `sprite_*` | character animations and vehicle views | one PNG sheet per action with its JSON; a PNG per view |
 
@@ -221,10 +230,11 @@ A job with transparent backgrounds makes all its versions first, then removes th
 
 ### Automatic check
 
-Every new picture, map, sound and music version is measured right after it is made, and older versions are measured when the service starts. The result is one of three verdicts with an explanation in plain words, also when nothing is wrong: **no problems**, **worth a look**, or **clearly wrong**. It shows on the library cards, in the detail window, and in `job_get`, `asset_get` and `asset_check`.
+Every new picture, map, sound, music, speech and mix version is measured right after it is made, and older versions are measured when the service starts. The result is one of three verdicts with an explanation in plain words, also when nothing is wrong: **no problems**, **worth a look**, or **clearly wrong**. It shows on the library cards, in the detail window, and in `job_get`, `asset_get` and `asset_check`.
 
 - **Pictures and maps:** the size, and whether it is blank. For a transparent character, creature, prop, vehicle or icon also: cut off at an edge, background left inside or beside it, drawing erased by mistake, loose bits, a pale rim.
 - **Sound and music:** length, silence at the start, end or middle, distortion, loudness, an abrupt end, and the join of a loop.
+- **Speech and mixes:** silence at the start or end, distortion, loudness, and an abrupt end. It does not check whether every word was said, so listen to it.
 
 It is measuring, not an AI's opinion. It can't tell whether a picture matches the prompt, has six fingers, or whether a sound is pleasant. It never approves, rejects or remakes anything, and "worth a look" can be a false alarm. 3D models and sprites are not checked.
 
@@ -262,14 +272,15 @@ A sprite set turns one character picture into animations. It is a grid of action
 
 **Vehicles** get still views only: create the set with `subject: vehicle`, and with `facing`, which way the front points in the picture. They are turned straight from their own picture, with no front view in between, and come out on a see-through 1024×1024 square with no ground or shadow. The middle of the area the wheels stand on is always at the same point, 512 across and 768 down, estimated from the outline, so an overhanging bumper can shift it a little. The four diagonal views (NE, SE, SW, NW) share one scale; the straight ones (N, E, S, W) are close, but not measured. `cameraTilt` sets how high the camera stands: `high-angle` (the default), `elevated` or `eye-level`. These are the turning model's own words; it can't be given exact degrees. The model sometimes leaves a vehicle pointing the way it did. When a view should be the mirror direction of the picture, the service notices this, draws it again up to twice, and marks it `notTurned` if that didn't help. Parts the picture doesn't show, such as the back, are filled in by the model, so compare the views with each other before approving.
 
-The 16 actions:
+The 19 actions:
 
 | Kind | Actions |
 |---|---|
-| Loops | move, run, ladder up, ladder down |
-| Play once and return to the stance | close attack, distant attack, spell casting, buff casting, roll, jump, double jump, use, and "do something", which you describe yourself |
-| End in a pose and stay there | crouch, open |
+| Loops | move, run, idle, ladder up, ladder down |
+| Play once and return to the stance | close attack, distant attack, spell casting, buff casting, roll, jump, double jump, use, damage, and "do something", which you describe yourself |
+| End in a pose and stay there | crouch, open, death |
 
+- **Do something** can have a name (`label`), so one set can hold several: `hammer` gets its own row and its own sheet, `do-something.hammer`. It can also loop (`loop`) or stay in its last pose (`stays`).
 - **Close** and **ladder down** are open and ladder up played backwards. They take seconds, and need the approved original in the same direction.
 - **Ladder up** starts from a climbing pose, which is drawn first. That adds about 3 minutes. It looks best from behind (N).
 - Projectiles, magic effects, doors and ladders are left out of the pictures, so the game can draw its own.
@@ -292,6 +303,7 @@ Two text models run on the processor, because ComfyUI has the graphics card. A l
 
 What they do:
 - **`expand_prompt`**, and the **Expand** button on each Generate form, turn a short idea into 1–3 detailed prompts, each different. You read them, pick one and edit it before generating. Nothing is queued.
+- **`text_generate`** gives the same models your own instruction and a JSON schema, and answers in that shape. The schema fixes the shape, not whether the answer is right. No concept or lore is added, and nothing is queued or saved.
 - **`imagine: true`** on any `generate_*` tool, or the **Imagine a new prompt for each version** box, lets the job write a different detailed prompt for every version. Each version's record keeps the prompt it used and the short idea, as `shortPrompt`. It adds about 40 s per version.
 - **`useLore: true`** lets the stored lore shape those prompts.
 - **Write a draft** in the Settings tab turns a sentence about your project into a concept. You choose the big or the small model, and nothing is saved until you save it.
@@ -394,7 +406,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 
 - ComfyUI listens on `127.0.0.1:8188` only. Never open port 8188.
 - Postgres listens on `127.0.0.1:5432` only, with a random password from `.env`.
-- The text-model server listens on `127.0.0.1:8090` only. It has no login, so never open that port.
+- The text-model server listens on `127.0.0.1:8090` only, and the speech server on `127.0.0.1:8092` only. They have no login, so never open those ports.
 - The service listens on `FORGE_HOST:8765`, a home-network address.
 - The fake camera, when started with `make cam-up`, listens on ports 8554 (RTSP) and 8888 (HLS) on every network address. It has no token: it lets only the listed IP addresses watch, and only this computer publish. With the firewall on, open it in the Admin tab's Firewall section.
 - Every request needs a token: the main one from `.env`, or a person's own token made in the Admin tab, which can be limited to the web page, regenerated or revoked. Only fingerprints of those are stored. The service won't start without a main token of at least 32 bytes.
@@ -418,6 +430,7 @@ This project's own code is under the MIT licence; see [LICENSE](LICENSE). The mo
 | TRELLIS.2 4B (Microsoft), Pixal3D (Tencent ARC), MoGe-2 | 3D models | MIT |
 | DINOv3 (Meta), inside both 3D models | reads the picture | DINOv3 License |
 | ACE-Step 1.5 turbo | music | MIT |
+| Qwen3-TTS 1.7B, VoiceDesign and Base | speech | Apache 2.0 |
 | Stable Audio 3 small-sfx, T5Gemma encoder | sound effects | Stability AI Community Licence, Gemma terms |
 | Qwen3-VL 8B Instruct, Q4_K_M by Unsloth | long prompts | Apache 2.0 |
 | Qwen3.6 35B-A3B, UD-IQ4_XS by Unsloth | lore | Apache 2.0 |

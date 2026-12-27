@@ -11,7 +11,7 @@ import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import { MAX_SEED } from "./image.js";
 import type { JobContext } from "./jobs.js";
 import type { AssetRecord, Library } from "./library.js";
-import { Name } from "./names.js";
+import { clientRefField, Name } from "./names.js";
 import { fill, loadWorkflow } from "./workflows.js";
 
 export const KEYS = [
@@ -30,6 +30,7 @@ export const SoundRequest = z.object({
   loop: z.boolean().default(false).describe("Make a seamless loop (ambience, engine hum). Also saves loop-test.webm that plays it three times."),
   ...conceptField,
   ...imagineFields,
+  ...clientRefField,
 });
 export type SoundRequest = z.infer<typeof SoundRequest>;
 
@@ -44,6 +45,7 @@ export const MusicRequest = z.object({
   loop: z.boolean().default(false).describe("Make a seamless loop. Also saves loop-test.webm that plays it three times."),
   ...conceptField,
   ...imagineFields,
+  ...clientRefField,
 });
 export type MusicRequest = z.infer<typeof MusicRequest>;
 
@@ -98,11 +100,15 @@ export async function finishMusic(original: Pcm, r: MusicRequest, bpm: number): 
     else if (avail < r.seconds - 2) note = `Track is ${avail.toFixed(1)} s, shorter than the ${r.seconds} s asked: the model ended early.`;
     p = fade(p, 5, 0);
   }
-  const m = await measure(p);
-  p = gain(p, MUSIC.lufs - m.lufs);
-  const after = await measure(p);
-  if (after.truePeakDb > MUSIC.ceilingDb) p = await limit(p, MUSIC.ceilingDb - 0.8, r.loop);
-  return { pcm: p, note };
+  return { pcm: await toLoudness(p, MUSIC.lufs, MUSIC.ceilingDb, r.loop), note };
+}
+
+/** Sets the loudness, then holds back the peaks that go over the ceiling. Too short to measure: only the peak is set. */
+export async function toLoudness(input: Pcm, lufs: number, ceilingDb: number, loop = false): Promise<Pcm> {
+  const m = await measure(input);
+  if (!Number.isFinite(m.lufs) || m.lufs <= -70) return gain(input, ceilingDb - peakDb(input));
+  const p = gain(input, lufs - m.lufs);
+  return (await measure(p)).truePeakDb > ceilingDb ? limit(p, ceilingDb - 0.8, loop) : p;
 }
 
 const TRUE_PEAK_CEILING = -1;

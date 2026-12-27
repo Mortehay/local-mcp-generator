@@ -23,6 +23,7 @@ import { conceptPreviewRunner } from "./concept-preview.js";
 import { JobQueue } from "./jobs.js";
 import { Library } from "./library.js";
 import { log } from "./log.js";
+import { speechRunner } from "./speech.js";
 import { spriteRunner } from "./sprite-jobs.js";
 import { Sprites } from "./sprites.js";
 import { References } from "./references.js";
@@ -52,6 +53,7 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
     runners: {
       image: imageRunner(engine, library, refs, imaginer), map: mapRunner(engine, library, imaginer),
       sound: soundRunner(engine, library, imaginer), music: musicRunner(engine, library, imaginer), lore: loreRunner(imaginer),
+      speech: speechRunner(engine, library),
       model: modelRunner(engine, library, refs, imaginer),
       vision: leaseRunner(engine, leases), concept: conceptPreviewRunner(engine),
       sprite: spriteRunner(engine, sprites, imaginer.llm, () => queue.waiting()[0]?.type === "sprite"),

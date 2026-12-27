@@ -8,6 +8,8 @@ Things you can type in Claude Code on any connected computer once `forge-assets`
 - [Maps](#maps)
 - [Sound effects](#sound-effects)
 - [Music](#music)
+- [Speech](#speech)
+- [Speech with music and sounds](#speech-with-music-and-sounds)
 - [Long prompts](#long-prompts)
 - [Lore](#lore)
 - [3D models](#3d-models)
@@ -89,6 +91,38 @@ Tool: `generate_music`. From 10 to 240 seconds, always without singing.
 
 Give the tempo (40 to 200 bpm) when you want a loop, so it is cut to whole bars. Without one it uses 90 bpm.
 
+## Speech
+
+Tool: `generate_speech`. English only, up to 5,000 characters per job.
+
+**Find a voice first**, with a short text:
+
+> Make 3 versions of speech named narrator, in the voice of an old man, deep and hoarse, slow and grim, telling a story by the fire: "The forge has not gone cold in three hundred years."
+
+Each version is a different voice that fits the description. Listen to them on the web page and pick one.
+
+**Then keep that voice** for everything else:
+
+> Read this chapter aloud as chapter-one, in the same voice as narrator@v002: *(paste your text)*
+
+> Now chapter-two, same voice.
+
+Describe the voice: age, man or woman, tone, pace, accent and mood. Punctuation sets the pauses, and an empty line makes a longer one. Write numbers and abbreviations the way they are said, such as "three hundred" and "Doctor". Listen for skipped or wrong words: the automatic check can't hear them.
+
+Voices are made up from your words. A recording of a real person can't be used as a voice.
+
+## Speech with music and sounds
+
+Tool: `audio_mix`. It uses versions already in the library, so make the speech, music and sounds first. It takes seconds and doesn't wait in the queue.
+
+> Mix chapter-one@v001 with the music night-garage@v010. Keep a forge fire and wind quietly under all of it, and play hammer-blow@v003 at paragraph 8. Name it chapter-one-mix.
+
+> The car should come in 3 seconds earlier, and the music is too loud under the voice.
+
+> Mix chapter-two@v001 with the same settings as chapter-one-mix@v002.
+
+Levels compare with the voice: 0 dB is as loud, -20 dB is faint. The music goes down by itself while somebody speaks. Every change makes a new version, so you can compare.
+
 ## Long prompts
 
 Two ways to get richer pictures and sounds from a short idea.
@@ -104,6 +138,10 @@ Two ways to get richer pictures and sounds from a short idea.
 > Generate 4 versions of a creature named swamp-golem from the idea "rusty swamp golem", with imagine on.
 
 > Same again, and let the lore shape it.
+
+**Get an answer in a fixed form** (`text_generate`):
+
+> With forge-assets, sort these ten creatures into humanoid, quadruped, blob or many-legged. Give me JSON.
 
 Each prompt adds about 30 to 60 seconds. This isn't available while a sprite is being made, because both need the memory.
 
@@ -181,6 +219,8 @@ A sprite set is one character's grid of actions and directions, or one vehicle s
 
 > Animate grimli heading east with "do something": he hammers on an anvil at waist height.
 
+> Animate grimli heading east with "do something" named hammer: he hammers on an anvil at waist height, as a loop.
+
 > Make grimli open something heading east. *(After you approve it:)* Now make close from it.
 
 > Draw a north view of grimli, then make ladder up from it. *(After you approve it:)* Now make ladder down.
@@ -188,11 +228,12 @@ A sprite set is one character's grid of actions and directions, or one vehicle s
 | You want | Action name |
 |---|---|
 | Walking, running | `move`, `run` |
-| Fighting | `close-attack`, `distant-attack` |
+| Standing still | `idle` |
+| Fighting | `close-attack`, `distant-attack`, `damage`, `death` |
 | Magic | `spell`, `buff` |
 | Moving around | `crouch`, `roll`, `jump`, `double-jump`, `ladder-up`, `ladder-down` |
 | Handling things | `use`, `open`, `close` |
-| Anything else, in your words | `do-something` |
+| Anything else, in your words | `do-something`, with a name if you want several |
 
 **Put it in the game:**
 
@@ -219,6 +260,8 @@ Tools: `asset_list`, `asset_get`, `asset_check`.
 > List all approved creatures in forge-assets.
 
 > Show me gargi@v010 with its prompt and seed.
+
+> List only the assets whose names start with s2-, 50 at a time.
 
 > Download the approved version of rivet-beetle as a transparent PNG into public/assets/creatures.
 

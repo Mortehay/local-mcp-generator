@@ -52,16 +52,26 @@ export const DIRECTION_TEXT: Record<Direction, DirectionText> = {
 
 export const SPRITE_ACTIONS = [
   "move", "run", "close-attack", "distant-attack", "spell", "buff", "crouch", "roll", "jump", "double-jump",
-  "use", "open", "close", "ladder-up", "ladder-down", "do-something",
+  "use", "open", "close", "ladder-up", "ladder-down", "idle", "damage", "death", "do-something",
 ] as const;
 export type SpriteAction = (typeof SPRITE_ACTIONS)[number];
 
-interface ActionText {
+/** A row of a set's grid: an action, or do-something with a label, which has cells and a sheet of its own. */
+export type CellKey = SpriteAction | `do-something.${string}`;
+
+/** What was asked for: an action, and for do-something its label and how it ends. */
+export interface ActionChoice { action: SpriteAction; label?: string; loop?: boolean; stays?: boolean }
+
+export const cellKey = (c: Pick<ActionChoice, "action" | "label">): CellKey => (c.label ? `do-something.${c.label}` : c.action);
+
+export interface ActionText {
   title: string;
   loop: boolean;
   /** Milliseconds per frame. Loops take their pace from the clip, times this factor. */
   pace: number;
   does: string;
+  /** The clip starts and ends on the same picture and moves too little to find a repeat in it, so all of it is the loop. */
+  wholeClip?: true;
   /** Ends in a new pose and stays there, instead of going back to the first picture. */
   stays?: true;
   /** The whole body turns over or leaves its stance, so the wording doesn't pin the face and feet down. */
@@ -128,8 +138,29 @@ export const ACTION_TEXT: Record<SpriteAction, ActionText> = {
     does: "climbs steadily upwards on the spot in a smooth, looping climbing cycle: the hands reach up and pull down in turn, the knees rise and push down in turn",
   },
   "ladder-down": { title: "Ladder down", loop: true, pace: 1, reverseOf: "ladder-up", does: "" },
+  "idle": {
+    title: "Idle", loop: true, pace: 1, wholeClip: true,
+    does: "stands on the spot and breathes calmly: the chest and shoulders slowly rise and sink, the body sways very slightly, the feet never move",
+  },
+  "damage": {
+    title: "Damage", loop: false, pace: 90,
+    does: "is hit hard from the front: the head and upper body jerk backwards, the shoulders hunch in pain, then returns to the starting stance",
+  },
+  "death": {
+    title: "Death", loop: false, pace: 120, stays: true, free: true,
+    does: "is struck down: the knees give way, the body collapses and falls over to the ground, then lies flat on the ground, completely still, and does not get up",
+  },
   "do-something": { title: "Do something", loop: false, pace: 130, does: "" },
 };
+
+/** An action's text; do-something loops or stays in its last pose when asked to. */
+export function actionText({ action, loop, stays }: ActionChoice): ActionText {
+  const a = ACTION_TEXT[action];
+  if (loop) return { ...a, loop: true, pace: 1 };
+  return stays ? { ...a, stays: true } : a;
+}
+
+export const actionTitle = (c: Pick<ActionChoice, "action" | "label">): string => ACTION_TEXT[c.action].title + (c.label ? `: ${c.label}` : "");
 
 const SCENE = "The character stays in the same place in the frame. Static camera, locked-off shot, plain grey studio background, even lighting.";
 
@@ -165,8 +196,8 @@ export function vehiclePrompt(direction: Direction, tilt: CameraTilt): string {
 export const FRONT_PROMPT =
   "<sks> front view eye-level shot medium shot. The character faces the camera directly, head and body straight to the viewer, symmetrical stance, feet side by side.";
 
-export function clipPrompt(who: string, action: SpriteAction, direction: Direction, detail?: string): string {
-  const d = DIRECTION_TEXT[direction], a = ACTION_TEXT[action];
+export function clipPrompt(who: string, choice: ActionChoice, direction: Direction, detail?: string): string {
+  const { action } = choice, d = DIRECTION_TEXT[direction], a = actionText(choice);
   const does = action === "do-something" ? sentence(detail ?? "") : a.does;
   const extra = action !== "do-something" && detail ? ` ${sentence(detail)}.` : "";
   const hold = a.free ? "The camera angle on the character never changes."

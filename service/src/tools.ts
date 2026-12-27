@@ -1,3 +1,5 @@
+import { MixRequest } from "./mix.js";
+import { SpeechRequest } from "./speech.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
@@ -5,10 +7,10 @@ import { ConceptChange, ConceptInput, ConceptRefused } from "./concepts.js";
 import { type Forge, UserError } from "./forge.js";
 import { KEYS, MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { IMAGE_KINDS, ImageRequest } from "./image.js";
-import { ExpandRequest, LoreRequest } from "./imagine.js";
+import { ExpandRequest, LoreRequest, SchemaRefused, TextRequest } from "./imagine.js";
 import { LlmUnavailable } from "./llm.js";
 import { LoreEntryInput, LoreNotFound } from "./lore.js";
-import type { Job } from "./jobs.js";
+import { type Job, RefReused } from "./jobs.js";
 import { SpriteAnimate, SpriteCreate, SpriteNotFound, SpriteRefused, SpriteReframe, SpriteReview, SpriteViews } from "./sprites.js";
 import { MapRequest } from "./map.js";
 import { MODEL_TIME, ModelRequest } from "./model.js";
@@ -19,6 +21,14 @@ import { ASSET_TYPES, Name, Version } from "./names.js";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
+/** The part of a list to send; giving any of these also gives the total. */
+const rowFields = {
+  prefix: z.string().max(64).optional().describe("Only names that start with this, e.g. s2-"),
+  limit: z.number().int().min(1).max(200).optional().describe("How many to send, 50 unless you say otherwise. Giving prefix, limit or offset changes the answer to { total, offset, limit, … }"),
+  offset: z.number().int().min(0).optional().describe("How many to skip"),
+};
+const paged = (r: { prefix?: string; limit?: number; offset?: number }) => r.prefix !== undefined || r.limit !== undefined || r.offset !== undefined;
+
 const text = (value: unknown): Content => ({ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) });
 
 /** Runs a tool body; expected problems become a plain message instead of a crash. */
@@ -27,7 +37,7 @@ async function guard(tool: string, body: () => Promise<Content[]>) {
     return { content: await body() };
   } catch (e) {
     const known = e instanceof UserError || e instanceof ConceptRefused || e instanceof NotFound || e instanceof NameTaken || e instanceof ComfyUnavailable || e instanceof ComfyJobError ||
-      e instanceof LlmUnavailable || e instanceof LoreNotFound || e instanceof SpriteNotFound || e instanceof SpriteRefused;
+      e instanceof LlmUnavailable || e instanceof LoreNotFound || e instanceof RefReused || e instanceof SchemaRefused || e instanceof SpriteNotFound || e instanceof SpriteRefused;
     if (!known) log("tool.error", { tool, error: e instanceof Error ? e.stack : String(e) });
     return { content: [text(known ? (e as Error).message : `Internal error in ${tool}: ${e instanceof Error ? e.message : String(e)}`)], isError: true };
   }
@@ -36,7 +46,7 @@ async function guard(tool: string, body: () => Promise<Content[]>) {
 export function createMcpServer(forge: Forge): McpServer {
   const server = new McpServer({ name: "forge-assets", version: "0.1.0" }, {
     instructions:
-      "Forge Assets makes pictures, 3D models and sound for games and other projects on the owner's own GPU. " +
+      "Forge Assets makes pictures, 3D models, sound and speech for games and other projects on the owner's own GPU. " +
       `The active concept is ${forge.engine.concepts.active.id}: its style is added to pictures, maps and 3D models. The owner chooses it for everyone in the web page; ` +
       "when your project has its own concept, pass its id as concept in every request. concept_list lists them, and concept_create adds one. Generation is asynchronous: " +
       "generate_* returns a job id; poll job_get every 10-30 s until the state is done, failed or cancelled. " +
@@ -115,6 +125,33 @@ export function createMcpServer(forge: Forge): McpServer {
     return [submitted(job)];
   }));
 
+  server.registerTool("generate_speech", {
+    title: "Generate speech",
+    description:
+      "Queue an English voice reading your text aloud with Qwen3-TTS, for narration, stories and lines of dialogue. Returns a job id; poll job_get. " +
+      "Describe a new voice with voice, or keep an earlier one with sameVoiceAs: name@v001. For a story, find a voice with a short text first and let the owner pick a version, " +
+      "then read every part with sameVoiceAs, so the narrator stays the same. No concept is added, so put the mood in the voice description. " +
+      "Files: final.webm (Opus mono, 48 kHz), final.m4a (AAC), original.flac, voice-sample.wav (what the voice is copied from), waveform.png. Loudness is about -16 LUFS. " +
+      "Texts up to 5000 characters; long ones are read in pieces and joined. Voices are invented from a description; a recording of a real person can't be used. " +
+      "You cannot hear the result: ask the owner to listen, also for skipped or wrong words.",
+    inputSchema: SpeechRequest,
+  }, async (args) => guard("generate_speech", async () => [submitted(await forge.submitSpeech(args))]));
+
+  server.registerTool("audio_mix", {
+    title: "Mix speech with music and sounds",
+    description:
+      "Put a speech version together with music and sounds from the library, as one new asset. The music goes down while the voice speaks. " +
+      "Sounds play under the whole mix (throughout) or once at a paragraph of the text, moved by offset. asset_get on the speech gives speech.parts: the text and start of every piece. " +
+      "Nothing is generated and no queue is used: it runs on the processor and answers when it is done, in about 10-30 s for a few minutes of speech, so allow a long timeout. " +
+      "The settings are kept in the record as mix; send them again with another speech to give a whole story the same atmosphere. " +
+      "Files: final.webm (Opus stereo), final.m4a (AAC), original.flac. You cannot hear the result: ask the owner to listen.",
+    inputSchema: MixRequest,
+  }, async (args) => guard("audio_mix", async () => {
+    const { name, version } = await forge.mix(args);
+    const a = await forge.getAsset(name, version);
+    return [text({ record: a.record, check: a.check, links: a.links })];
+  }));
+
   server.registerTool("generate_model", {
     title: "Generate 3D model",
     description:
@@ -149,6 +186,16 @@ export function createMcpServer(forge: Forge): McpServer {
     inputSchema: ExpandRequest,
     annotations: { readOnlyHint: true },
   }, async (args) => guard("expand_prompt", async () => [text(await forge.expand(args))]));
+
+  server.registerTool("text_generate", {
+    title: "Text in your own JSON shape",
+    description:
+      "Have a local text model follow your instruction and answer as JSON that fits your schema: sorting things into fixed groups, pulling facts out of a text, writing prompts in a set form. " +
+      "The schema fixes the shape, not whether the answer is right, so check it. No concept or lore is added. Runs on the processor, one request at a time: seconds for a short answer, " +
+      "minutes for a long one or when the model must load, so allow a long timeout. Nothing is queued or saved.",
+    inputSchema: TextRequest,
+    annotations: { readOnlyHint: true },
+  }, async (args) => guard("text_generate", async () => [text(await forge.answer(args))]));
 
   const { concepts } = forge.engine;
   server.registerTool("concept_list", {
@@ -226,10 +273,10 @@ export function createMcpServer(forge: Forge): McpServer {
 
   server.registerTool("sprite_list", {
     title: "List sprite sets",
-    description: "All sprite sets, with the views and animations that are approved or waiting for the owner's review.",
-    inputSchema: z.object({}),
+    description: "Sprite sets, with the views and animations that are approved or waiting for the owner's review. All of them, unless prefix, limit or offset is given.",
+    inputSchema: z.object(rowFields),
     annotations: { readOnlyHint: true },
-  }, async () => guard("sprite_list", async () => [text(await forge.listSprites())]));
+  }, async (r) => guard("sprite_list", async () => [text(paged(r) ? await forge.findSprites(r) : await forge.listSprites())]));
 
   server.registerTool("sprite_get", {
     title: "Get sprite set",
@@ -254,9 +301,9 @@ export function createMcpServer(forge: Forge): McpServer {
     title: "Animate a sprite",
     description:
       "Queue one action in one or more directions, each as a new version of that cell; other cells stay as they are. Directions need an approved view. Vehicles can't be animated. " +
-      "Actions: move, run, ladder-up and ladder-down loop. crouch and open end in a pose and stay there; the rest return to the stance. " +
+      "Actions: move, run, idle, ladder-up and ladder-down loop. crouch and open end in a pose and stay there, and death ends lying down; the rest return to the stance. " +
       "close and ladder-down are made in seconds by playing the approved open and ladder-up of that direction backwards. ladder-up is best seen from behind (N). " +
-      "Projectiles, magic effects, doors and ladders are not drawn. do-something needs detail. Returns a job id; poll job_get. " +
+      "Projectiles, magic effects, doors and ladders are not drawn. do-something needs detail; with a label it gets its own row and sheet, named do-something.label, and loop or stays says how it ends. Returns a job id; poll job_get. " +
       "About 3.5 min per direction and version, plus about 2 min to load the model. To change a result, call again with a detail that corrects it.",
     inputSchema: SpriteAnimate,
   }, async (args) => guard("sprite_animate", async () => [submitted(await forge.submitSpriteAnimate(args))]));
@@ -270,8 +317,9 @@ export function createMcpServer(forge: Forge): McpServer {
   server.registerTool("sprite_review", {
     title: "Record the owner's sprite review",
     description:
-      "Record the OWNER's decision on a view (leave action out) or an animation. Approving a version puts it in the sheet instead of the one before; " +
-      "approving an older version goes back to it. Only call this with a decision the owner has stated in this conversation, never on your own judgement.",
+      "Record the OWNER's decision on a view (leave action out) or an animation; give label for a labelled do-something. Approving a version puts it in the sheet instead of the one before; " +
+      "approving an older version goes back to it. Only call this with a decision the owner has stated in this conversation, never on your own judgement. " +
+      "One other case is allowed: a project's own admin page may call this when the owner clicks Approve there, for exactly the version clicked, never automatically or in bulk.",
     inputSchema: SpriteReview,
   }, async (args) => guard("sprite_review", async () => [text(await forge.reviewSprite(args))]));
 
@@ -287,13 +335,18 @@ export function createMcpServer(forge: Forge): McpServer {
 
   server.registerTool("job_list", {
     title: "List jobs",
-    description: "Recent jobs, newest first.",
+    description: "Recent jobs, newest first. With prefix, offset or clientRef the answer is { total, offset, limit, jobs }; otherwise a plain list.",
     inputSchema: z.object({
       state: z.enum(["queued", "running", "processing", "done", "failed", "cancelled"]).optional(),
       limit: z.number().int().min(1).max(100).default(20),
+      prefix: rowFields.prefix.describe("Only jobs whose asset or sprite set name starts with this, e.g. s2-"),
+      offset: rowFields.offset,
+      clientRef: z.string().max(128).optional().describe("Only jobs made with this clientRef, by anyone"),
     }),
     annotations: { readOnlyHint: true },
-  }, async ({ state, limit }) => guard("job_list", async () => [text(forge.listJobs(state, limit))]));
+  }, async (r) => guard("job_list", async () => [
+    text(r.prefix !== undefined || r.offset !== undefined || r.clientRef !== undefined ? forge.findJobs(r) : forge.listJobs(r.state, r.limit)),
+  ]));
 
   server.registerTool("job_cancel", {
     title: "Cancel job",
@@ -304,15 +357,16 @@ export function createMcpServer(forge: Forge): McpServer {
 
   server.registerTool("asset_list", {
     title: "List assets",
-    description: "Assets in the library with their versions, review status, and what the automatic check found (see asset_check).",
+    description: "Assets in the library with their versions, review status, and what the automatic check found (see asset_check). A full list is long: use prefix, limit and offset, which count names, not versions.",
     inputSchema: z.object({
       type: z.enum(ASSET_TYPES).optional(),
       kind: z.string().max(32).optional(),
       status: z.enum(["new", "approved", "rejected"]).optional(),
       search: z.string().max(64).optional().describe("Part of a name"),
+      ...rowFields,
     }),
     annotations: { readOnlyHint: true },
-  }, async (f) => guard("asset_list", async () => [text(await forge.listAssets(f))]));
+  }, async (f) => guard("asset_list", async () => [text(paged(f) ? await forge.findAssets(f) : await forge.listAssets(f))]));
 
   server.registerTool("asset_get", {
     title: "Get asset",
@@ -330,7 +384,7 @@ export function createMcpServer(forge: Forge): McpServer {
   server.registerTool("asset_check", {
     title: "Check a version for flaws",
     description:
-      "What measuring a picture, map, sound or music version found: verdict (ok, warn, bad), a summary that says why in plain words, and problems with a code each. " +
+      "What measuring a picture, map, sound, music, speech or mix version found: verdict (ok, warn, bad), a summary that says why in plain words, and problems with a code each. " +
       "Every new version is checked by itself, and job_get and asset_get carry the result as check; asset_list and job_list carry it without the summary. Pictures: size, blank, and for cutouts of " +
       "one subject: cut off, background left inside or beside it, erased drawing, loose bits, halo. Sound: length, silence, distortion, loudness, abrupt end, " +
       "loop join. These are measurements, not taste: they can't tell whether it matches the prompt or looks or sounds good, and warn can be a false alarm. " +

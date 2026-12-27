@@ -9,7 +9,7 @@ import { MAX_SEED } from "./image.js";
 import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import type { JobContext } from "./jobs.js";
 import type { AssetRecord, Library, MeshInfo } from "./library.js";
-import { Name, ReferenceId } from "./names.js";
+import { clientRefField, Name, ReferenceId } from "./names.js";
 import type { References } from "./references.js";
 import { fill, loadWorkflow } from "./workflows.js";
 
@@ -44,6 +44,7 @@ export const ModelRequest = z.object({
   useHouseStyle: z.boolean().default(true).describe("Add the 3D style text of the concept"),
   ...conceptField,
   ...imagineFields,
+  ...clientRefField,
 }).refine((r) => (r.prompt === undefined) !== (r.picture === undefined), { path: ["prompt"], message: "give either a prompt or a picture, not both" })
   .refine((r) => !(r.imagine && r.picture), { path: ["imagine"], message: "works only with a prompt" });
 export type ModelRequest = z.infer<typeof ModelRequest>;

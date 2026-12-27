@@ -8,7 +8,7 @@ import { log } from "./log.js";
 import type { AssetType } from "./names.js";
 
 /** Lore jobs use the text model only; sprite jobs add to a sprite set; vision jobs lend the card to the vision service; concept jobs draw a concept's preview; the others make library assets. */
-export type JobType = AssetType | "lore" | "sprite" | "vision" | "concept";
+export type JobType = Exclude<AssetType, "mix"> | "lore" | "sprite" | "vision" | "concept";
 
 export type JobState = "queued" | "running" | "processing" | "done" | "failed" | "cancelled";
 const FINAL: JobState[] = ["done", "failed", "cancelled"];
@@ -29,6 +29,9 @@ export interface Job {
   user?: string;
   /** How it was asked for; missing on jobs from before this was recorded. */
   source?: Source;
+  /** The caller's own id for the request, and a hash of what was asked, to recognise the same request sent again. */
+  clientRef?: string;
+  refHash?: string;
   /** Lower runs sooner: how many unfinished jobs this client already had when it asked. */
   priority?: number;
   cancelRequested?: boolean;
@@ -52,6 +55,11 @@ export interface JobContext {
 }
 
 export type Runner = (ctx: JobContext) => Promise<void>;
+
+export type JobRef = Required<Pick<Job, "clientRef" | "refHash">>;
+
+/** A caller's id used again for a request that asks for something else. */
+export class RefReused extends Error {}
 
 export interface QueueOptions {
   dir: string;
@@ -126,10 +134,13 @@ export class JobQueue {
     if (active === this) active = undefined;
   }
 
-  async submit(type: JobType, request: Record<string, unknown>, total: number, client = "local", source?: Source, timeoutMs = this.o.timeoutMs): Promise<Job> {
+  async submit(type: JobType, request: Record<string, unknown>, total: number, client = "local", source?: Source, timeoutMs = this.o.timeoutMs, ref?: JobRef): Promise<Job> {
+    // Nothing is awaited before the job is in the list, so two equal requests at once make one job.
+    const existing = ref && this.byRef(ref, client);
+    if (existing) return existing;
     const priority = [...this.jobs.values()].filter((j) => j.client === client && !FINAL.includes(j.state)).length;
     const job: Job = {
-      id: randomUUID(), type, timeoutMs, state: "queued", request, client, user: currentUser(), source, priority,
+      id: randomUUID(), type, timeoutMs, state: "queued", request, client, user: currentUser(), source, ...ref, priority,
       progress: { done: 0, total, step: "waiting in the queue" }, versions: [],
       createdAt: new Date().toISOString(),
     };
@@ -141,6 +152,14 @@ export class JobQueue {
 
   get(id: string): Job | undefined {
     return this.jobs.get(id);
+  }
+
+  /** The job this caller already made with its id. A caller is a token's holder, or the address when the main token is used. */
+  byRef(ref: JobRef, client: string): Job | undefined {
+    const user = currentUser();
+    const job = [...this.jobs.values()].find((j) => j.clientRef === ref.clientRef && (user ? j.user === user : !j.user && j.client === client));
+    if (job && job.refHash !== ref.refHash) throw new RefReused(`clientRef "${ref.clientRef}" already belongs to job ${job.id}, which asked for something else. Use a new one.`);
+    return job;
   }
 
   list(state?: JobState, limit = 20): Job[] {

@@ -38,7 +38,7 @@ export interface Measured {
 }
 
 const EDITION = 1;
-const CHECKED = new Set<string>(["image", "map", "sound", "music"]);
+const CHECKED = new Set<string>(["image", "map", "sound", "music", "speech", "mix"]);
 /** Kinds that are one whole subject on a plain background; the others may fill the picture on purpose. */
 const SUBJECTS = new Set(["character", "creature", "prop", "vehicle", "icon"]);
 
@@ -99,10 +99,8 @@ async function audio(record: AssetRecord, dir: string): Promise<Found> {
   // Mixing the master down to one channel would hide its clipping.
   const master = await decode(await fs.readFile(path.join(dir, "original.flac")), a.sampleRate, 2);
   const f = audioFacts(final, master), effect = record.type === "sound" && !a.loop;
-  const readings: Found["readings"] = {
-    silent: { value: f.loudest },
-    [effect ? "too_short_effect" : "too_short"]: { value: (f.seconds / a.requestedSeconds) * 100, seconds: f.seconds, wanted: a.requestedSeconds },
-  };
+  const readings: Found["readings"] = { silent: { value: f.loudest } };
+  if (a.requestedSeconds) readings[effect ? "too_short_effect" : "too_short"] = { value: (f.seconds / a.requestedSeconds) * 100, seconds: f.seconds, wanted: a.requestedSeconds };
   if (f.loudest < -60) return { readings, notes: [] };
   readings.quiet = { value: f.loudest };
   readings.peaks_over = { value: Math.max(0, a.truePeakDb) };
@@ -116,6 +114,9 @@ async function audio(record: AssetRecord, dir: string): Promise<Found> {
   readings.late_start = { value: f.lead };
   readings.abrupt_end = { value: f.end };
   readings.silent_end = { value: f.tail };
+  // A reader pauses on purpose.
+  if (record.type === "speech") return { readings, notes: ["whether every word was said was not checked"] };
+  if (record.type === "mix") return { readings, notes: [] };
   readings.silent_gap = { value: f.gap };
   if (effect) readings.thin = { value: f.busy * 100 };
   return { readings, notes: [] };

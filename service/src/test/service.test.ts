@@ -17,6 +17,9 @@ import type { Job } from "../jobs.js";
 import { startService } from "../main.js";
 import { FakeComfy, glbFile } from "./fake-comfy.js";
 import { FakeLlm } from "./fake-llm.js";
+import { FakeTts } from "./fake-tts.js";
+import { filled, speaking } from "../mix.js";
+import { pieces } from "../speech.js";
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const TOKEN = "t".repeat(20) + "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -24,13 +27,14 @@ const MODELS = Object.keys(JSON.parse(readFileSync(path.join(REPO, "config/model
 
 let comfy: FakeComfy;
 let llm: FakeLlm;
+let tts: FakeTts;
 let tmp: string;
 let database: string;
 let svc: Awaited<ReturnType<typeof startService>> | undefined;
 
 function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
-    FORGE_TOKEN: TOKEN, FORGE_HOST: "127.0.0.1", FORGE_PORT: "0", COMFY_URL: comfy.url, LLM_URL: llm.url,
+    FORGE_TOKEN: TOKEN, FORGE_HOST: "127.0.0.1", FORGE_PORT: "0", COMFY_URL: comfy.url, LLM_URL: llm.url, TTS_URL: tts.url,
     FORGE_DATA: path.join(tmp, "data"), FORGE_WORKFLOWS: path.join(REPO, "workflows"),
     FORGE_CONFIG: path.join(REPO, "config"), COMFY_MODELS: path.join(tmp, "models"),
     COMFY_OUTPUT: path.join(tmp, "comfy-output"), FORGE_UI: path.join(REPO, "service/ui"),
@@ -73,8 +77,10 @@ beforeAll(async () => {
   await comfy.start();
   llm = new FakeLlm();
   await llm.start();
+  tts = new FakeTts();
+  await tts.start();
 });
-afterAll(async () => { await comfy.stop(); await llm.stop(); });
+afterAll(async () => { await comfy.stop(); await llm.stop(); await tts.stop(); });
 
 beforeEach(async () => {
   tmp = await fs.mkdtemp(path.join(os.tmpdir(), "forge-test-"));
@@ -84,7 +90,7 @@ beforeEach(async () => {
     await fs.mkdir(path.dirname(path.join(tmp, "models", m)), { recursive: true });
     await fs.writeFile(path.join(tmp, "models", m), m);
   }
-  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.emptyMesh = false; comfy.cutouts = []; comfy.maxActive = 0; comfy.prompts = []; llm.requests = []; llm.loaded = undefined;
+  comfy.delayMs = 150; comfy.oomTimes = 0; comfy.audioSeconds = undefined; comfy.emptyMesh = false; comfy.cutouts = []; comfy.maxActive = 0; comfy.prompts = []; llm.requests = []; llm.loaded = undefined; tts.requests = []; tts.loaded = null; tts.ranOn = 0;
   svc = await startService(env());
 });
 afterEach(async () => {
@@ -345,14 +351,16 @@ describe("jobs", () => {
     await c.close();
   });
 
-  it("make every picture of a transparent job before removing any background", async () => {
+  it("draw a picture and remove its background in one run, so the models stay loaded", async () => {
     const c = await connect();
     const id = (await call(c, "generate_image", image("batch", { transparent: true, count: 3, seed: 7 }))).data.jobId;
     const j = await waitJob(c, id);
     expect(j.state).toBe("done");
     expect(j.versions.map((v: any) => v.version)).toEqual(["v001", "v002", "v003"]);
-    const prefixes = comfy.prompts.map((p) => JSON.stringify(p).match(/"forge\/[^/"]+\/([^"]+)"/)?.[1]);
-    expect(prefixes).toEqual(["0", "1", "2", "0-rmbg", "1-rmbg", "2-rmbg"]);
+    expect(comfy.prompts).toHaveLength(3);
+    const sent = comfy.prompts[1] as any;
+    expect(sent.cut_remove.inputs).toMatchObject({ image: ["decode", 0], bg_removal_model: ["cut_model", 0] });
+    expect(sent.cut_save.inputs.images).toEqual(["cut_join", 0]);
     const rec = (await call(c, "asset_get", { name: "batch", version: "v002" })).data.record;
     expect(rec.seed).toBe(8);
     expect(rec.files).toContain("transparent.png");
@@ -376,12 +384,12 @@ describe("queue estimates", () => {
     expect(estimate(job("x", "sound"), undefined, waiting, "image")).toBeUndefined();
   });
 
-  it("count a model load after a transparent job, whose background removal pushes the image model out", () => {
+  it("count no model load after a transparent job, which leaves the image model loaded", () => {
     const cutouts = job("c", "image", { count: 4, transparent: true });
     const img = job("i", "image");
-    // 4 pictures 40 + removal 5 + 4. Then the image model loads again: 60 + 10.
-    expect(estimate(cutouts, undefined, [cutouts, img], "image")).toMatchObject({ estimatedFinishSeconds: 49 });
-    expect(estimate(img, undefined, [cutouts, img], "image")).toMatchObject({ estimatedStartSeconds: 49, estimatedFinishSeconds: 119 });
+    // 4 pictures with their cutouts, 12 each, then 10.
+    expect(estimate(cutouts, undefined, [cutouts, img], "image")).toMatchObject({ estimatedFinishSeconds: 48 });
+    expect(estimate(img, undefined, [cutouts, img], "image")).toMatchObject({ estimatedStartSeconds: 48, estimatedFinishSeconds: 58 });
   });
 });
 
@@ -395,12 +403,12 @@ describe("usage and timeline", () => {
 
     const u = await (await fetch(`${base()}/api/usage?days=0&tz=0`, { headers: auth })).json();
     const by = Object.fromEntries(u.models.map((m: any) => [m.model, m]));
-    // Pictures first, then cutouts: the image model loads once, background removal loads once.
+    // Each run draws and cuts out, and counts as one picture.
     expect(by["FLUX.2 klein 4B"]).toMatchObject({ runs: 2, loads: 1, images: 2, failed: 0 });
-    expect(by["BiRefNet"]).toMatchObject({ runs: 2, loads: 1, images: 2 });
+    expect(by["BiRefNet"]).toBeUndefined();
     expect(by["ACE-Step 1.5"]).toMatchObject({ runs: 1, loads: 1, audioSeconds: sent.latent.inputs.seconds, audioCodes: Math.ceil(sent.prompt.inputs.duration) * 5 });
     expect(by["FLUX.2 klein 4B"].files).toContain("diffusion_models/flux-2-klein-4b-fp8.safetensors");
-    expect(u.totals).toMatchObject({ runs: 5, loads: 3, jobs: 2, versions: 3, failedRuns: 0 });
+    expect(u.totals).toMatchObject({ runs: 3, loads: 2, jobs: 2, versions: 3, failedRuns: 0 });
     expect(u.clients).toEqual([expect.objectContaining({ client: "127.0.0.1", jobs: 2, done: 2, versions: 3 })]);
     expect(u.days).toHaveLength(1);
     const cardSeconds = (rows: any[]) => rows.reduce((a, r) => a + Object.values<number>(r.gpuSeconds).reduce((x, y) => x + y, 0), 0);
@@ -410,7 +418,7 @@ describe("usage and timeline", () => {
     expect(u.firstRunLogged).toBeTruthy();
 
     const lines = (await fs.readFile(path.join(tmp, "data/usage.jsonl"), "utf8")).trim().split("\n");
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(3);
     await c.close();
   });
 
@@ -717,6 +725,137 @@ describe("sprites", () => {
     expect(cell.frames).toEqual([...new Set<number>(cell.frames)].sort((a, b) => a - b));
     await fs.rm(path.join(tmp, "models/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"));
     expect((await call(c, "sprite_animate", { name: "smith", action: "move", directions: ["S"] })).data).toMatch(/make models-animate/);
+    await c.close();
+  });
+});
+
+describe("custom and later sprite actions", () => {
+  const ready = async (c: Client) => {
+    await sharp({ create: { width: 400, height: 600, channels: 3, background: "#777777" } }).png().toBuffer()
+      .then((body) => fetch(`${base()}/references/hero-picture`, { method: "PUT", headers: auth, body }));
+    await call(c, "sprite_create", { name: "hero", source: "hero-picture", description: "a tall hero" });
+    await waitJob(c, (await call(c, "sprite_views", { name: "hero", directions: ["S"] })).data.jobId);
+    await call(c, "sprite_review", { name: "hero", direction: "S", version: "v001", status: "approved" });
+  };
+  const animate = async (c: Client, args: Record<string, unknown>) => {
+    const r = await call(c, "sprite_animate", { name: "hero", directions: ["S"], ...args });
+    if (r.isError) throw new Error(String(r.data));
+    return waitJob(c, r.data.jobId);
+  };
+  const lastGraph = () => comfy.prompts.at(-1) as any;
+
+  it("keep labelled actions apart, each with its own cells, ending and sheet", async () => {
+    const c = await connect();
+    await ready(c);
+    await animate(c, { action: "do-something", detail: "waves" });
+    expect(await animate(c, { action: "do-something", label: "hammer", loop: true, detail: "hammers on an anvil" })).toMatchObject({ state: "done", result: { made: ["do-something.hammer S v001"] } });
+    expect(lastGraph().cond.inputs.end_image).toEqual(["load", 0]);
+    await animate(c, { action: "do-something", label: "kneel", stays: true, detail: "kneels down" });
+    expect(lastGraph().cond.inputs.end_image).toBeUndefined();
+
+    let set = (await call(c, "sprite_get", { name: "hero" })).data;
+    expect(Object.keys(set.cells)).toEqual(["do-something", "do-something.hammer", "do-something.kneel"]);
+    expect(set.actions["do-something.hammer"]).toBe("Do something: hammer");
+    expect(set.cells["do-something.hammer"].S[0]).toMatchObject({ loop: true, seam: expect.any(Number) });
+    expect(set.cells["do-something"].S[0].seam).toBeUndefined();
+
+    const row = { name: "hero", action: "do-something", label: "hammer", direction: "S" };
+    expect((await call(c, "sprite_reframe", { ...row, version: "v001", count: 5 })).data).toEqual({ version: "v002" });
+    set = (await call(c, "sprite_review", { ...row, version: "v002", status: "approved" })).data;
+    // A re-picked loop is still picked as a loop, and approving it leaves the other rows alone.
+    expect(set.cells["do-something.hammer"].S[1]).toMatchObject({ status: "approved", seam: expect.any(Number) });
+    expect(set.cells["do-something"].S[0].status).toBe("new");
+    expect(Object.keys(set.sheets)).toEqual(["do-something.hammer"]);
+    const sheet: any = await (await fetch(`${base()}/sprites/hero/sheets/do-something.hammer.json`, { headers: auth })).json();
+    expect(sheet.meta.forge).toMatchObject({ action: "do-something.hammer", loop: true });
+    expect(sheet.meta.frameTags[0]).toEqual({ name: "do-something.hammer-S", from: 0, to: 4, direction: "forward" });
+    for (const f of ["sheets/do-something.hammer.png", "cells/do-something.hammer/S/v002/strip.png"]) expect((await fetch(`${base()}/sprites/hero/${f}`, { headers: auth })).status, f).toBe(200);
+    expect((await fetch(`${base()}/sprites/hero/sheets/do-something...json`, { headers: auth })).status).toBe(400);
+    expect((await call(c, "sprite_list")).data[0]).toMatchObject({ approvedCells: ["do-something.hammer S"], waitingForReview: ["do-something S", "do-something.kneel S"] });
+
+    for (const bad of [{ action: "move", label: "hammer" }, { action: "move", loop: true }, { action: "do-something", detail: "waves", loop: true, stays: true }, { action: "do-something", detail: "waves", label: "../up" }]) {
+      expect((await call(c, "sprite_animate", { name: "hero", directions: ["S"], ...bad })).isError, JSON.stringify(bad)).toBe(true);
+    }
+    await c.close();
+  });
+
+  it("loop an idle over its whole clip, return from damage, and stay down after death", async () => {
+    const c = await connect();
+    await ready(c);
+    const cell = async (action: string) => (await call(c, "sprite_get", { name: "hero" })).data.cells[action].S[0];
+    await animate(c, { action: "idle", frames: 6 });
+    expect(await cell("idle")).toMatchObject({ frames: [0, 8, 16, 24, 32, 40], frameMs: 500 });
+    await animate(c, { action: "damage" });
+    expect(lastGraph().cond.inputs.end_image).toEqual(["load", 0]);
+    await animate(c, { action: "death" });
+    expect(lastGraph().cond.inputs.end_image).toBeUndefined();
+    expect((await cell("death")).frames.at(-1)).toBeGreaterThanOrEqual(45);
+    await c.close();
+  });
+});
+
+describe("a caller's own id", () => {
+  it("gives back the job already made, whatever became of it, and refuses another request", async () => {
+    const c = await connect();
+    const ask = (extra = {}) => call(c, "generate_image", image("once", { clientRef: "job-17", ...extra }));
+    const [a, b] = await Promise.all([ask(), ask()]);
+    expect(a.data.jobId).toBe(b.data.jobId);
+    expect((await waitJob(c, a.data.jobId)).clientRef).toBe("job-17");
+    expect((await ask()).data).toMatchObject({ jobId: a.data.jobId, state: "done", seed: a.data.seed });
+    expect(await ask({ prompt: "a tin beetle" })).toMatchObject({ isError: true, data: expect.stringMatching(/asked for something else/) });
+    expect((await fetch(`${base()}/api/jobs/image`, { method: "POST", headers: auth, body: JSON.stringify(image("other", { clientRef: "job-17" })) })).status).toBe(409);
+    expect((await call(c, "asset_list")).data[0].versions).toHaveLength(1);
+
+    // It is remembered over a restart, and another caller's ids are separate.
+    await svc!.close();
+    svc = await startService(env());
+    const again = await connect();
+    expect((await call(again, "generate_image", image("once", { clientRef: "job-17" }))).data.jobId).toBe(a.data.jobId);
+    const other = await requestClient.run("192.168.0.9", () => svc!.forge.submitImage(ImageRequest.parse(image("once", { clientRef: "job-17" }))));
+    expect(other.id).not.toBe(a.data.jobId);
+    expect((await call(again, "job_list", { clientRef: "job-17" })).data).toMatchObject({ total: 2, jobs: [{ id: other.id }, { id: a.data.jobId }] });
+    await waitJob(again, other.id);
+    await again.close();
+  });
+});
+
+describe("long lists", () => {
+  it("send one part with a total when asked, and keep their older shape otherwise", async () => {
+    const c = await connect();
+    for (const name of ["s2-a", "s2-b", "s2-c", "forge-s2-x"]) await waitJob(c, (await call(c, "generate_image", image(name))).data.jobId);
+    expect((await call(c, "asset_list")).data).toHaveLength(4);
+    const page = (await call(c, "asset_list", { prefix: "s2-", limit: 2, offset: 1 })).data;
+    expect(page).toMatchObject({ total: 3, offset: 1, limit: 2 });
+    expect(page.assets.map((a: any) => a.name)).toEqual(["s2-b", "s2-c"]);
+    expect((await call(c, "job_list", { limit: 3 })).data).toHaveLength(3);
+    const jobs = (await call(c, "job_list", { prefix: "s2-", limit: 1 })).data;
+    expect(jobs).toMatchObject({ total: 3, limit: 1, jobs: [{ request: { name: "s2-c" } }] });
+    for (const name of ["s2-hero", "hero"]) await call(c, "sprite_create", { name, source: "s2-a@v001", description: "a hero" });
+    expect((await call(c, "sprite_list")).data).toHaveLength(2);
+    expect((await call(c, "sprite_list", { prefix: "s2-" })).data).toMatchObject({ total: 1, sprites: [{ name: "s2-hero" }] });
+    await c.close();
+  });
+});
+
+describe("text in the caller's shape", () => {
+  const schema = { type: "object", required: ["body"], additionalProperties: false, properties: { body: { type: "string" } } };
+
+  it("follows the instruction and keeps the input apart", async () => {
+    const c = await connect();
+    const r = await call(c, "text_generate", { instruction: "Sort the creature.", input: "a wolf", schema });
+    expect(r.data).toEqual({ body: "drafted body" });
+    expect(llm.requests[0]).toMatchObject({ model: "writer", messages: [{ content: expect.stringMatching(/^Sort the creature\./) }, { content: "a wolf" }] });
+    await c.close();
+  });
+
+  it("refuses a bad schema, and an answer that doesn't fit it", async () => {
+    const c = await connect();
+    const ask = (s: unknown) => call(c, "text_generate", { instruction: "Sort the creature.", schema: s });
+    expect((await ask({ type: "array" })).isError).toBe(true);
+    expect((await ask({ ...schema, description: "x".repeat(8000) })).isError).toBe(true);
+    expect(await ask({ ...schema, properties: { body: { $ref: "https://example.com/x.json" } } })).toMatchObject({ isError: true, data: expect.stringMatching(/schema can't be used/) });
+    expect(llm.requests).toHaveLength(0);
+    expect(await ask({ ...schema, properties: { body: { enum: ["blob", "quadruped"] } } })).toMatchObject({ isError: true, data: expect.stringMatching(/doesn't follow the schema/) });
     await c.close();
   });
 });
@@ -1260,7 +1399,7 @@ describe("versions", () => {
     expect(m.data).toMatchObject({ version: "v002", status: "new", mirroredFrom: "v001", seed: 4, secondsTaken: 0 });
     expect(m.data.jobId).toBeUndefined();
     expect(m.data.reviewedAt).toBeUndefined();
-    expect(m.data.files).toEqual(["original.png", "transparent.png", "final.webp", "workflow.json", "workflow-rmbg.json", "record.json"]);
+    expect(m.data.files).toEqual(["original.png", "transparent.png", "final.webp", "workflow.json", "record.json"]);
     for (const f of m.data.files) await fs.access(path.join(dir, "v002", f));
 
     const pixel = async (f: string, x: number) => [...(await sharp(path.join(dir, f)).removeAlpha().raw().toBuffer()).subarray(x * 3, x * 3 + 3)];
@@ -1487,6 +1626,138 @@ describe("audio", () => {
     expect(j.state).toBe("failed");
     expect(j.error).toMatch(/too short to loop/);
     await c.close();
+  });
+});
+
+describe("mixing", () => {
+  it("lowers the music just before the voice, holds it between words, and lets it back slowly", () => {
+    const rate = 1000, voice = { data: new Float32Array(3000), rate, channels: 1 };
+    voice.data.fill(0.5, 0, 500); voice.data.fill(0.5, 800, 1500);
+    const curve = speaking(voice, 2000, 8000);
+    expect(curve[100]).toBe(0);
+    expect(curve[180]).toBeGreaterThan(0);
+    expect(Math.min(...curve.slice(200, 350))).toBe(1);
+    expect(curve[400]).toBeGreaterThan(0.3);
+    expect(curve[500]).toBe(0);
+    expect(filled({ data: new Float32Array(2000), rate, channels: 2 }, false, 5000).data.length).toBe(10_000);
+  });
+
+  it("puts speech, music and sounds together, keeps the settings to use again, and refuses what doesn't fit", async () => {
+    const c = await connect(true);
+    const make = async (tool: string, args: Record<string, unknown>) => expect((await waitJob(c, (await call(c, tool, args)).data.jobId, 30000)).state).toBe("done");
+    await make("generate_speech", { name: "tale", text: "The fire was low.\n\nThen somebody knocked.", voice: "an old man" });
+    await make("generate_sound", { name: "knock", prompt: "a knock on an iron gate", seconds: 0.3 });
+    await make("generate_sound", { name: "fire", prompt: "a crackling fire", seconds: 2, loop: true });
+    await make("generate_music", { name: "night", prompt: "dark strings", seconds: 10 });
+    const speech = (await call(c, "asset_get", { name: "tale", version: "v001" })).data.record;
+    expect(speech.speech.parts).toMatchObject([{ paragraph: 1, start: 0, text: "The fire was low." }, { paragraph: 2, text: "Then somebody knocked." }]);
+    expect(speech.speech.parts[1].start).toBeCloseTo(speech.speech.parts[0].seconds + 0.8, 1);
+
+    const settings = { speech: "tale@v001", music: { from: "night@v001" }, sounds: [{ from: "fire@v001", level: -20, throughout: true }, { from: "knock@v001", paragraph: 2, offset: -0.5 }], leadIn: 2, leadOut: 3 };
+    const { data } = await call(c, "audio_mix", { name: "tale-mix", ...settings });
+    expect(data.record).toMatchObject({ type: "mix", version: "v001", status: "new", prompt: speech.prompt, audio: { channels: 2 }, mix: { duck: 8, music: { level: -8 }, sounds: [{ throughout: true }, { paragraph: 2, offset: -0.5, level: -10 }] } });
+    expect(data.record.seconds).toBeCloseTo(speech.seconds + 5, 1);
+    expect(data.record.audio.truePeakDb).toBeLessThanOrEqual(-0.9);
+    expect(data.record.models.length).toBeGreaterThan(2);
+    expect(data.check.verdict).toBeDefined();
+
+    const web = (body: unknown) => fetch(`${base()}/api/mix`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    expect((await (await web({ name: "tale-mix", ...data.record.mix })).json()).version).toBe("v002");
+    const refused = async (extra: Record<string, unknown>) => (await web({ name: "tale-bad", ...settings, ...extra })).text();
+    expect(await refused({ sounds: [{ from: "knock@v001", paragraph: 3 }] })).toMatch(/no paragraph 3/);
+    expect(await refused({ speech: "knock@v001" })).toMatch(/speech is needed/);
+    expect(await refused({ music: undefined, sounds: [] })).toMatch(/music, sounds or both/);
+    expect(await refused({ name: "tale" })).toMatch(/already used by a speech/);
+    await c.close();
+  });
+});
+
+describe("speech", () => {
+  const long = `${"The forge has not gone cold in three hundred years. ".repeat(8)}\n\nThen the last ember died.`;
+
+  it("splits a text at sentence ends, with a longer pause between paragraphs, and loses no words", () => {
+    const parts = pieces(long);
+    expect(parts.length).toBe(3);
+    expect(parts.every((p) => p.text.length <= 300 && /[.]$/.test(p.text))).toBe(true);
+    expect(parts.map((p) => p.pause)).toEqual([0.35, 0.8, 0.8]);
+    const words = (s: string) => s.split(/\s+/).filter(Boolean);
+    expect(words(parts.map((p) => p.text).join(" "))).toEqual(words(long));
+    const endless = "ember ".repeat(200) + "x".repeat(700);
+    expect(pieces(endless).every((p) => p.text.length <= 300)).toBe(true);
+    expect(pieces(endless).map((p) => p.text).join("").replace(/ /g, "")).toBe(endless.replace(/ /g, ""));
+  });
+
+  it("makes a voice from a description, copies it for the rest of the text, and keeps it for later jobs", async () => {
+    const c = await connect(true);
+    expect((await call(c, "service_status")).data.available).toContain("speech");
+    await waitJob(c, (await call(c, "generate_image", image("before"))).data.jobId);
+    const frees = comfy.frees;
+    const id = (await call(c, "generate_speech", { name: "narrator", text: long, voice: "an old hoarse storyteller", seed: 5 })).data.jobId;
+    const job = await waitJob(c, id, 30000);
+    expect(job).toMatchObject({ state: "done", versions: [{ name: "narrator", version: "v001" }] });
+    expect(comfy.frees).toBeGreaterThan(frees);
+    expect(tts.requests.map((r) => r.path)).toEqual(["design", "speak", "speak"]);
+    expect(tts.requests[1]).toMatchObject({ sampleText: tts.requests[0]!.text, seed: 5 });
+
+    const a = await call(c, "asset_get", { name: "narrator", version: "v001" });
+    expect(a.data.record).toMatchObject({
+      type: "speech", prompt: long, speech: { voice: "an old hoarse storyteller", sampleText: tts.requests[0]!.text }, audio: { channels: 1, sampleRate: 48000 },
+    });
+    expect(a.data.record.audio.lufs).toBeCloseTo(-16, 0);
+    expect(a.data.record.models.map((m: any) => m.licence)).toEqual(["Apache-2.0", "Apache-2.0"]);
+    expect(a.data.check).toMatchObject({ verdict: "ok" });
+    expect(a.content.some((x) => x.type === "image")).toBe(true);
+
+    const sample = tts.requests[1]!.sample;
+    tts.requests = [];
+    // 299 characters: a length whose time limit is not a whole number of minutes.
+    const text = `${"The roads woke".padEnd(298, " again")}.`;
+    const next = await waitJob(c, (await call(c, "generate_speech", { name: "chapter-two", text, sameVoiceAs: "narrator@v001" })).data.jobId, 30000);
+    expect(next.state).toBe("done");
+    expect(tts.requests).toMatchObject([{ path: "speak", text, sample }]);
+    const second = (await call(c, "asset_get", { name: "chapter-two", version: "v001" })).data.record;
+    expect(second.speech).toMatchObject({ voice: "an old hoarse storyteller", sameVoiceAs: "narrator@v001" });
+
+    const unloads = tts.unloads;
+    await waitJob(c, (await call(c, "generate_image", image("after"))).data.jobId);
+    expect(tts.unloads).toBeGreaterThan(unloads);
+    const usage = (await fs.readFile(path.join(tmp, "data/usage.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l)).filter((l) => l.model === "Qwen3-TTS 1.7B");
+    expect(usage.map((u) => u.cold)).toEqual([true, true, false, false]);
+    await c.close();
+  });
+
+  it("tries another seed when the model misses the end, and gives up plainly after three", async () => {
+    const c = await connect();
+    tts.ranOn = 1;
+    const ask = (name: string) => call(c, "generate_speech", { name, text: "Hold the line.", voice: "a gruff mechanic", seed: 7 });
+    expect((await waitJob(c, (await ask("orders")).data.jobId, 30000)).state).toBe("done");
+    expect(tts.requests.map((r) => r.seed)).toEqual([7, 1007]);
+    tts.ranOn = 3;
+    const failed = await waitJob(c, (await ask("orders-two")).data.jobId, 30000);
+    expect(failed).toMatchObject({ state: "failed", error: expect.stringMatching(/did not stop/) });
+    await c.close();
+  });
+
+  it("needs one voice that exists, and says what to run when the server or its models are missing", async () => {
+    const c = await connect();
+    const say = (extra: Record<string, unknown>) => call(c, "generate_speech", { name: "line", text: "Hold the line.", ...extra });
+    expect((await say({})).isError).toBe(true);
+    expect((await say({ voice: "a man", sameVoiceAs: "line@v001" })).isError).toBe(true);
+    expect((await say({ sameVoiceAs: "nobody@v001" })).data).toMatch(/No asset named/);
+    await waitJob(c, (await call(c, "generate_image", image("beetle"))).data.jobId);
+    expect((await say({ sameVoiceAs: "beetle@v001" })).data).toMatch(/is not speech/);
+    await fs.rm(path.join(tmp, "models/tts"), { recursive: true });
+    expect((await say({ voice: "a man" })).data).toMatch(/make models-voice/);
+    expect((await call(c, "service_status")).data.available).not.toContain("speech");
+    await c.close();
+    await svc!.close();
+    for (const m of MODELS.filter((x) => x.startsWith("tts/"))) {
+      await fs.mkdir(path.dirname(path.join(tmp, "models", m)), { recursive: true });
+      await fs.writeFile(path.join(tmp, "models", m), m);
+    }
+    svc = await startService(env({ TTS_URL: "http://127.0.0.1:9" }));
+    const off = await fetch(`${base()}/api/jobs/speech`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ name: "line", text: "Hold the line.", voice: "a man" }) });
+    expect(await off.text()).toMatch(/make tts-up/);
   });
 });
 

@@ -291,6 +291,125 @@ for (const form of document.querySelectorAll(".audio-form")) {
   });
 }
 
+/** Versions of a type that weren't rejected, approved ones first. */
+async function usable(type) {
+  const names = await json(`/api/assets?type=${type}`);
+  return names.flatMap((a) => a.versions.filter((v) => v.status !== "rejected").map((v) => ({ id: `${a.name}@${v.version}`, approved: v.status === "approved" })))
+    .sort((a, b) => b.approved - a.approved);
+}
+const speechForm = $("#speech-form"), speechFrom = speechForm.elements.sameVoiceAs;
+const drawSpeechForm = () => {
+  const own = !speechFrom.value;
+  $("#speech-voice").hidden = !own;
+  speechForm.elements.voice.disabled = !own;
+};
+/** Lists the voices made so far, approved ones first. */
+async function loadVoices(chosen = speechFrom.value) {
+  const all = await usable("speech").catch(() => undefined);
+  if (!all) return;
+  speechFrom.replaceChildren(speechFrom.options[0], ...all.map((v) => h("option", { value: v.id }, `The voice of ${v.id}${v.approved ? " (approved)" : ""}`)));
+  speechFrom.value = all.some((v) => v.id === chosen) ? chosen : "";
+  drawSpeechForm();
+}
+speechFrom.addEventListener("change", drawSpeechForm);
+speechFrom.addEventListener("focus", () => loadVoices());
+async function speakAs(name, version) {
+  $("#detail").close();
+  show("generate");
+  await loadVoices(`${name}@${version}`);
+  speechForm.scrollIntoView();
+}
+speechForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(speechForm);
+  const out = speechForm.querySelector(".result"); out.className = "result"; out.textContent = "Submitting…";
+  const body = { name: f.get("name"), text: f.get("text"), count: Number(f.get("count") || 1), ...(f.get("sameVoiceAs") ? { sameVoiceAs: f.get("sameVoiceAs") } : { voice: f.get("voice") }) };
+  if (f.get("seed")) body.seed = Number(f.get("seed"));
+  try {
+    const job = await json("/api/jobs/speech", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    out.textContent = `Queued (seed ${job.request.seed}). Follow it in History.`;
+    show("history");
+  } catch (err) {
+    out.className = "result bad"; out.textContent = err.message;
+  }
+});
+
+const mixForm = $("#mix-form"), mixSounds = $("#mix-sounds");
+let mixChoices = { speech: [], music: [], sound: [] }, mixParagraphs = [];
+const mixOptions = (type, none) => [...(none ? [h("option", { value: "" }, none)] : []), ...mixChoices[type].map((v) => h("option", { value: v.id }, `${v.id}${v.approved ? " (approved)" : ""}`))];
+const whenOptions = () => [h("option", { value: "throughout" }, "under the whole mix"), h("option", { value: "" }, "when the voice starts"),
+  ...mixParagraphs.map((p, i) => h("option", { value: i + 1 }, `at paragraph ${i + 1}: ${p.slice(0, 40)}`))];
+/** Puts new options in a list and keeps what was chosen while it still exists. */
+function refill(select, options, value = select.value) {
+  select.replaceChildren(...options);
+  if ([...select.options].some((o) => o.value === String(value))) select.value = value;
+}
+function mixSoundRow(s = {}) {
+  const row = h("div", { class: "row" },
+    h("label", {}, "Sound ", h("select", { name: "from", required: true }, mixOptions("sound"))),
+    h("label", {}, "When ", h("select", { name: "when" }, whenOptions())),
+    h("label", { title: "Seconds later, or earlier when below 0" }, "Shift (s) ", h("input", { name: "offset", type: "number", min: -20, max: 600, step: 0.1, value: s.offset ?? 0, required: true })),
+    h("label", { title: "0 is as loud as the voice" }, "Level (dB) ", h("input", { name: "soundLevel", type: "number", min: -40, max: 6, step: 1, value: s.level ?? -10, required: true })),
+    h("button", { type: "button", class: "small secondary", onclick: () => row.remove() }, "Remove"));
+  const [from, when, offset] = ["from", "when", "offset"].map((n) => row.querySelector(`[name=${n}]`));
+  if (s.from) from.value = s.from;
+  when.value = s.throughout === false ? s.paragraph ?? "" : "throughout";
+  const draw = () => { offset.disabled = when.value === "throughout"; };
+  when.addEventListener("change", draw); draw();
+  mixSounds.append(row);
+}
+async function loadMixSpeech() {
+  const id = mixForm.elements.speech.value;
+  const record = id && (await json(`/api/assets/${id.replace("@", "/")}`).catch(() => undefined))?.record;
+  if (id !== mixForm.elements.speech.value) return;
+  mixParagraphs = [];
+  for (const p of record?.speech?.parts ?? []) mixParagraphs[p.paragraph - 1] ??= p.text;
+  for (const s of mixSounds.querySelectorAll("[name=when]")) refill(s, whenOptions());
+}
+/** Reads the library; `from` fills in an earlier mix or a speech to start with. */
+async function loadMix(from = {}) {
+  const [speech, music, sound] = await Promise.all(["speech", "music", "sound"].map(usable));
+  mixChoices = { speech, music, sound };
+  const f = mixForm.elements;
+  refill(f.speech, mixOptions("speech"), from.speech);
+  refill(f.music, mixOptions("music", "no music"), from.duck === undefined ? undefined : from.music?.from ?? "");
+  for (const s of mixSounds.querySelectorAll("[name=from]")) refill(s, mixOptions("sound"));
+  await loadMixSpeech();
+  if (from.duck === undefined) return;
+  if (from.music) f.level.value = from.music.level;
+  for (const k of ["duck", "leadIn", "leadOut"]) f[k].value = from[k];
+  mixSounds.replaceChildren();
+  from.sounds.forEach(mixSoundRow);
+}
+async function mixFrom(settings) {
+  $("#detail").close();
+  show("generate");
+  mixForm.scrollIntoView();
+  try { await loadMix(settings); } catch (e) { mixForm.querySelector(".result").textContent = e.message; }
+}
+$("#mix-add").addEventListener("click", async () => { if (!mixChoices.sound.length) await loadMix().catch(() => undefined); mixSoundRow(); });
+mixForm.elements.speech.addEventListener("change", loadMixSpeech);
+mixForm.elements.speech.addEventListener("focus", () => { if (!mixChoices.speech.length) loadMix().catch(() => undefined); });
+mixForm.elements.music.addEventListener("focus", () => { if (!mixChoices.speech.length) loadMix().catch(() => undefined); });
+mixForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = mixForm.elements, out = mixForm.querySelector(".result"), button = mixForm.querySelector("[type=submit]");
+  const sounds = [...mixSounds.children].map((row) => {
+    const v = (n) => row.querySelector(`[name=${n}]`).value;
+    return { from: v("from"), level: Number(v("soundLevel")), ...(v("when") === "throughout" ? { throughout: true } : { offset: Number(v("offset")), ...(v("when") ? { paragraph: Number(v("when")) } : {}) }) };
+  });
+  const body = { name: f.name.value, speech: f.speech.value, sounds, duck: Number(f.duck.value), leadIn: Number(f.leadIn.value), leadOut: Number(f.leadOut.value),
+    ...(f.music.value ? { music: { from: f.music.value, level: Number(f.level.value) } } : {}) };
+  out.className = "result"; out.textContent = "Mixing… up to half a minute."; button.disabled = true;
+  try {
+    const r = await json("/api/mix", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    out.textContent = `Made ${r.name}@${r.version}.`;
+    openAsset(r.name, r.version);
+  } catch (err) {
+    out.className = "result bad"; out.textContent = err.message;
+  } finally { button.disabled = false; }
+});
+
 $("#ref-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
@@ -372,8 +491,8 @@ async function loadJobs() {
     const active = ["queued", "running", "processing"].includes(j.state);
     return h("tr", {},
       h("td", {}, when(j.createdAt), j.client ? h("div", { class: "hint" }, whoFrom(j)) : null),
-      h("td", {}, j.type, r.kind ? ` · ${r.kind}` : r.part ? ` · ${r.part === "views" ? "views" : r.action} ${r.directions.join(", ")}` : ""),
-      h("td", { title: r.prompt || "" }, j.type === "sprite" ? h("button", { class: "link", onclick: () => goToSprite(r.name) }, r.name) : r.name || ""),
+      h("td", {}, j.type, r.kind ? ` · ${r.kind}` : r.part ? ` · ${r.part === "views" ? "views" : keyOf(r)} ${r.directions.join(", ")}` : ""),
+      h("td", { title: r.prompt || r.text || "" }, j.type === "sprite" ? h("button", { class: "link", onclick: () => goToSprite(r.name) }, r.name) : r.name || ""),
       h("td", {}, h("span", { class: `state ${j.state}` }, j.state), j.error ? h("div", { class: "err" }, j.error) : null),
       h("td", {}, `${j.progress.done}/${j.progress.total}`, h("div", { class: "hint" }, waitText(j) || j.progress.step)),
       h("td", {}, h("div", { class: "thumbs" }, j.versions.map((v) =>
@@ -598,7 +717,7 @@ async function openAsset(name, version) {
       img(`/api/assets/${name}/${version}/preview`, `${name}@${version} waveform`),
       player("final.webm", "Game file (final.webm)"),
       r.files.includes("loop-test.webm") ? player("loop-test.webm", "Loop played three times: listen for a click or bump at the joins") : null,
-      player("original.flac", "Untouched model output (original.flac)"),
+      player("original.flac", r.mix ? "Full quality (original.flac)" : "Untouched model output (original.flac)"),
     );
   }
   const a = r.audio;
@@ -624,8 +743,10 @@ async function openAsset(name, version) {
       h("div", {},
         h("dl", {},
           h("dt", {}, "Kind"), h("dd", {}, `${r.type} · ${r.kind}`),
-          h("dt", {}, "Prompt"), h("dd", {}, r.prompt),
+          h("dt", {}, r.speech || r.mix ? "Text" : "Prompt"), h("dd", {}, r.prompt),
+          r.speech ? [h("dt", {}, "Voice"), h("dd", {}, r.speech.voice, r.speech.sameVoiceAs ? ` (the voice of ${r.speech.sameVoiceAs})` : "")] : null,
           h("dt", {}, "Seed"), h("dd", {}, String(r.seed)),
+          r.mix ? [h("dt", {}, "Mixed from"), h("dd", {}, [r.mix.speech, ...(r.mix.music ? [`${r.mix.music.from} (${r.mix.music.level} dB)`] : []), ...r.mix.sounds.map((s) => `${s.from} (${s.level} dB)`)].join(", "))] : null,
           r.size ? [h("dt", {}, "Size"), h("dd", {}, `${r.size.width}×${r.size.height}`)] : null,
           r.mesh ? [h("dt", {}, "3D file"), h("dd", {}, `${r.mesh.triangles.toLocaleString()} triangles · ${r.mesh.textureSize}×${r.mesh.textureSize} textures · ${r.mesh.megabytes} MB`)] : null,
           r.seconds ? [h("dt", {}, "Length"), h("dd", {}, `${r.seconds} s`)] : null,
@@ -651,6 +772,9 @@ async function openAsset(name, version) {
             h("button", { class: "secondary", onclick: () => review("rejected") }, "Reject"),
             r.type === "image" ? h("button", { class: "secondary", title: "Make a new version flipped left to right", onclick: mirror }, "Mirror") : null,
             r.type === "image" ? h("button", { class: "secondary", title: "Turn this picture into a 3D model", onclick: () => modelFrom(name, version) }, "Make 3D") : null,
+            r.type === "speech" ? h("button", { class: "secondary", title: "Read another text in this voice", onclick: () => speakAs(name, version) }, "Use this voice") : null,
+            r.type === "speech" ? h("button", { class: "secondary", title: "Mix this speech with music and sounds", onclick: () => mixFrom({ speech: `${name}@${version}` }) }, "Add music and sounds") : null,
+            r.mix ? h("button", { class: "secondary", title: "Fill in the mix form with this music, these sounds and levels", onclick: () => mixFrom(r.mix) }, "Use this mix again") : null,
           ),
         ),
       ),
@@ -671,7 +795,7 @@ function sv(tag, attrs = {}, ...children) {
   return el;
 }
 // Colors are fixed slots: SVG takes them as fill/stroke values, HTML as classes (the page allows no inline styles).
-const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", vision: "6", model: "7", lore: "other", concept: "other", direct: "other" };
+const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", vision: "6", model: "7", speech: "8", lore: "other", concept: "other", direct: "other" };
 const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5", "Qwen-Image-Edit 2511", "Wan 2.2 14B", "TRELLIS.2 4B", "Pixal3D"];
 const modelSlot = (m) => (MODELS.includes(m) ? String(MODELS.indexOf(m) + 1) : "other");
 const fill = (slot) => `var(--c${slot === "other" ? "-other" : slot})`;
@@ -1396,6 +1520,9 @@ const postJson = (path, body) => json(path, { method: "POST", headers: { "Conten
 const approvedOf = (versions) => versions?.find((v) => v.status === "approved");
 /** The version a cell shows: the approved one, else the newest that isn't rejected. */
 const shownOf = (versions) => approvedOf(versions) || versions?.findLast((v) => v.status !== "rejected") || versions?.at(-1);
+/** A named do-something has a row of its own, "do-something.name"; requests give the two parts apart. */
+const keyOf = (r) => (r.label ? `${r.action}.${r.label}` : r.action);
+const partsOf = (key) => { const [action, label] = key.split("."); return label ? { action, label } : { action }; };
 const versionsOf = (action, d) => (action ? spriteSet.cells[action]?.[d] : spriteSet.views[d]) || [];
 
 function goToSprite(name) { spriteName = name; show("sprites"); }
@@ -1418,7 +1545,7 @@ async function loadSprites() {
   if (spriteSet?.name !== name) resetMake();
   if (JSON.stringify(set) !== JSON.stringify(spriteSet)) { spriteSet = set; drawSprite(); }
   const last = mine[0];
-  $("#sprite-jobs").replaceChildren(...(active.length ? active.map((j) => h("div", {}, `${j.request.part === "views" ? "Views" : spriteSet.actions[j.request.action]} ${j.request.directions.join(", ")}: ${waitText(j) || j.progress.step}`))
+  $("#sprite-jobs").replaceChildren(...(active.length ? active.map((j) => h("div", {}, `${j.request.part === "views" ? "Views" : spriteSet.actions[keyOf(j.request)] || keyOf(j.request)} ${j.request.directions.join(", ")}: ${waitText(j) || j.progress.step}`))
     : last?.state === "failed" ? [h("span", { class: "error" }, `The last job failed: ${last.error}`)] : []));
   if (tab === "sprites") spriteTimer = setTimeout(loadSprites, active.length ? 3000 : 15000);
 }
@@ -1511,8 +1638,8 @@ function drawSprite() {
     h("thead", {}, h("tr", {}, h("th", {}), DIRS.map((d) => h("th", { scope: "col" }, `${ARROWS[d]} ${d}`)))),
     h("tbody", {}, row("", "View"), Object.entries(s.actions).map(([a, title]) => row(a, title))));
   const what = $("#sprite-make").elements.what, chosen = what.value;
-  what.replaceChildren(h("option", { value: "" }, "View (still picture)"), ...Object.entries(s.actions).map(([a, title]) => h("option", { value: a }, title)));
-  what.value = chosen in s.actions ? chosen : "";
+  what.replaceChildren(h("option", { value: "" }, "View (still picture)"), ...Object.entries(s.actions).filter(([a]) => !partsOf(a).label).map(([a, title]) => h("option", { value: a }, title)));
+  what.value = chosen in s.actions && !partsOf(chosen).label ? chosen : "";
   drawMake();
 }
 
@@ -1539,6 +1666,7 @@ function drawMake() {
     if (box.disabled) box.checked = false;
   }
   f.frames.parentElement.hidden = !action;
+  $("#sprite-custom").hidden = action !== "do-something";
   $("#sprite-front").hidden = Boolean(action) || spriteSet.subject === "vehicle";
   $("#sprite-detail-label").textContent = action === "do-something" ? "What the character does, e.g. “hammers on an anvil”" : "Correction for this try (optional)";
   f.detail.required = action === "do-something"; f.detail.minLength = action === "do-something" ? 3 : 0;
@@ -1556,7 +1684,12 @@ function prefill(action, direction, detail = "") {
   if (spriteSet.reversedActions[action] && !basisOf(action, direction)) action = spriteSet.reversedActions[action];
   const needsView = action && !basisOf(action, direction);
   resetMake();
-  makeForm.elements.what.value = needsView ? "" : action;
+  makeForm.elements.what.value = needsView ? "" : partsOf(action).action;
+  if (!needsView && action) {
+    const last = versionsOf(action, direction).at(-1);
+    makeForm.elements.label.value = partsOf(action).label || "";
+    makeForm.elements.ending.value = last?.loop ? "loop" : last?.stays ? "stays" : "";
+  }
   for (const box of $("#sprite-dirs").querySelectorAll("input")) box.checked = box.value === direction;
   makeForm.elements.detail.value = detail;
   drawMake();
@@ -1573,7 +1706,11 @@ makeForm.addEventListener("submit", async (e) => {
   if (!spriteSet.reversedActions[action] && f.get("detail").trim()) body.detail = f.get("detail").trim();
   if (f.get("seed")) body.seed = Number(f.get("seed"));
   if (action) Object.assign(body, { action, frames: Number(f.get("frames")) });
-  else body.redoFront = f.get("redoFront") === "on";
+  if (action === "do-something") {
+    if (f.get("label")) body.label = f.get("label");
+    if (f.get("ending")) body[f.get("ending")] = true;
+  }
+  if (!action) body.redoFront = f.get("redoFront") === "on";
   out.className = "result"; out.textContent = "Submitting…";
   try {
     const job = await postJson(`/api/sprites/${spriteSet.name}/${action ? "animate" : "views"}`, body);
@@ -1586,7 +1723,7 @@ function openCell(action, d) {
   const name = spriteSet.name, title = action ? spriteSet.actions[action] : "View";
   const act = async (what, body) => {
     try {
-      await postJson(`/api/sprites/${name}/${what}`, { ...(action ? { action } : {}), direction: d, ...body });
+      await postJson(`/api/sprites/${name}/${what}`, { ...(action ? partsOf(action) : {}), direction: d, ...body });
       await loadSprites();
       openCell(action, d);
     } catch (e) { alert(e.message); }

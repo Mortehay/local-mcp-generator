@@ -9,7 +9,7 @@ import { type Imaginer, imagineFields, imaginedPrompts } from "./imagine.js";
 import { MAX_SEED } from "./image.js";
 import type { JobContext } from "./jobs.js";
 import type { AssetRecord, Library } from "./library.js";
-import { Name } from "./names.js";
+import { clientRefField, Name } from "./names.js";
 import { addReferences, fill, loadWorkflow } from "./workflows.js";
 
 export const MAP_KINDS = ["world", "region", "hunt-path"] as const;
@@ -44,6 +44,7 @@ export const MapRequest = z.object({
   useHouseStyle: z.boolean().default(true).describe("Add the map style text of the concept"),
   ...conceptField,
   ...imagineFields,
+  ...clientRefField,
 }).superRefine((r, ctx) => {
   const ids = [...r.areas, ...r.places, ...r.paths].map((x) => x.id);
   const dup = ids.find((id, i) => ids.indexOf(id) !== i);

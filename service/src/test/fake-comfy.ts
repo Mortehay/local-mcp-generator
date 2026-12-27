@@ -119,7 +119,8 @@ export class FakeComfy {
     }
     const video = Object.values(prompt).find((n: any) => n.class_type === "WanFirstLastFrameToVideo") as any;
     const saves = Object.values(prompt).filter((n: any) => n.class_type === "SaveImage") as any[];
-    if (video || saves.length > 1) {
+    const drawn = Object.values(prompt).some((n: any) => n.class_type === "EmptyFlux2LatentImage");
+    if (video || (saves.length > 1 && !drawn)) {
       const outputs: Record<string, unknown> = {};
       for (const [k, s] of saves.entries()) {
         const clear = prompt[s.inputs.images[0]].class_type === "JoinImageWithAlpha";
@@ -134,16 +135,18 @@ export class FakeComfy {
       this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs };
       return;
     }
-    const save = saves[0];
-    const isCutout = Object.values(prompt).some((n: any) => n.class_type === "RemoveBackground");
     const seed = (Object.values(prompt).find((n: any) => n.class_type === "RandomNoise") as any)?.inputs.noise_seed ?? 0;
-    const filename = `${String(save.inputs.filename_prefix).replace(/\//g, "_")}_00001_.png`;
-    const img = isCutout
-      ? await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-          .composite([{ input: { create: { width: 20, height: 30, channels: 4, background: { r: 200, g: 150, b: 50, alpha: 1 } } }, left: 22, top: 17 }]).png().toBuffer()
-      : await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: seed % 256, g: (seed >> 8) % 256, b: 77 } } }).png().toBuffer();
-    this.images.set(filename, img);
-    this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs: { save: { images: [{ filename, subfolder: "", type: "output" }] } } };
+    const images = [];
+    for (const save of saves) {
+      const filename = `${String(save.inputs.filename_prefix).replace(/\//g, "_")}_00001_.png`;
+      const img = prompt[save.inputs.images?.[0]]?.class_type === "JoinImageWithAlpha"
+        ? await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+            .composite([{ input: { create: { width: 20, height: 30, channels: 4, background: { r: 200, g: 150, b: 50, alpha: 1 } } }, left: 22, top: 17 }]).png().toBuffer()
+        : await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: seed % 256, g: (seed >> 8) % 256, b: 77 } } }).png().toBuffer();
+      this.images.set(filename, img);
+      images.push({ filename, subfolder: "", type: "output" });
+    }
+    this.history[id] = { status: { status_str: "success", completed: true, messages: [] }, outputs: { save: { images } } };
   }
 }
 

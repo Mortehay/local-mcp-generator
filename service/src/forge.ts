@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
@@ -11,27 +11,36 @@ import { previewRequest } from "./concept-preview.js";
 import type { Engine } from "./engine.js";
 import { checkAgainSeconds, estimate } from "./estimate.js";
 import { type ImageRequest, MAX_SEED } from "./image.js";
-import type { ConceptRequest, ExpandRequest, Imaginer, LoreRequest } from "./imagine.js";
+import type { ConceptRequest, ExpandRequest, Imaginer, LoreRequest, TextRequest } from "./imagine.js";
 import { TEXT_MODELS, type TextModel } from "./llm.js";
+import { SPEECH_MODELS, type SpeechRequest, voiceOf } from "./speech.js";
+import { type MixRequest, mixSpeech } from "./mix.js";
 import type { LeaseRequest, Leases } from "./lease.js";
 import type { LoreEntryInput } from "./lore.js";
-import type { Job, JobQueue, JobState } from "./jobs.js";
+import type { Job, JobQueue, JobRef, JobState, JobType } from "./jobs.js";
 import type { MapRequest } from "./map.js";
 import { printFile } from "./print.js";
 import { MODEL_WORKFLOWS, type ModelRequest } from "./model.js";
 import type { AssetRecord, AssetStatus, Library, PrintInfo } from "./library.js";
 import type { AssetType } from "./names.js";
 import type { References } from "./references.js";
-import { ACTION_TEXT, DIRECTIONS, type SpriteAction, SPRITE_ACTIONS } from "./sprite-actions.js";
+import { ACTION_TEXT, actionTitle, type CellKey, cellKey, DIRECTIONS, SPRITE_ACTIONS } from "./sprite-actions.js";
 import { cellSize, VEHICLE } from "./sprite-frames.js";
 import { CLIP_WORKFLOW, missingModels, VIEW_WORKFLOW } from "./sprite-jobs.js";
-import { approved, isVehicle, type SpriteAnimate, type SpriteCreate, type SpriteReframe, type SpriteReview, type Sprites, type SpriteSet, type SpriteViews } from "./sprites.js";
+import { approved, cellKeys, isVehicle, rowOf, type SpriteAnimate, type SpriteCreate, type SpriteReframe, type SpriteReview, type Sprites, type SpriteSet, type SpriteViews } from "./sprites.js";
 import { summarize } from "./usage.js";
 
 export class UserError extends Error {}
 
 /** Which part of a long list to send. */
 export interface Page { search: string; limit: number; offset: number }
+
+/** Which rows of an MCP list to send. Without any of these a list keeps its older shape: everything, with no total. */
+export interface Rows { prefix?: string; limit?: number; offset?: number }
+
+function rowsOf<T, K extends string>(all: T[], key: K, { limit = 50, offset = 0 }: Rows) {
+  return { total: all.length, offset, limit, [key]: all.slice(offset, offset + limit) } as { total: number; offset: number; limit: number } & Record<K, T[]>;
+}
 
 /** Whether every word of the search is somewhere in these texts, in any order. */
 function matches(search: string, ...texts: unknown[]): boolean {
@@ -95,7 +104,7 @@ export class Forge {
       concept: { active: concepts.active.id, title: concepts.active.title, picture: concepts.picture(concepts.active.id).picture, available: concepts.list().map(({ id, title }) => ({ id, title })) },
       comfyui: comfy, textModels, disk, models,
       queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
-      available: ["image", "map", "sound", "music", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...((await missingModels(this.engine, MODEL_WORKFLOWS.trellis2)).length ? [] : ["model"]), ...(text ? ["text"] : [])],
+      available: ["image", "map", "sound", "music", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...((await missingModels(this.engine, MODEL_WORKFLOWS.trellis2)).length ? [] : ["model"]), ...((await this.missingFiles(Object.values(SPEECH_MODELS))).length || !(await this.engine.tts.health()) ? [] : ["speech"]), ...(text ? ["text"] : [])],
     };
   }
 
@@ -111,24 +120,43 @@ export class Forge {
     }
   }
 
-  async submitImage(req: ImageRequest): Promise<Job> {
+  /** Makes a job, or gives back the one the same caller already made with this clientRef. */
+  private async once<T extends { clientRef?: string }>(type: JobType, { clientRef, ...req }: T, make: (req: Omit<T, "clientRef">, ref?: JobRef) => Promise<Job>): Promise<Job> {
+    if (!clientRef) return make(req);
+    const ref = { clientRef, refHash: createHash("sha256").update(JSON.stringify([type, req])).digest("hex") };
+    return this.queue.byRef(ref, currentClient()) ?? make(req, ref);
+  }
+
+  submitImage(asked: ImageRequest): Promise<Job> {
+    return this.once("image", asked, (req, ref) => this.makeImage(req, ref));
+  }
+
+  private async makeImage(req: ImageRequest, ref?: JobRef): Promise<Job> {
     await this.requireComfy();
     await this.requireText(req);
     await this.library.assertNameFree(req.name, "image");
     for (const id of req.references ?? []) await this.refs.load(id);
     const request = { ...this.inConcept(req), seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit("image", request, req.count, currentClient(), currentSource());
+    return this.queue.submit("image", request, req.count, currentClient(), currentSource(), undefined, ref);
   }
 
-  async submitMap(req: MapRequest): Promise<Job> {
+  submitMap(asked: MapRequest): Promise<Job> {
+    return this.once("map", asked, (req, ref) => this.makeMap(req, ref));
+  }
+
+  private async makeMap(req: MapRequest, ref?: JobRef): Promise<Job> {
     await this.requireComfy();
     await this.requireText(req);
     await this.library.assertNameFree(req.name, "map");
     const request = { ...this.inConcept(req), seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit("map", request, req.count, currentClient(), currentSource());
+    return this.queue.submit("map", request, req.count, currentClient(), currentSource(), undefined, ref);
   }
 
-  async submitModel(req: ModelRequest): Promise<Job> {
+  submitModel(asked: ModelRequest): Promise<Job> {
+    return this.once("model", asked, (req, ref) => this.makeModel(req, ref));
+  }
+
+  private async makeModel(req: ModelRequest, ref?: JobRef): Promise<Job> {
     await this.requireComfy();
     await this.requireText(req);
     const missing = await missingModels(this.engine, MODEL_WORKFLOWS[req.model]);
@@ -136,23 +164,43 @@ export class Forge {
     await this.library.assertNameFree(req.name, "model");
     if (req.picture) await this.refs.load(req.picture);
     const request = { ...this.inConcept(req), seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit("model", request, req.count, currentClient(), currentSource(), (10 + 20 * req.count) * 60_000);
+    return this.queue.submit("model", request, req.count, currentClient(), currentSource(), (10 + 20 * req.count) * 60_000, ref);
   }
 
   async submitSound(req: SoundRequest): Promise<Job> {
-    return this.submitAudio("sound", req);
+    return this.once("sound", req, (r, ref) => this.makeAudio("sound", r, ref));
   }
 
   async submitMusic(req: MusicRequest): Promise<Job> {
-    return this.submitAudio("music", req);
+    return this.once("music", req, (r, ref) => this.makeAudio("music", r, ref));
   }
 
-  private async submitAudio(type: "sound" | "music", req: SoundRequest | MusicRequest): Promise<Job> {
+  private async makeAudio(type: "sound" | "music", req: SoundRequest | MusicRequest, ref?: JobRef): Promise<Job> {
     await this.requireComfy();
     await this.requireText(req);
     await this.library.assertNameFree(req.name, type);
     const request = { ...this.inConcept(req), seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
-    return this.queue.submit(type, request, req.count, currentClient(), currentSource());
+    return this.queue.submit(type, request, req.count, currentClient(), currentSource(), undefined, ref);
+  }
+
+  submitSpeech(asked: SpeechRequest): Promise<Job> {
+    return this.once("speech", asked, (req, ref) => this.makeSpeech(req, ref));
+  }
+
+  private async makeSpeech(req: SpeechRequest, ref?: JobRef): Promise<Job> {
+    await this.requireComfy();
+    const missing = await this.missingFiles(Object.values(SPEECH_MODELS));
+    if (missing.length) throw new UserError("Speech needs model files that aren't on this computer. Run make models-voice on the asset computer.");
+    if (!(await this.engine.tts.health())) throw new UserError(`The speech server isn't running at ${this.engine.tts.url}. Start it with make tts-up on the asset computer.`);
+    await this.library.assertNameFree(req.name, "speech");
+    if (req.sameVoiceAs) await voiceOf(this.library, req.sameVoiceAs);
+    const request = { ...req, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
+    return this.queue.submit("speech", request, req.count, currentClient(), currentSource(), Math.ceil(10 + (req.count * req.text.length) / 200) * 60_000, ref);
+  }
+
+  private async missingFiles(files: string[]): Promise<string[]> {
+    const found = await Promise.all(files.map((f) => fs.access(path.join(this.engine.config.modelsDir, f)).then(() => true, () => false)));
+    return files.filter((_, i) => !found[i]);
   }
 
   /** `checks` says how much to tell about each version's automatic check; lists stay short. */
@@ -160,7 +208,7 @@ export class Forge {
     const q = estimate(job, this.queue.running(), this.queue.waiting(), this.engine.currentGroup);
     return {
       id: job.id, type: job.type, state: job.state, error: job.error,
-      client: job.client, user: job.user, source: job.source,
+      client: job.client, user: job.user, source: job.source, clientRef: job.clientRef,
       progress: job.progress,
       ...(q ? { queue: q, checkAgainInSeconds: checkAgainSeconds(q.estimatedFinishSeconds) } : {}),
       versions: job.versions.map((v) => {
@@ -184,11 +232,19 @@ export class Forge {
     return this.queue.list(state, limit).map((j) => this.jobView(j, "brief"));
   }
 
+  /** Jobs by the start of their asset or set name, or by the caller's own id, newest first, with a total. */
+  findJobs({ state, clientRef, ...rows }: Rows & { state?: JobState; clientRef?: string }) {
+    const found = this.queue.list(state, Number.MAX_SAFE_INTEGER).filter((j) =>
+      (!rows.prefix || String(j.request.name ?? "").startsWith(rows.prefix)) && (!clientRef || j.clientRef === clientRef));
+    const page = rowsOf(found, "jobs", rows);
+    return { ...page, jobs: page.jobs.map((j) => this.jobView(j, "brief")) };
+  }
+
   /** One page of all jobs, newest first, for the web page's History tab. */
   jobHistory({ state, search, limit, offset }: Page & { state?: JobState }) {
     const rows = this.queue.list(state, Number.MAX_SAFE_INTEGER).map((j) => this.jobView(j, "none")).filter((j) => {
       const r = j.request as Record<string, unknown>;
-      return matches(search, j.id, j.type, j.state, j.client, j.user, j.error, r.name, r.kind, r.part, r.action, r.directions, r.prompt, r.detail, j.result?.lore);
+      return matches(search, j.id, j.type, j.state, j.client, j.user, j.error, r.name, r.kind, r.part, r.action, r.label, r.directions, j.clientRef, r.prompt, r.text, r.detail, j.result?.lore);
     });
     return { total: rows.length, jobs: rows.slice(offset, offset + limit) };
   }
@@ -253,6 +309,12 @@ export class Forge {
     return this.actions.record("expand prompt", undefined, async () => ({ prompts: await this.imaginer.expand(req, { waitMs: 60_000 }) }), `${req.type}: ${req.prompt.slice(0, 80)}`);
   }
 
+  /** An answer in the caller's own JSON shape, written now like expand. */
+  async answer(req: TextRequest) {
+    if (this.queue.running()?.type === "sprite") throw new UserError("A sprite is being made, and it needs the memory the text model would use. Try again when that job is done.");
+    return this.actions.record("generate text", undefined, () => this.imaginer.answer(req, { waitMs: 60_000 }), req.instruction.slice(0, 80));
+  }
+
   /** A draft of a concept for the owner to read, edit and save. */
   async draftConcept(req: ConceptRequest) {
     if (this.queue.running()?.type === "sprite") throw new UserError("A sprite is being made, and it needs the memory the text model would use. Try again when that job is done.");
@@ -310,14 +372,14 @@ export class Forge {
       version: v.version, status: v.status, note: v.note, detail: v.detail, seed: v.seed, createdAt: v.createdAt, jobId: v.jobId, cutOff: v.cutOff, notTurned: v.notTurned,
       image: this.spriteUrl(set.name, "views", d, `${v.version}.png`),
     }))]));
-    const cells = Object.fromEntries(SPRITE_ACTIONS.filter((a) => set.cells[a]).map((a) => [a, Object.fromEntries(DIRECTIONS.filter((d) => set.cells[a]![d]).map((d) => [d, set.cells[a]![d]!.map((c) => ({
+    const cells = Object.fromEntries(cellKeys(set).map((a) => [a, Object.fromEntries(DIRECTIONS.filter((d) => set.cells[a]![d]).map((d) => [d, set.cells[a]![d]!.map((c) => ({
       version: c.version, status: c.status, note: c.note, detail: c.detail, seed: c.seed, createdAt: c.createdAt, jobId: c.jobId,
       frames: c.frames, frameMs: c.frameMs, clipFrames: c.clipFrames, seam: c.seam,
-      madeFromView: c.view, reversed: c.reversed, cutOff: c.cutOff || undefined,
+      madeFromView: c.view, loop: c.loop, stays: c.stays, reversed: c.reversed, cutOff: c.cutOff || undefined,
       viewChanged: Boolean(approved(set.views[d])) && approved(set.views[d])!.version !== c.view,
       preview: this.spriteUrl(set.name, "cells", a, d, c.version, "preview.webp"), strip: this.spriteUrl(set.name, "cells", a, d, c.version, "strip.png"),
     }))]))]));
-    const sheets = Object.fromEntries(SPRITE_ACTIONS.filter((a) => DIRECTIONS.some((d) => approved(set.cells[a]?.[d]))).map((a) => [a, {
+    const sheets = Object.fromEntries(cellKeys(set).filter((a) => DIRECTIONS.some((d) => approved(set.cells[a]?.[d]))).map((a) => [a, {
       png: this.spriteUrl(set.name, "sheets", `${a}.png`), json: this.spriteUrl(set.name, "sheets", `${a}.json`),
       directions: DIRECTIONS.filter((d) => approved(set.cells[a]?.[d])),
     }]));
@@ -326,7 +388,7 @@ export class Forge {
       name: set.name, subject: vehicle ? "vehicle" : "character", source: set.source, description: set.description,
       ...(vehicle ? { facing: set.facing, cameraTilt: set.cameraTilt ?? "high-angle", viewSize: VEHICLE.size, pivot: VEHICLE.pivot } : { height: set.height, cell: cellSize(set.height) }),
       createdAt: set.createdAt, updatedAt: set.updatedAt, views, cells, sheets,
-      actions: vehicle ? {} : Object.fromEntries(SPRITE_ACTIONS.map((a) => [a, ACTION_TEXT[a].title])),
+      actions: vehicle ? {} : Object.fromEntries([...new Set<CellKey>([...SPRITE_ACTIONS, ...cellKeys(set)])].map((a) => [a, actionTitle(rowOf(a))])),
       reversedActions: Object.fromEntries(SPRITE_ACTIONS.filter((a) => ACTION_TEXT[a].reverseOf).map((a) => [a, ACTION_TEXT[a].reverseOf])),
     };
   }
@@ -341,9 +403,14 @@ export class Forge {
     return (await this.sprites.list()).map((s) => ({
       name: s.name, subject: s.subject ?? "character", source: s.source, description: s.description, updatedAt: s.updatedAt,
       approvedViews: DIRECTIONS.filter((d) => approved(s.views[d])),
-      approvedCells: SPRITE_ACTIONS.flatMap((a) => DIRECTIONS.filter((d) => approved(s.cells[a]?.[d])).map((d) => `${a} ${d}`)),
-      waitingForReview: SPRITE_ACTIONS.flatMap((a) => DIRECTIONS.filter((d) => s.cells[a]?.[d]?.length && !approved(s.cells[a]![d])).map((d) => `${a} ${d}`)),
+      approvedCells: cellKeys(s).flatMap((a) => DIRECTIONS.filter((d) => approved(s.cells[a]?.[d])).map((d) => `${a} ${d}`)),
+      waitingForReview: cellKeys(s).flatMap((a) => DIRECTIONS.filter((d) => s.cells[a]?.[d]?.length && !approved(s.cells[a]![d])).map((d) => `${a} ${d}`)),
     }));
+  }
+
+  /** Sets by the start of their name, with a total. */
+  async findSprites(rows: Rows) {
+    return rowsOf((await this.listSprites()).filter((s) => !rows.prefix || s.name.startsWith(rows.prefix)), "sprites", rows);
   }
 
   async getSprite(name: string) {
@@ -357,7 +424,7 @@ export class Forge {
     }, input.source);
   }
 
-  private async submitSprite(part: "views" | "animate", workflow: string, install: string, req: SpriteViews | SpriteAnimate): Promise<Job> {
+  private async submitSprite(part: "views" | "animate", workflow: string, install: string, req: SpriteViews | SpriteAnimate, ref?: JobRef): Promise<Job> {
     await this.requireComfy();
     const missing = await missingModels(this.engine, workflow);
     if (missing.length) throw new UserError(`Sprites need models that aren't on this computer (${missing.length} files). Run ${install} on the asset computer.`);
@@ -365,39 +432,47 @@ export class Forge {
     const request = { ...req, part, seed: req.seed ?? randomInt(0, MAX_SEED - 8) };
     // Up to 24 clips of several minutes each: the usual limit would stop a good job.
     const timeoutMs = this.engine.config.jobTimeoutMs * Math.max(1, total);
-    return this.queue.submit("sprite", request, total, currentClient(), currentSource(), timeoutMs);
+    return this.queue.submit("sprite", request, total, currentClient(), currentSource(), timeoutMs, ref);
   }
 
-  async submitSpriteViews(req: SpriteViews): Promise<Job> {
+  submitSpriteViews(asked: SpriteViews): Promise<Job> {
+    return this.once("sprite", asked, (req, ref) => this.makeSpriteViews(req, ref));
+  }
+
+  private async makeSpriteViews(req: SpriteViews, ref?: JobRef): Promise<Job> {
     if (isVehicle(await this.sprites.get(req.name)) && req.redoFront) throw new UserError("redoFront is for characters. A vehicle has no front view: it is turned from its own picture.");
-    return this.submitSprite("views", VIEW_WORKFLOW, "make models-turn", req);
+    return this.submitSprite("views", VIEW_WORKFLOW, "make models-turn", req, ref);
   }
 
-  async submitSpriteAnimate(req: SpriteAnimate): Promise<Job> {
+  submitSpriteAnimate(asked: SpriteAnimate): Promise<Job> {
+    return this.once("sprite", asked, (req, ref) => this.makeSpriteAnimation(req, ref));
+  }
+
+  private async makeSpriteAnimation(req: SpriteAnimate, ref?: JobRef): Promise<Job> {
     const set = await this.sprites.get(req.name);
     if (isVehicle(set)) throw new UserError(`${req.name} is a vehicle, and vehicles have still views only: the actions are movements of a body. Move the picture in the game instead.`);
     const act = ACTION_TEXT[req.action];
     if (act.reverseOf) {
       const missing = req.directions.filter((d) => !approved(set.cells[act.reverseOf!]?.[d]));
       if (missing.length) throw new UserError(`${req.action} is ${act.reverseOf} played backwards, and ${req.name} has no approved ${act.reverseOf} for ${missing.join(", ")}. Make that first, then the owner approves it.`);
-      return this.queue.submit("sprite", { ...req, count: 1, seed: 0, part: "animate" }, req.directions.length, currentClient(), currentSource());
+      return this.queue.submit("sprite", { ...req, count: 1, seed: 0, part: "animate" }, req.directions.length, currentClient(), currentSource(), undefined, ref);
     }
     const without = req.directions.filter((d) => !approved(set.views[d]));
     if (without.length) throw new UserError(`${req.name} has no approved view for ${without.join(", ")}. Make it with sprite_views, then the owner approves it; an animation starts from that picture.`);
     if (act.pose && (await missingModels(this.engine, VIEW_WORKFLOW)).length) throw new UserError("This action starts from a pose that is drawn first. Run make models-turn on the asset computer.");
-    return this.submitSprite("animate", CLIP_WORKFLOW, "make models-animate", req);
+    return this.submitSprite("animate", CLIP_WORKFLOW, "make models-animate", req, ref);
   }
 
   reviewSprite(r: SpriteReview) {
-    const target = `${r.name} ${r.action ?? "view"} ${r.direction} ${r.version}`;
+    const target = `${r.name} ${r.action ? cellKey({ action: r.action, label: r.label }) : "view"} ${r.direction} ${r.version}`;
     return this.actions.record(r.status === "approved" ? "approve sprite" : "reject sprite", target, async () => this.spriteView(await this.sprites.review(r)), r.note);
   }
 
   reframeSprite(r: SpriteReframe) {
-    return this.actions.record("re-pick sprite frames", `${r.name} ${r.action} ${r.direction} ${r.version}`, async () => ({ version: await this.sprites.reframe(r) }));
+    return this.actions.record("re-pick sprite frames", `${r.name} ${cellKey(r)} ${r.direction} ${r.version}`, async () => ({ version: await this.sprites.reframe(r) }));
   }
 
-  spriteSheet(name: string, action: SpriteAction) {
+  spriteSheet(name: string, action: CellKey) {
     return this.sprites.sheet(name, action);
   }
 
@@ -410,6 +485,11 @@ export class Forge {
       byName.set(r.name, e);
     }
     return [...byName.values()];
+  }
+
+  /** Assets by the start of their name, with a total; `limit` counts names, each with all its versions. */
+  async findAssets({ prefix, limit, offset, ...filter }: Parameters<Forge["listAssets"]>[0] & Rows) {
+    return rowsOf((await this.listAssets(filter)).filter((a) => !prefix || a.name.startsWith(prefix)), "assets", { limit, offset });
   }
 
   /** One page of versions for the web page's Library tab: by name, each name's newest version first. */
@@ -467,6 +547,18 @@ export class Forge {
   }
 
   /** Makes the next version of an image as a left-right flip of an existing one. The source stays as it is. */
+  private mixing: Promise<unknown> = Promise.resolve();
+  /** One at a time: a long mix takes a few hundred megabytes of memory. */
+  mix(r: MixRequest): Promise<AssetRecord> {
+    const next = this.mixing.catch(() => undefined).then(() => this.actions.record("mix audio", r.name, async () => {
+      const record = await mixSpeech(this.library, r);
+      await this.checker.after(`${record.name}@${record.version}`);
+      return record;
+    }));
+    this.mixing = next;
+    return next;
+  }
+
   mirror(name: string, version: string): Promise<AssetRecord> {
     return this.actions.record("mirror image", `${name}@${version}`, () => this.makeMirror(name, version));
   }
@@ -504,6 +596,6 @@ function gib(bytes: number): number {
 /** "move SE, S" or "views SE" for sprite jobs. */
 function spriteDetail(job: Job): string {
   if (job.type !== "sprite") return "";
-  const r = job.request as { part?: string; action?: string; directions?: string[] };
-  return `${r.part === "views" ? "views" : r.action} ${(r.directions ?? []).join(", ")}`;
+  const r = job.request as { part?: string; action?: string; label?: string; directions?: string[] };
+  return `${r.part === "views" ? "views" : [r.action, r.label].filter(Boolean).join(".")} ${(r.directions ?? []).join(", ")}`;
 }

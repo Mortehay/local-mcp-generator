@@ -2,15 +2,18 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { AssetStatus, ModelUse } from "./library.js";
-import { Name, ReferenceId, safeJoin, Version, versionLabel } from "./names.js";
-import { ACTION_TEXT, CAMERA_TILTS, DIRECTIONS, type Direction, SPRITE_ACTIONS, type SpriteAction } from "./sprite-actions.js";
-import { animation, cellSize, Motion, packRows, placeVehicle, type Pick, pickLoop, pickOnce, pivot, toCell, touchesEdge } from "./sprite-frames.js";
+import { clientRefField, Name, ReferenceId, safeJoin, Version, versionLabel } from "./names.js";
+import { type ActionChoice, ACTION_TEXT, actionText, type ActionText, CAMERA_TILTS, type CellKey, cellKey, DIRECTIONS, type Direction, SPRITE_ACTIONS, type SpriteAction } from "./sprite-actions.js";
+import { animation, cellSize, Motion, packRows, placeVehicle, type Pick, pickLoop, pickOnce, pickWhole, pivot, toCell, touchesEdge } from "./sprite-frames.js";
 
 const Direction = z.enum(DIRECTIONS);
 const Action = z.enum(SPRITE_ACTIONS);
 const Directions = z.array(Direction).min(1).max(8).refine((d) => new Set(d).size === d.length, "each direction only once");
 const FrameCount = z.number().int().min(4).max(8);
 const Detail = z.string().max(400).optional();
+const Label = Name.max(32).optional().describe("Only with do-something: a name for this custom action, e.g. hammer, so several can live in one set, each with its own cells and sheet");
+const labelled = (r: { action?: string; label?: string }) => r.label === undefined || r.action === "do-something";
+const LABEL_RULE = { path: ["label"], message: "works only with action do-something" };
 const Seed = z.number().int().min(0).max(2 ** 48).optional().describe("Omit to let the service choose and record one");
 
 export const SpriteCreate = z.object({
@@ -32,35 +35,44 @@ export const SpriteViews = z.object({
   detail: Detail.describe("A correction for this try, e.g. 'the hammer is visible in his far hand'"),
   redoFront: z.boolean().default(false).describe("Draw the straight front view again first; every other view is turned from it. Characters only: a vehicle is turned from its own picture"),
   seed: Seed,
+  ...clientRefField,
 });
 export type SpriteViews = z.infer<typeof SpriteViews>;
 
 export const SpriteAnimate = z.object({
   name: Name,
   action: Action,
+  label: Label,
+  loop: z.boolean().optional().describe("Only with do-something: the movement repeats, like walking"),
+  stays: z.boolean().optional().describe("Only with do-something: it ends in its last pose instead of going back to the stance"),
   directions: Directions,
   frames: FrameCount.default(8),
   count: z.number().int().min(1).max(3).default(1).describe("Versions per direction, to pick the best from; always 1 for close and ladder-down"),
   detail: Detail.describe("What exactly happens, or a correction, e.g. 'raises the hammer higher'. Required for do-something, as a phrase after the character: 'hammers on an anvil'"),
   seed: Seed,
-}).refine((r) => r.action !== "do-something" || (r.detail?.trim().length ?? 0) >= 3, { path: ["detail"], message: "do-something needs a detail that says what the character does" });
+  ...clientRefField,
+}).refine((r) => r.action !== "do-something" || (r.detail?.trim().length ?? 0) >= 3, { path: ["detail"], message: "do-something needs a detail that says what the character does" })
+  .refine(labelled, LABEL_RULE)
+  .refine((r) => r.action === "do-something" || (!r.loop && !r.stays), { path: ["action"], message: "loop and stays work only with do-something; the other actions have their own ending" })
+  .refine((r) => !(r.loop && r.stays), { path: ["stays"], message: "give either loop or stays" });
 export type SpriteAnimate = z.infer<typeof SpriteAnimate>;
 
 export const SpriteReview = z.object({
   name: Name,
   action: Action.optional().describe("Leave out to review a view instead of an animation"),
+  label: Label,
   direction: Direction,
   version: Version,
   status: z.enum(["approved", "rejected"]),
   note: z.string().max(1000).optional(),
-});
+}).refine(labelled, LABEL_RULE);
 export type SpriteReview = z.infer<typeof SpriteReview>;
 
 export const SpriteReframe = z.object({
-  name: Name, action: Action, direction: Direction, version: Version,
+  name: Name, action: Action, label: Label, direction: Direction, version: Version,
   count: FrameCount.optional().describe("Let the service pick this many frames"),
   frames: z.array(z.number().int().min(0).max(200)).min(4).max(8).optional().describe("Or name the clip's frames yourself, counted from 0"),
-}).refine((r) => (r.count === undefined) !== (r.frames === undefined), "give either count or frames");
+}).refine((r) => (r.count === undefined) !== (r.frames === undefined), "give either count or frames").refine(labelled, LABEL_RULE);
 export type SpriteReframe = z.infer<typeof SpriteReframe>;
 
 interface Made {
@@ -89,6 +101,9 @@ export interface CellVersion extends Made, Pick {
   clipFrames: number;
   /** The base view it was made from. */
   view: string;
+  /** How a do-something was asked to end; unset means back in the stance. */
+  loop?: boolean;
+  stays?: boolean;
   /** For an action that is another one played backwards: which version of that one. */
   reversed?: string;
   /** The character touches the edge of the picture in some chosen frame. */
@@ -102,13 +117,24 @@ export interface SpriteSet extends SpriteCreate {
   scale?: number;
   fronts: { version: string; seed: number; createdAt: string }[];
   views: Partial<Record<Direction, ViewVersion[]>>;
-  cells: Partial<Record<SpriteAction, Partial<Record<Direction, CellVersion[]>>>>;
+  cells: Partial<Record<CellKey, Partial<Record<Direction, CellVersion[]>>>>;
 }
 
 export class SpriteNotFound extends Error {}
 export class SpriteRefused extends Error {}
 
 export const isVehicle = (set: SpriteSet): boolean => set.subject === "vehicle";
+
+/** The set's filled rows: the actions in their usual order, then the labelled ones by name. */
+export const cellKeys = (set: SpriteSet): CellKey[] => [
+  ...SPRITE_ACTIONS.filter((a) => set.cells[a]),
+  ...(Object.keys(set.cells) as CellKey[]).filter((k) => k.includes(".")).sort(),
+];
+/** The action and label a row stands for. */
+export function rowOf(key: CellKey): { action: SpriteAction; label?: string } {
+  const [action, label] = key.split(".") as [SpriteAction, string?];
+  return label ? { action, label } : { action };
+}
 
 export const approved = <T extends Made>(versions: T[] | undefined): T | undefined => versions?.find((v) => v.status === "approved");
 
@@ -215,7 +241,7 @@ export class Sprites {
   }
 
   addCell(
-    name: string, action: SpriteAction, direction: Direction, clip: Buffer[], pick: Pick,
+    name: string, action: CellKey, direction: Direction, clip: Buffer[], pick: Pick,
     made: Omit<CellVersion, "version" | "status" | "note" | "createdAt" | "clip" | "clipFrames" | "cutOff" | keyof Pick>,
   ): Promise<string> {
     return this.change(name, async (set) => {
@@ -237,27 +263,27 @@ export class Sprites {
     const from = approved(set.cells[of]?.[direction]);
     if (!from) throw new SpriteRefused(`${name} has no approved ${of} ${direction}, which ${action} is made from.`);
     const clip = await this.readClip(set, of, direction, from);
-    const pick = from.frames.length === count ? mirrorPick(from, clip.length) : pickFrames(await Motion.of([...clip].reverse()), action, count);
+    const pick = from.frames.length === count ? mirrorPick(from, clip.length) : pickFrames(await Motion.of([...clip].reverse()), { action }, count);
     return this.addCell(name, action, direction, clip.reverse(), pick, { prompt: from.prompt, detail: from.detail, seed: from.seed, models: from.models, jobId, view: from.view, reversed: `${of} ${from.version}` });
   }
 
-  private readClip(set: SpriteSet, action: SpriteAction, direction: Direction, cell: CellVersion): Promise<Buffer[]> {
+  private readClip(set: SpriteSet, action: CellKey, direction: Direction, cell: CellVersion): Promise<Buffer[]> {
     const dir = this.clipDir(set, action, direction, cell);
     return Promise.all(Array.from({ length: cell.clipFrames }, (_, i) => fs.readFile(path.join(dir, frameFile(i)))));
   }
 
-  private find(set: SpriteSet, action: SpriteAction, direction: Direction, version: string): CellVersion {
+  private find(set: SpriteSet, action: CellKey, direction: Direction, version: string): CellVersion {
     const cell = set.cells[action]?.[direction]?.find((v) => v.version === version);
     if (!cell) throw new SpriteNotFound(`${set.name} has no ${action} ${direction} ${version}.`);
     return cell;
   }
 
-  private clipDir(set: SpriteSet, action: SpriteAction, direction: Direction, cell: CellVersion): string {
+  private clipDir(set: SpriteSet, action: CellKey, direction: Direction, cell: CellVersion): string {
     return this.path(set.name, "cells", action, direction, cell.clip, "clip");
   }
 
   /** Writes a cell's chosen frames in game size: a strip for the sheet and an animation to look at. */
-  private async render(set: SpriteSet, action: SpriteAction, direction: Direction, cell: CellVersion): Promise<void> {
+  private async render(set: SpriteSet, action: CellKey, direction: Direction, cell: CellVersion): Promise<void> {
     const size = cellSize(set.height), from = this.clipDir(set, action, direction, cell);
     const pictures = await Promise.all(cell.frames.map((i) => fs.readFile(path.join(from, frameFile(i)))));
     cell.cutOff = await touchesEdge(pictures);
@@ -271,17 +297,17 @@ export class Sprites {
   /** A new version with other frames of the same clip; nothing is generated. */
   reframe(r: SpriteReframe): Promise<string> {
     return this.change(r.name, async (set) => {
-      const old = this.find(set, r.action, r.direction, r.version);
+      const key = cellKey(r), old = this.find(set, key, r.direction, r.version);
       if (r.frames?.some((i) => i >= old.clipFrames)) throw new SpriteRefused(`This clip has frames 0 to ${old.clipFrames - 1}.`);
-      const versions = set.cells[r.action]![r.direction]!;
+      const versions = set.cells[key]![r.direction]!;
       let pick: Pick;
       if (r.frames) pick = { frames: r.frames, frameMs: old.frameMs };
       else {
-        pick = pickFrames(await Motion.of(await this.readClip(set, r.action, r.direction, old)), r.action, r.count!);
+        pick = pickFrames(await Motion.of(await this.readClip(set, key, r.direction, old)), { action: r.action, loop: old.loop, stays: old.stays }, r.count!);
       }
       const { reviewedAt: _r, seam: _s, ...rest } = old;
       const cell: CellVersion = { ...rest, ...pick, version: nextVersion(versions), status: "new", note: `Other frames of ${old.version}`, createdAt: new Date().toISOString() };
-      await this.render(set, r.action, r.direction, cell);
+      await this.render(set, key, r.direction, cell);
       versions.push(cell);
       return cell.version;
     });
@@ -290,9 +316,9 @@ export class Sprites {
   /** Approving a version makes it the one in use; the one before it goes back to "new" and can be approved again. */
   review(r: SpriteReview): Promise<SpriteSet> {
     return this.change(r.name, (set) => {
-      const versions: Made[] | undefined = r.action ? set.cells[r.action]?.[r.direction] : set.views[r.direction];
+      const versions: Made[] | undefined = r.action ? set.cells[cellKey({ action: r.action, label: r.label })]?.[r.direction] : set.views[r.direction];
       const target = versions?.find((v) => v.version === r.version);
-      if (!target) throw new SpriteNotFound(`${r.name} has no ${r.action ?? "view"} ${r.direction} ${r.version}.`);
+      if (!target) throw new SpriteNotFound(`${r.name} has no ${r.action ? cellKey({ action: r.action, label: r.label }) : "view"} ${r.direction} ${r.version}.`);
       if (r.status === "approved") for (const v of versions!) if (v.status === "approved") v.status = "new";
       target.status = r.status;
       if (r.note !== undefined) target.note = r.note;
@@ -302,7 +328,7 @@ export class Sprites {
   }
 
   /** One action's approved directions as a sheet, one row each, with frame data in Aseprite's JSON format. */
-  async sheet(name: string, action: SpriteAction): Promise<{ png: Buffer; json: Record<string, unknown> }> {
+  async sheet(name: string, action: CellKey): Promise<{ png: Buffer; json: Record<string, unknown> }> {
     const set = await this.get(name);
     const rows = DIRECTIONS.flatMap((direction) => {
       const cell = approved(set.cells[action]?.[direction]);
@@ -310,13 +336,14 @@ export class Sprites {
     });
     if (!rows.length) throw new SpriteNotFound(`${name} has no approved ${action} animation yet, so there is no sheet.`);
     const size = cellSize(set.height), at = pivot(size);
+    const loops = (cell: CellVersion) => actionText({ action: rowOf(action).action, loop: cell.loop, stays: cell.stays }).loop;
     const strips = await Promise.all(rows.map(({ direction, cell }) => fs.readFile(this.path(name, "cells", action, direction, cell.version, "strip.png"))));
     const columns = Math.max(...rows.map((r) => r.cell.frames.length));
     const png = await packRows(strips.map((s) => [s]), size, columns);
     const frames: Record<string, unknown>[] = [];
     const frameTags: Record<string, unknown>[] = [];
     rows.forEach(({ direction, cell }, y) => {
-      frameTags.push({ name: `${action}-${direction}`, from: frames.length, to: frames.length + cell.frames.length - 1, direction: "forward", ...(ACTION_TEXT[action].loop ? {} : { repeat: "1" }) });
+      frameTags.push({ name: `${action}-${direction}`, from: frames.length, to: frames.length + cell.frames.length - 1, direction: "forward", ...(loops(cell) ? {} : { repeat: "1" }) });
       cell.frames.forEach((_, x) => frames.push({
         filename: `${action}-${direction}-${x}`, frame: { x: x * size, y: y * size, w: size, h: size }, rotated: false, trimmed: false,
         spriteSourceSize: { x: 0, y: 0, w: size, h: size }, sourceSize: { w: size, h: size }, duration: cell.frameMs,
@@ -329,7 +356,7 @@ export class Sprites {
         frameTags,
         slices: [{ name: "feet", keys: [{ frame: 0, bounds: { x: 0, y: 0, w: size, h: size }, pivot: at }] }],
         forge: {
-          set: name, action, loop: ACTION_TEXT[action].loop, characterHeight: set.height,
+          set: name, action, loop: rows.every((r) => loops(r.cell)), characterHeight: set.height,
           versions: Object.fromEntries(rows.map((r) => [r.direction, r.cell.version])),
           missing: DIRECTIONS.filter((d) => !rows.some((r) => r.direction === d)),
         },
@@ -339,9 +366,10 @@ export class Sprites {
   }
 }
 
-export function pickFrames(m: Motion, action: SpriteAction, count: number): Pick {
-  const a = ACTION_TEXT[action];
-  if (a.reverseOf) return mirrorPick(pickFrames(m.reversed(), a.reverseOf, count), m.length);
+export function pickFrames(m: Motion, choice: ActionChoice, count: number): Pick {
+  const a: ActionText = actionText(choice);
+  if (a.reverseOf) return mirrorPick(pickFrames(m.reversed(), { action: a.reverseOf }, count), m.length);
+  if (a.wholeClip) return pickWhole(m, count);
   return a.loop ? pickLoop(m, count, a.pace) : pickOnce(m, count, a.pace, a.stays);
 }
 

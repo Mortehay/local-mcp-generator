@@ -8,16 +8,16 @@ export GID := $(shell id -g)
 
 COMPOSE := docker compose
 GROUPS ?=
-DATA_DIRS := data/postgres data/comfyui/models data/comfyui/output data/comfyui/input data/comfyui/user data/comfyui/temp data/forge data/llm/models
+DATA_DIRS := data/postgres data/comfyui/models data/comfyui/output data/comfyui/input data/comfyui/user data/comfyui/temp data/forge data/llm/models data/comfyui/models/tts
 # Runs pnpm, tests and type checks in a Node container; nothing is installed on the host.
 TEST_PG := forge-test-postgres
 DEV := docker run --rm -u $(UID):$(GID) -e HOME=/tmp -v $(CURDIR):/repo -w /repo/service forge-assets/node-dev
 
-.PHONY: help dirs models models-image models-music models-sfx models-rmbg models-turn models-animate models-3d \
+.PHONY: help dirs models models-image models-music models-sfx models-rmbg models-turn models-animate models-3d models-voice \
         comfy-build comfy-up comfy-down comfy-stop comfy-start comfy-restart \
         comfy-logs comfy-ps comfy-check comfy-shell comfy-versions \
         token forge-build forge-up forge-stop forge-restart forge-logs forge-url firewall-help \
-        llm-logs llm-restart llm-status cam-up cam-down cam-logs \
+        llm-logs llm-restart llm-status tts-build tts-up tts-stop tts-logs tts-status cam-up cam-down cam-logs \
         firewall-allow firewall-remove firewall-status firewall-install firewall-uninstall firewall-log mcp-command concepts-backup concepts-restore \
         dev-image svc-install svc-test svc-typecheck
 
@@ -31,7 +31,7 @@ dirs: ## Create data/ folders as you (Docker would create them as root)
 	@mkdir -p $(DATA_DIRS)
 
 ## --- Models ---
-models: dirs ## Download and verify all models except those for sprites and 3D (or: make models GROUPS="image music")
+models: dirs ## Download and verify all models except those for sprites, 3D and speech (or: make models GROUPS="image music")
 	scripts/fetch-models.sh $(GROUPS)
 models-image: dirs ## FLUX.2 klein 4B, its encoder and VAE (12.45 GB)
 	scripts/fetch-models.sh image
@@ -47,6 +47,8 @@ models-animate: dirs ## Wan 2.2 14B image-to-video and its 4-step add-ons, to an
 	scripts/fetch-models.sh animate
 models-3d: dirs ## TRELLIS.2 and Pixal3D, to turn a picture into a 3D model (16 GB)
 	scripts/fetch-models.sh 3d
+models-voice: dirs ## Qwen3-TTS VoiceDesign and Base, to speak text in a voice you describe (8.4 GB)
+	scripts/fetch-models.sh voice
 
 ## --- ComfyUI ---
 comfy-build: ## Build the ComfyUI image
@@ -91,6 +93,16 @@ llm-logs: ## Follow the text-model server's log (Ctrl+C to leave)
 	$(COMPOSE) logs -f llm
 llm-restart: ## Restart the text-model server (unloads its model)
 	$(COMPOSE) restart llm
+tts-build: ## Build the speech server's image
+	$(COMPOSE) build tts
+tts-up: dirs ## Start the speech server (after make models-voice)
+	$(COMPOSE) up -d tts
+tts-stop: ## Stop the speech server
+	$(COMPOSE) stop tts
+tts-logs: ## Follow the speech server's log (Ctrl+C to leave)
+	$(COMPOSE) logs -f tts
+tts-status: ## Show whether the speech server runs and which model it holds
+	@curl -sf http://127.0.0.1:8092/health || echo "not running: make tts-up"; echo
 llm-status: ## Show which text models the server knows and which one is loaded
 	@curl -fsS http://127.0.0.1:8090/models | python3 -I -c 'import json,sys; [print(m["id"].ljust(8), m["status"]["value"]) for m in json.load(sys.stdin)["data"]]' || echo "The text-model server is not answering on 127.0.0.1:8090. Start it with make forge-up."
 cam-up: ## Start a fake camera: a test pattern over RTSP and HLS, for this computer and the .env receivers (CAM_SIZE=640x480 CAM_FPS=15 CAM_READERS=192.168.0.50 to change it)

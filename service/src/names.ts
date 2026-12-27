@@ -14,9 +14,15 @@ export const ReferenceId = z.string().max(70).regex(
   "use an uploaded reference name, or an image version like teo@v001",
 );
 
-export const ASSET_TYPES = ["image", "map", "sound", "music", "model"] as const;
+/** Lets a program ask again after a restart or a lost answer without making a second job. */
+export const clientRefField = {
+  clientRef: z.string().min(1).max(128).regex(/^[\x21-\x7e]+$/, "use printable characters without spaces").optional()
+    .describe("Your own id for this request. Sending the same request with the same id again returns the job it already made, even a failed or cancelled one; use a new id to try again"),
+};
+
+export const ASSET_TYPES = ["image", "map", "sound", "music", "speech", "mix", "model"] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
-export const TYPE_DIRS: Record<AssetType, string> = { image: "images", map: "maps", sound: "sounds", music: "music", model: "models" };
+export const TYPE_DIRS: Record<AssetType, string> = { image: "images", map: "maps", sound: "sounds", music: "music", speech: "speech", mix: "mixes", model: "models" };
 
 export function versionLabel(n: number): string {
   return `v${String(n).padStart(3, "0")}`;
