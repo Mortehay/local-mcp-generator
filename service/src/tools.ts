@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
-import { ConceptRefused } from "./concepts.js";
+import { ConceptChange, ConceptInput, ConceptRefused } from "./concepts.js";
 import { type Forge, UserError } from "./forge.js";
 import { KEYS, MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { IMAGE_KINDS, ImageRequest } from "./image.js";
@@ -37,8 +37,8 @@ export function createMcpServer(forge: Forge): McpServer {
   const server = new McpServer({ name: "forge-assets", version: "0.1.0" }, {
     instructions:
       "Forge Assets makes pictures, 3D models and sound for games and other projects on the owner's own GPU. " +
-      `The active concept is ${forge.engine.concepts.active.id}: its style is added to pictures, maps and 3D models. The owner chooses it for everyone; ` +
-      "when your project has its own concept, pass its id as concept in every request. service_status lists them. Generation is asynchronous: " +
+      `The active concept is ${forge.engine.concepts.active.id}: its style is added to pictures, maps and 3D models. The owner chooses it for everyone in the web page; ` +
+      "when your project has its own concept, pass its id as concept in every request. concept_list lists them, and concept_create adds one. Generation is asynchronous: " +
       "generate_* returns a job id; poll job_get every 10-30 s until the state is done, failed or cancelled. " +
       "Download files from the links with the same Authorization header. Never approve assets on your own: only the owner decides. " +
       "For more varied results from a short idea, pass imagine: true to generate_* (a text model writes a different detailed prompt per version), " +
@@ -149,6 +149,41 @@ export function createMcpServer(forge: Forge): McpServer {
     inputSchema: ExpandRequest,
     annotations: { readOnlyHint: true },
   }, async (args) => guard("expand_prompt", async () => [text(await forge.expand(args))]));
+
+  const { concepts } = forge.engine;
+  server.registerTool("concept_list", {
+    title: "List concepts",
+    description: "Every concept (the style and world of a project): id, title, whether it is in use, and whether it is a preset or the owner's own.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true },
+  }, async () => guard("concept_list", async () => {
+    const { active, concepts: all } = concepts.view();
+    return [text(all.map(({ id, title, preset }) => ({ id, title, inUse: id === active, preset })))];
+  }));
+
+  server.registerTool("concept_get", {
+    title: "Get concept",
+    description: "One concept with all its texts.",
+    inputSchema: z.object({ concept: Name.optional().describe("Leave out for the one in use") }),
+    annotations: { readOnlyHint: true },
+  }, async ({ concept }) => guard("concept_get", async () => [text(concepts.get(concept))]));
+
+  server.registerTool("concept_create", {
+    title: "Create concept",
+    description:
+      "Save a new concept. Its id is made from the title. It is not put in use: pass its id as concept in your requests, or ask the owner to " +
+      "choose it in the web page's Settings tab. Describe style only in image, figures, maps and models, because these words are added to every request; " +
+      "end image and models with \"no text, no logo\".",
+    inputSchema: ConceptInput,
+  }, async (args) => guard("concept_create", async () => [text(await forge.actions.record("create concept", args.title, () => concepts.create(args)))]));
+
+  server.registerTool("concept_update", {
+    title: "Change concept",
+    description:
+      "Change texts of one of the owner's own concepts; those left out stay as they are, and an empty text adds nothing. The old text is not kept. " +
+      "If the concept is in use, the change counts for everyone. Presets, deleting, and choosing the one in use are only in the web page's Settings tab.",
+    inputSchema: ConceptChange,
+  }, async (args) => guard("concept_update", async () => [text(await forge.actions.record("change concept", args.concept, () => concepts.change(args)))]));
 
   server.registerTool("lore_list", {
     title: "List lore",

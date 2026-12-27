@@ -279,28 +279,27 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
       } else if (req.method !== "GET") return send(res, 404, "Not found.");
       return send(res, 200, await firewall.view());
     }
-    if (a === "admin" && b === "concepts") {
-      requireAdmin(req);
+    if (a === "concepts" && !d) {
       const { concepts } = forge.engine;
       const view = (selected?: string) => send(res, 200, { ...concepts.view(), selected });
-      if (!c && req.method === "GET") return view();
-      if (!c && req.method === "POST") {
+      if (!b && req.method === "GET") return view();
+      if (!b && req.method === "POST") {
         const input = ConceptInput.parse(await json());
         return view((await forge.actions.record("create concept", input.title, () => concepts.create(input))).id);
       }
-      if (c === "draft" && !d && req.method === "POST") return send(res, 200, await forge.draftConcept(ConceptRequest.parse(await json())));
-      if (c && d === "use" && req.method === "POST") {
-        await forge.actions.record("use concept", c, () => concepts.use(c));
-        return view(c);
+      if (b === "draft" && !c && req.method === "POST") return send(res, 200, await forge.draftConcept(ConceptRequest.parse(await json())));
+      if (b && c === "use" && req.method === "POST") {
+        await forge.actions.record("use concept", b, () => concepts.use(b));
+        return view(b);
       }
-      if (c && !d && req.method === "PUT") {
+      if (b && !c && req.method === "PUT") {
         const input = ConceptInput.parse(await json());
-        await forge.actions.record("change concept", c, () => concepts.save(c, input));
-        return view(c);
+        await forge.actions.record("change concept", b, () => concepts.save(b, input));
+        return view(b);
       }
-      if (c && !d && req.method === "DELETE") {
-        await forge.actions.record("remove own concept", c, () => concepts.remove(c));
-        return view(c);
+      if (b && !c && req.method === "DELETE") {
+        await forge.actions.record("remove own concept", b, () => concepts.remove(b));
+        return view(b);
       }
       return send(res, 404, "Not found.");
     }

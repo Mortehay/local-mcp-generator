@@ -27,7 +27,7 @@ Things you can type in Claude Code on the game computer once `forge-assets` is c
 
 ## Images
 
-Tool: `generate_image`. Kinds: character, creature, prop, vehicle, icon, background, story-panel, portrait. The style of the [concept](concepts.md) in use is added unless you turn it off, or name another concept.
+Tool: `generate_image`. Kinds: character, creature, prop, vehicle, icon, background, story-panel, portrait. The style of the [concept](concepts.md) in use is added unless you turn it off, or name another concept: *"…with the forge-assets concept anime"*.
 
 > With forge-assets, generate a creature named rivet-beetle: a dog-sized beetle built from riveted brass plates, facing left, transparent background. Show me the preview when it's done.
 

@@ -6,11 +6,11 @@ A new installation starts with **Blank**, which adds nothing: your prompts are u
 
 ## Choose a concept
 
-1. On the asset computer, open the web page and go to the **Admin** tab. It needs the admin password, `ADMIN_TOKEN` in `.env`.
+1. Open the web page on any computer that may use it, sign in as usual, and go to the **Settings** tab. It needs no admin password.
 2. Under **Concept**, pick one from the list. Its texts show below.
 3. Press **Use this concept**.
 
-It works at once, for everyone, without a restart. Jobs already waiting keep the concept they were asked with.
+It works at once, **for everyone**, without a restart. The **Actions** tab shows who changed it. Jobs already waiting keep the concept they were asked with.
 
 The presets:
 
@@ -60,6 +60,18 @@ To adjust a concept instead, pick it, tick **Change the texts below instead of s
 
 Drafts are refused while a sprite is being made, because both need the same memory. Try again when that job is done.
 
+## Make or change one through Claude
+
+On a computer where Claude is connected, ask in your own words:
+
+> Create a forge-assets concept named Lighthouse Keeper: a calm puzzle game on a cold coast, gouache painting, muted blues, warm lamp light.
+
+> Make the lighthouse-keeper concept darker and colder.
+
+> Generate a character named sky-courier with the forge-assets concept anime.
+
+Claude can read every concept, add new ones and change your own. A new concept isn't put in use: Claude names it in its requests, or you choose it in Settings. Choosing the one in use, changing presets and deleting are possible only in the Settings tab, so a task can't switch the style for everyone.
+
 ## What each text does
 
 | Field | Added to | Example |
@@ -89,11 +101,11 @@ Not affected: sound and music get no style text, so put the style in their promp
 
 ## Two projects at the same time
 
-The concept in use is the default for everyone. A project can name its own instead, and then switching in the Admin tab doesn't affect it. Tell Claude in that project:
+The concept in use is the default for everyone. A project can name its own instead, and then switching in the Settings tab doesn't affect it. Tell Claude in that project:
 
 > Use the forge-assets concept forge-and-fender in every request.
 
-Better, put that line in the project's `CLAUDE.md`, so that Claude always knows. Claude sees the names with `service_status`. If a request names a concept that doesn't exist, it is refused with the list of names.
+Better, put that line in the project's `CLAUDE.md`, so that Claude always knows. Claude sees the names with `concept_list`. If a request names a concept that doesn't exist, it is refused with the list of names.
 
 To leave the style out of a single request, untick **Concept style** in the form, or ask Claude for `useHouseStyle: false`.
 

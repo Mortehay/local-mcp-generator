@@ -39,6 +39,7 @@
         <button role="tab" data-tab="sprites" aria-selected="false">Sprites</button>
         <button role="tab" data-tab="lore" aria-selected="false">Lore</button>
         <button role="tab" data-tab="usage" aria-selected="false">Usage</button>
+        <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
         <button role="tab" data-tab="admin" aria-selected="false">Admin</button>
       </nav>
       <span id="status" class="status" aria-live="polite"></span>
@@ -473,8 +474,43 @@
         </tr></thead><tbody id="usage-clients"></tbody></table>
         <p id="usage-note" class="hint"></p>
       </section>
+      <section id="tab-settings" class="tab" hidden>
+        <div class="bar"><h2>Settings</h2></div>
+        <form id="concept-form" class="form concept-form">
+          <h2>Concept: the style of everything made</h2>
+          <p class="hint">The concept in use adds its texts to every new picture, map and 3D model. Pick a preset or write your own. The choice counts for everyone who uses this service. Jobs already waiting keep the concept they were asked with; sounds and sprites have no style text.</p>
+          <div class="row">
+            <label>Concept <select id="concept-pick"></select></label>
+            <button id="concept-use" type="button">Use this concept</button>
+          </div>
+          <p id="concept-state" class="hint"></p>
+          <fieldset class="concept-writer"><legend>Let the text model write it</legend>
+            <label>Your project in your own words, in any language <textarea id="concept-request" rows="2" maxlength="2000" placeholder="a calm puzzle game about lighthouses, painted in gouache, muted blues"></textarea></label>
+            <label>Text model <select id="concept-model">
+              <option value="lore">Big (Qwen3.6 35B): follows your words more closely; about 20 s, 2 minutes the first time</option>
+              <option value="writer">Small (Qwen3-VL 8B): about 20 s, up to a minute the first time</option>
+            </select></label>
+            <label class="check"><input id="concept-change" type="checkbox"> Change the texts below instead of starting new</label>
+            <button id="concept-draft" type="button" class="secondary">Write a draft</button>
+            <p id="concept-draft-note" class="hint" role="status"></p>
+          </fieldset>
+          <label>Title <input name="title" required maxlength="80"></label>
+          <label>World: what is being made, told to the text models <textarea name="world" rows="2" maxlength="1000"></textarea></label>
+          <label>Pictures: added to every picture <textarea name="image" rows="3" maxlength="1000"></textarea></label>
+          <label>Characters and creatures: also added to those, such as the camera angle <textarea name="figures" rows="2" maxlength="1000"></textarea></label>
+          <label>Maps <textarea name="maps" rows="2" maxlength="1000"></textarea></label>
+          <label>3D models: used alone for the picture a model is built from <textarea name="models" rows="2" maxlength="1000"></textarea></label>
+          <div class="row">
+            <button type="submit">Save changes</button>
+            <button id="concept-new" class="secondary" type="button">Save as a new concept</button>
+            <button id="concept-remove" class="secondary" type="button">Delete</button>
+          </div>
+          <p id="concept-result" class="result" role="status"></p>
+        </form>
+      </section>
+
       <section id="tab-admin" class="tab" hidden>
-        <div class="bar"><h2>Admin</h2></div>
+        <div class="bar"><h2>Admin: who can use the service</h2></div>
         <p id="admin-message" class="hint"></p>
         <form id="admin-signin" class="form" hidden>
           <label for="admin-token">Admin password</label>
@@ -484,38 +520,6 @@
           <p id="admin-error" class="error" role="alert"></p>
         </form>
         <div id="admin-body" hidden>
-          <form id="concept-form" class="form concept-form">
-            <h2>Concept: the style of everything made</h2>
-            <p class="hint">The concept in use adds its texts to every new picture, map and 3D model. Pick a preset or write your own. Jobs already waiting keep the concept they were asked with; sounds and sprites have no style text.</p>
-            <div class="row">
-              <label>Concept <select id="concept-pick"></select></label>
-              <button id="concept-use" type="button">Use this concept</button>
-            </div>
-            <p id="concept-state" class="hint"></p>
-            <fieldset class="concept-writer"><legend>Let the text model write it</legend>
-              <label>Your project in your own words, in any language <textarea id="concept-request" rows="2" maxlength="2000" placeholder="a calm puzzle game about lighthouses, painted in gouache, muted blues"></textarea></label>
-              <label>Text model <select id="concept-model">
-                <option value="lore">Big (Qwen3.6 35B): follows your words more closely; about 20 s, 2 minutes the first time</option>
-                <option value="writer">Small (Qwen3-VL 8B): about 20 s, up to a minute the first time</option>
-              </select></label>
-              <label class="check"><input id="concept-change" type="checkbox"> Change the texts below instead of starting new</label>
-              <button id="concept-draft" type="button" class="secondary">Write a draft</button>
-              <p id="concept-draft-note" class="hint" role="status"></p>
-            </fieldset>
-            <label>Title <input name="title" required maxlength="80"></label>
-            <label>World: what is being made, told to the text models <textarea name="world" rows="2" maxlength="1000"></textarea></label>
-            <label>Pictures: added to every picture <textarea name="image" rows="3" maxlength="1000"></textarea></label>
-            <label>Characters and creatures: also added to those, such as the camera angle <textarea name="figures" rows="2" maxlength="1000"></textarea></label>
-            <label>Maps <textarea name="maps" rows="2" maxlength="1000"></textarea></label>
-            <label>3D models: used alone for the picture a model is built from <textarea name="models" rows="2" maxlength="1000"></textarea></label>
-            <div class="row">
-              <button type="submit">Save changes</button>
-              <button id="concept-new" class="secondary" type="button">Save as a new concept</button>
-              <button id="concept-remove" class="secondary" type="button">Delete</button>
-            </div>
-            <p id="concept-result" class="result" role="status"></p>
-          </form>
-          <h2 class="sub">Who can use the service</h2>
           <form id="token-add" class="form">
             <h2>Give a person access</h2>
             <div class="row">

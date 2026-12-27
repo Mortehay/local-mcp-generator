@@ -7,24 +7,39 @@ import { Name } from "./names.js";
 
 export class ConceptRefused extends Error {}
 
-const text = (about: string) => z.string().trim().max(1000).default("").describe(about);
+const ABOUT = {
+  world: "What is being made and its setting; told to the text models that write prompts and lore",
+  image: "Added to every picture: medium, line work, shading, colours, light. Style only, no subject",
+  figures: "Added to characters and creatures, before the picture style: camera angle, framing, background",
+  maps: "Added to maps, instead of the picture style",
+  models: "Added to the pictures drawn for 3D models, instead of the picture style: shapes, materials, even light",
+};
+const text = (k: keyof typeof ABOUT) => z.string().trim().max(1000).default("").describe(ABOUT[k]);
+const change = (k: keyof typeof ABOUT) => z.string().trim().max(1000).optional().describe(ABOUT[k]);
 
 /** The look and setting of one project. Every text may be empty; an empty one adds nothing. */
 export const ConceptInput = z.strictObject({
   title: z.string().trim().min(1).max(80),
-  world: text("What is being made and its setting; told to the text models that write prompts and lore"),
-  image: text("Added to every picture"),
-  figures: text("Added to characters and creatures, before the picture style"),
-  maps: text("Added to maps"),
-  models: text("Added to the pictures drawn for 3D models"),
+  world: text("world"),
+  image: text("image"),
+  figures: text("figures"),
+  maps: text("maps"),
+  models: text("models"),
 });
+/** Only the texts given are changed. */
+export const ConceptChange = z.strictObject({
+  concept: Name.describe("The concept's id, from concept_list"),
+  title: z.string().trim().min(1).max(80).optional(),
+  world: change("world"), image: change("image"), figures: change("figures"), maps: change("maps"), models: change("models"),
+});
+export type ConceptChange = z.infer<typeof ConceptChange>;
 export type ConceptTexts = z.infer<typeof ConceptInput>;
 export interface Concept extends ConceptTexts { id: string }
 
 export const BLANK: Concept = { id: "blank", title: "Blank", world: "", image: "", figures: "", maps: "", models: "" };
 
 export const conceptField = {
-  concept: Name.optional().describe("Work in this concept (style and world) instead of the active one; service_status lists them. Leave out for the active one"),
+  concept: Name.optional().describe("Work in this concept (style and world) instead of the active one; concept_list lists them. Leave out for the active one"),
 };
 
 /** The concepts: Blank, the presets in config/concepts.json, and the owner's own, which are in Postgres with the choice of the active one. */
@@ -96,7 +111,7 @@ export class Concepts {
     return [...ids].map((id) => this.find(id)!);
   }
 
-  /** For the admin panel: every concept with its texts, and whether it is a preset and has been changed. */
+  /** For the Settings tab: every concept with its texts, and whether it is a preset and has been changed. */
   view() {
     return {
       active: this.activeId,
@@ -123,6 +138,14 @@ export class Concepts {
     if (id === BLANK.id) throw new ConceptRefused("Blank stays empty. Save your texts as a new concept instead.");
     this.get(id);
     return this.write(id, c);
+  }
+
+  /** Changes some texts of the owner's own concept; presets are left to the Settings tab. */
+  async change({ concept: id, ...texts }: ConceptChange): Promise<Concept> {
+    const { id: _, ...now } = this.get(id);
+    if (id === BLANK.id || this.presets.has(id)) throw new ConceptRefused(`${id} is a preset, and presets are changed only in the web page's Settings tab. Create a concept of your own instead.`);
+    const given = Object.fromEntries(Object.entries(texts).filter(([, v]) => v !== undefined));
+    return this.write(id, { ...now, ...given });
   }
 
   private async write(id: string, c: ConceptTexts): Promise<Concept> {

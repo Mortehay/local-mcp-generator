@@ -970,12 +970,11 @@ describe("admin panel", () => {
 });
 
 describe("concepts", () => {
-  const key = "c".repeat(44);
-  const admin = async (method: string, p = "", body?: unknown, headers: Record<string, string> = { "X-Forge-Admin": key }) => {
-    const r = await fetch(`${base()}/api/admin/concepts${p}`, { method, headers: { ...auth, "Content-Type": "application/json", ...headers }, body: body && JSON.stringify(body) });
+  const concepts = async (method: string, p = "", body?: unknown, headers: Record<string, string> = auth) => {
+    const r = await fetch(`${base()}/api/concepts${p}`, { method, headers: { "Content-Type": "application/json", ...headers }, body: body && JSON.stringify(body) });
     return { status: r.status, data: await r.json() as any };
   };
-  const restart = async () => { await svc!.close(); svc = await startService(env({ ADMIN_TOKEN: key })); };
+  const restart = async () => { await svc!.close(); svc = await startService(env()); };
   const texts = { title: "Mole Quest!", world: "a puzzle game about moles", image: "chalk drawing", figures: "side view", maps: "chalk map", models: "clay toy" };
 
   it("start blank, so nothing is added to a prompt or told to the text model", async () => {
@@ -992,13 +991,12 @@ describe("concepts", () => {
     await c.close();
   });
 
-  it("are chosen and written in the admin panel, reach every kind of prompt, and outlive a restart", async () => {
-    await restart();
-    for (const [m, p] of [["GET", ""], ["POST", ""], ["POST", "/anime/use"], ["PUT", "/anime"], ["DELETE", "/anime"], ["POST", "/draft"]]) expect((await admin(m!, p, undefined, {})).status, `${m} ${p}`).toBe(403);
-    const made = (await admin("POST", "", texts)).data;
+  it("are chosen and written with the normal token, reach every kind of prompt, and outlive a restart", async () => {
+    for (const [m, p] of [["GET", ""], ["POST", ""], ["POST", "/anime/use"], ["PUT", "/anime"], ["DELETE", "/anime"], ["POST", "/draft"]]) expect((await concepts(m!, p, undefined, {})).status, `${m} ${p}`).toBe(401);
+    const made = (await concepts("POST", "", texts)).data;
     expect(made).toMatchObject({ active: "blank", selected: "mole-quest" });
-    expect((await admin("POST", "", { ...texts, title: "Кроти" })).data.selected).toBe("concept");
-    expect((await admin("POST", "/mole-quest/use")).data.active).toBe("mole-quest");
+    expect((await concepts("POST", "", { ...texts, title: "Кроти" })).data.selected).toBe("concept");
+    expect((await concepts("POST", "/mole-quest/use")).data.active).toBe("mole-quest");
     await restart();
 
     const c = await connect();
@@ -1018,14 +1016,13 @@ describe("concepts", () => {
   });
 
   it("stay with the job that was asked for in them, and can be named per request", async () => {
-    await restart();
-    await admin("POST", "", texts);
+    await concepts("POST", "", texts);
     comfy.delayMs = 400;
     const c = await connect();
     const first = (await call(c, "generate_image", image("first"))).data.jobId;
     const second = (await call(c, "generate_image", image("second", { kind: "prop" }))).data.jobId;
     const named = (await call(c, "generate_image", image("named", { kind: "prop", concept: "mole-quest" }))).data.jobId;
-    await admin("POST", "/anime/use");
+    await concepts("POST", "/anime/use");
     for (const id of [first, second, named]) await waitJob(c, id);
     const sent = comfy.prompts.map((p: any) => p.prompt.inputs.text);
     expect(sent.slice(-2)).toEqual(["a brass beetle", "a brass beetle. chalk drawing"]);
@@ -1038,32 +1035,47 @@ describe("concepts", () => {
   });
 
   it("can't lose the blank one, a preset or the one in use", async () => {
-    await restart();
-    const preset = (await admin("GET")).data.concepts.find((x: any) => x.id === "anime");
-    expect((await admin("PUT", "/blank", texts)).status).toBe(400);
-    expect((await admin("DELETE", "/anime")).status).toBe(400);
-    expect((await admin("PUT", "/anime", { ...texts, title: "My anime" })).data.concepts.find((x: any) => x.id === "anime")).toMatchObject({ title: "My anime", preset: true, changed: true });
-    expect((await admin("DELETE", "/anime")).data.concepts.find((x: any) => x.id === "anime")).toEqual(preset);
-    await admin("POST", "", texts);
-    await admin("POST", "/mole-quest/use");
-    expect((await admin("DELETE", "/mole-quest")).data.error).toMatch(/in use/);
-    await admin("POST", "/blank/use");
-    expect((await admin("DELETE", "/mole-quest")).data.concepts.some((x: any) => x.id === "mole-quest")).toBe(false);
-    expect((await admin("PUT", "/nowhere", texts)).status).toBe(400);
-    expect((await admin("POST", "", { ...texts, colour: "red" })).status).toBe(400);
+    const preset = (await concepts("GET")).data.concepts.find((x: any) => x.id === "anime");
+    expect((await concepts("PUT", "/blank", texts)).status).toBe(400);
+    expect((await concepts("DELETE", "/anime")).status).toBe(400);
+    expect((await concepts("PUT", "/anime", { ...texts, title: "My anime" })).data.concepts.find((x: any) => x.id === "anime")).toMatchObject({ title: "My anime", preset: true, changed: true });
+    expect((await concepts("DELETE", "/anime")).data.concepts.find((x: any) => x.id === "anime")).toEqual(preset);
+    await concepts("POST", "", texts);
+    await concepts("POST", "/mole-quest/use");
+    expect((await concepts("DELETE", "/mole-quest")).data.error).toMatch(/in use/);
+    await concepts("POST", "/blank/use");
+    expect((await concepts("DELETE", "/mole-quest")).data.concepts.some((x: any) => x.id === "mole-quest")).toBe(false);
+    expect((await concepts("PUT", "/nowhere", texts)).status).toBe(400);
+    expect((await concepts("POST", "", { ...texts, colour: "red" })).status).toBe(400);
+  });
+
+  it("can be read, added and changed over MCP, but not chosen, deleted, or changed when a preset", async () => {
+    const c = await connect();
+    const made = await call(c, "concept_create", texts);
+    expect(made.data).toEqual({ id: "mole-quest", ...texts });
+    expect((await call(c, "concept_update", { concept: "mole-quest", image: "ink drawing", world: "" })).data).toEqual({ id: "mole-quest", ...texts, image: "ink drawing", world: "" });
+    expect((await call(c, "concept_get", { concept: "mole-quest" })).data).toMatchObject({ image: "ink drawing", figures: "side view" });
+    expect((await call(c, "concept_get")).data.id).toBe("blank");
+    expect((await call(c, "concept_list")).data).toEqual(expect.arrayContaining([
+      { id: "blank", title: "Blank", inUse: true, preset: true }, { id: "mole-quest", title: "Mole Quest!", inUse: false, preset: false }]));
+    for (const id of ["anime", "blank"]) expect((await call(c, "concept_update", { concept: id, image: "x" })).data).toMatch(/is a preset/);
+    expect((await call(c, "concept_update", { concept: "nowhere", image: "x" })).data).toMatch(/no concept named/);
+    expect((await c.listTools()).tools.map((t) => t.name).filter((n) => n.startsWith("concept_")).sort()).toEqual(["concept_create", "concept_get", "concept_list", "concept_update"]);
+    await waitJob(c, (await call(c, "generate_image", image("inked", { concept: "mole-quest" }))).data.jobId);
+    expect((comfy.prompts.at(-1) as any).prompt.inputs.text).toBe("a brass beetle. side view. ink drawing");
+    await c.close();
   });
 
   it("can be drafted or changed by the text model, without saving anything", async () => {
-    await restart();
-    const draft = await admin("POST", "/draft", { request: "a calm game about lighthouses" });
+    const draft = await concepts("POST", "/draft", { request: "a calm game about lighthouses" });
     expect(draft.data).toEqual({ title: "drafted title", world: "drafted world", image: "drafted image, no text, no logo", figures: "drafted figures", maps: "drafted maps", models: "drafted models, no text, no logo" });
     expect(llm.requests.at(-1)!.messages[1]!.content).toContain("lighthouses");
     expect(llm.requests.at(-1)!.model).toBe("lore");
-    await admin("POST", "/draft", { request: "make it darker", current: texts, model: "writer" });
+    await concepts("POST", "/draft", { request: "make it darker", current: texts, model: "writer" });
     expect(llm.requests.at(-1)!.model).toBe("writer");
-    expect((await admin("POST", "/draft", { request: "make it darker", model: "huge" })).status).toBe(400);
+    expect((await concepts("POST", "/draft", { request: "make it darker", model: "huge" })).status).toBe(400);
     expect(llm.requests.at(-1)!.messages[1]!.content).toMatch(/chalk drawing[\s\S]*make it darker/);
-    expect((await admin("GET")).data.concepts.some((x: any) => x.title === "drafted title")).toBe(false);
+    expect((await concepts("GET")).data.concepts.some((x: any) => x.title === "drafted title")).toBe(false);
   });
 });
 

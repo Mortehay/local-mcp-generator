@@ -5,8 +5,8 @@
 A local service that makes pictures, 3D models and sound for games and other projects. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
 
 **It isn't tied to one game or style.** Its pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and the look of its pictures, characters, maps and 3D models. Start from Blank or one of ten presets, then change it in either place:
-- **In the Admin tab:** choose, edit or add concepts, or let a text model write one from a sentence. It works at once.
-- **In a JSON file:** edit the presets in [config/concepts.json](config/concepts.json), then run `make forge-restart`. A preset you have changed in the Admin tab keeps your version until you put it back.
+- **In the Settings tab** of the web page: choose, edit or add concepts, or let a text model write one from a sentence. It works at once.
+- **In a JSON file:** edit the presets in [config/concepts.json](config/concepts.json), then run `make forge-restart`. A preset you have changed in the Settings tab keeps your version until you put it back.
 
 The guide is [docs/concepts.md](docs/concepts.md).
 
@@ -136,6 +136,8 @@ Generating takes minutes, so the generate tools answer at once with a job id. Cl
 | | `model_print` | Any 3D model as an STL for a 3D printer, at a height in millimetres, with a check for holes and loose pieces. |
 | | `asset_mirror` | The next version of an image as a left-right flip, in about a second. |
 | Prompts and lore | `expand_prompt` | Turns a short idea into 1–3 detailed prompts to pick from. Nothing is queued. |
+| | `concept_list`, `concept_get` | The concepts, which one is in use, and their texts. |
+| | `concept_create`, `concept_update` | Add a concept, or change one of your own. Presets, deleting and choosing the one in use stay in the Settings tab. |
 | | `lore_list`, `lore_get`, `lore_write` | Read and store the game's world: places, characters, factions, stories. |
 | | `lore_imagine` | The big text model writes a new lore entry that fits the rest. |
 | Sprites | `sprite_create` | Starts a set from a library picture or an uploaded one: a character, or a vehicle. |
@@ -174,7 +176,8 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 | **Sprites** | **New sprite set** from a library picture or an uploaded one, with a description and a height in pixels. In a set: a grid of actions × directions; click a picture to review it, or an empty cell to fill it. **Make** views or an action in chosen directions, 4–8 frames, 1–3 versions each, with a correction note. In a version: **Approve**, **Reject**, **Make version with these** frames, **Redo with a correction**. Per action: download the **Sheet** (PNG) and its **JSON**. |
 | **Lore** | List, read, write and **Delete** entries (name, title, kind, text). **Imagine a new entry**: the big text model writes one that fits the rest, as a queued job. |
 | **Usage** | Card time for the last day, week, month or everything: by model, by computer, and a chart per day, or per hour of one day. |
-| **Admin** | Only on the asset computer, with the admin password. **Concept:** choose the style and world of everything made, from presets or your own, or let a text model write one ([guide](docs/concepts.md)). **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. **Firewall:** turn it on or off, and choose who may reach the service, the fake camera, SSH and vision-service, then **Save**. Without the firewall helper, each list change shows the `make firewall-…` command to run instead. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
+| **Settings** | **Concept:** choose the style and world of everything made, from presets or your own, or let a text model write one ([guide](docs/concepts.md)). It counts for everyone, and needs no admin password. |
+| **Admin** | Only on the asset computer, with the admin password. **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. **Firewall:** turn it on or off, and choose who may reach the service, the fake camera, SSH and vision-service, then **Save**. Without the firewall helper, each list change shows the `make firewall-…` command to run instead. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
 
 ### Only on one side
 

@@ -181,13 +181,14 @@ Give each device a fixed address in your router, or add it by computer name. If 
 - **Library:** every version, with a preview, prompt, seed, models, downloads, and Approve / Reject. The automatic check says on each version what it found and why; you can filter by it. Actions, History and Library have a search box and show 30 rows a page; you can choose another number below the list.
 - **Lore:** the game's world, one entry each: write and edit entries, or let the big text model imagine a new one that fits.
 - **Usage:** card time, runs, model loads and output, per model, per computer and per day, and the tokens the text models read and wrote. It also explains what each model is used for, and what else it could do.
+- **Settings:** the [concept](concepts.md), or style, that everything is made in. It counts for everyone, and needs no admin password.
 - **Admin:** who may use the service, and the rules of the automatic check; see below.
 
 The token is kept only for that browser tab.
 
 ### Admin tab
 
-The Admin tab decides who may use the service, and which [concept](concepts.md), or style, it works in. It works only on the asset computer itself, and needs a second password: `ADMIN_TOKEN` in [.env](../.env). `make token` creates it. A laptop that has the normal token still can't change who is allowed.
+The Admin tab decides who may use the service. It works only on the asset computer itself, and needs a second password: `ADMIN_TOKEN` in [.env](../.env). `make token` creates it. A laptop that has the normal token still can't change who is allowed.
 
 Changes apply at once, with no restart. A person needs two things: a token, and a computer that is in one of the address lists.
 
