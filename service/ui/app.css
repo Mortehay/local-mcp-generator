@@ -133,7 +133,8 @@ dialog .close button { background: none; color: var(--muted); font-size: 1.4rem;
 .concept-form { max-width: none; }
 .concept-form .row { align-items: end; }
 .concept-bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 1rem; align-items: center; justify-content: space-between; background: var(--panel); padding: .5rem 0; border-bottom: 1px solid var(--line); }
-.concept-bar p { margin: 0; }
+.concept-bar p { margin: 0 auto 0 0; }
+#concept-preview-note:empty { display: none; }
 .concept-bar button { flex: none; }
 .concept-form h3 { margin: .8rem 0 .4rem; font-size: .95rem; }
 .concept-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .7rem; }

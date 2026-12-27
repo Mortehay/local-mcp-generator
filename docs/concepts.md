@@ -7,7 +7,7 @@ A new installation starts with **Blank**, which adds nothing: your prompts are u
 ## Choose a concept
 
 1. Open the web page on any computer that may use it, sign in as usual, and go to the **Settings** tab. It needs no admin password.
-2. Under **Concept**, click a picture to pick that concept. Its texts show below. Presets have a preview picture; your own concepts don't.
+2. Under **Concept**, click a picture to pick that concept. Its texts show below. Presets have a preview picture; for your own concepts, press [**Draw a preview**](#draw-a-preview).
 3. Press **Use this concept**.
 
 It works at once, **for everyone**, without a restart. The **Actions** tab shows who changed it. Jobs already waiting keep the concept they were asked with.
@@ -73,6 +73,14 @@ To adjust a concept instead, pick it, tick **Change the texts below instead of s
 
 Drafts are refused while a sprite is being made, because both need the same memory. Try again when that job is done.
 
+## Draw a preview
+
+Pick a concept of your own, or a preset you have changed, and press **Draw a preview**. The service draws the same courier and van as for the presets, so you can compare the styles. It takes about 10 seconds, or about a minute longer if the image model must load first. With other jobs waiting, it takes its turn in the queue.
+
+- It is drawn from the saved texts, so save your changes first.
+- If you change the style later, the card says "changed since this preview". Press **Draw the preview again** to update it.
+- The picture is kept with the concept in the database, not in the Library. Deleting the concept, or putting a preset back, removes it. `make concepts-backup` includes it.
+
 ## Make or change one through Claude
 
 On a computer where Claude is connected, ask in your own words:
@@ -128,7 +136,7 @@ Lore is shared by all concepts. If you keep lore for two projects, only turn on 
 
 ## Where it is kept
 
-- Your concepts, your changes to presets, and the choice of the one in use are in the Postgres database, in `data/postgres/`.
+- Your concepts with their previews, your changes to presets, and the choice of the one in use are in the Postgres database, in `data/postgres/`.
 - The original presets are in [config/concepts.json](../config/concepts.json). To add a preset for every installation, add it there and run `make forge-restart`. For its preview, put a 480×240 picture in `service/ui/concept-<name>.webp`; without one the page says "No preview".
 
 Back up and restore your own concepts:

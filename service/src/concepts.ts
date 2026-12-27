@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import pg from "pg";
@@ -36,6 +37,11 @@ export type ConceptChange = z.infer<typeof ConceptChange>;
 export type ConceptTexts = z.infer<typeof ConceptInput>;
 export interface Concept extends ConceptTexts { id: string }
 
+/** The picture of a concept in the database, and the texts it was drawn with. */
+interface Preview { picture: Buffer; hash: string; image: string; figures: string }
+const preview = (picture: Buffer, { image, figures }: { image: string; figures: string }): Preview =>
+  ({ picture, hash: createHash("sha256").update(picture).digest("hex").slice(0, 12), image, figures });
+
 export const BLANK: Concept = { id: "blank", title: "Blank", world: "", image: "", figures: "", maps: "", models: "" };
 
 export const conceptField = {
@@ -47,6 +53,7 @@ export class Concepts {
   private pool: pg.Pool;
   private presets = new Map<string, Concept>();
   private own = new Map<string, Concept>();
+  private previews = new Map<string, Preview>();
   private activeId = BLANK.id;
 
   constructor(private databaseUrl: string, private presetFile: string) {
@@ -61,8 +68,12 @@ export class Concepts {
       await this.createDatabase();
       await this.pool.query(`CREATE SCHEMA IF NOT EXISTS forge;
         CREATE TABLE IF NOT EXISTS forge.concepts (id text PRIMARY KEY, texts jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+        ALTER TABLE forge.concepts ADD COLUMN IF NOT EXISTS preview bytea, ADD COLUMN IF NOT EXISTS preview_texts jsonb;
         CREATE TABLE IF NOT EXISTS forge.settings (key text PRIMARY KEY, value jsonb NOT NULL)`);
-      for (const { id, texts } of (await this.pool.query("SELECT id, texts FROM forge.concepts")).rows) this.own.set(id, { id, ...ConceptInput.parse(texts) });
+      for (const r of (await this.pool.query("SELECT id, texts, preview, preview_texts FROM forge.concepts")).rows) {
+        this.own.set(r.id, { id: r.id, ...ConceptInput.parse(r.texts) });
+        if (r.preview && r.preview_texts) this.previews.set(r.id, preview(r.preview, r.preview_texts));
+      }
       const active = (await this.pool.query("SELECT value FROM forge.settings WHERE key = 'concept'")).rows[0]?.value;
       if (typeof active === "string" && this.find(active)) this.activeId = active;
       else if (active) log("concepts.missing", { active });
@@ -115,8 +126,39 @@ export class Concepts {
   view() {
     return {
       active: this.activeId,
-      concepts: this.list().map((c) => ({ ...c, preset: c.id === BLANK.id || this.presets.has(c.id), changed: this.presets.has(c.id) && this.own.has(c.id) })),
+      concepts: this.list().map((c) => ({ ...c, preset: this.isPreset(c.id), changed: this.presets.has(c.id) && this.own.has(c.id), ...this.picture(c.id) })),
     };
+  }
+
+  private isPreset(id: string): boolean {
+    return id === BLANK.id || this.presets.has(id);
+  }
+
+  /** Where the web page finds the concept's picture, and whether its style has changed since. */
+  picture(id: string): { picture?: string; pictureOld?: boolean } {
+    const drawn = this.previews.get(id), now = this.get(id);
+    if (drawn) return { picture: `/api/concepts/${id}/preview?v=${drawn.hash}`, pictureOld: drawn.image !== now.image || drawn.figures !== now.figures };
+    if (!this.isPreset(id)) return {};
+    const original = this.presets.get(id);
+    return { picture: `/ui/concept-${id}.webp`, pictureOld: Boolean(original && (original.image !== now.image || original.figures !== now.figures)) };
+  }
+
+  preview(id: string): Buffer | undefined {
+    return this.previews.get(id)?.picture;
+  }
+
+  /** The concept to draw a preview of; unchanged presets have theirs. */
+  forPreview(id: string): Concept {
+    const c = this.get(id);
+    if (!this.own.has(id)) throw new ConceptRefused("This preset already has its picture.");
+    return c;
+  }
+
+  /** Keeps the picture with the concept, so a backup holds both and deleting removes both. */
+  async setPreview(id: string, picture: Buffer, { image, figures }: { image: string; figures: string }): Promise<void> {
+    const { rowCount } = await this.pool.query("UPDATE forge.concepts SET preview = $2, preview_texts = $3 WHERE id = $1", [id, picture, JSON.stringify({ image, figures })]);
+    if (!rowCount) throw new ConceptRefused(`The concept ${id} was deleted before its preview was ready.`);
+    this.previews.set(id, preview(picture, { image, figures }));
   }
 
   async use(id: string): Promise<void> {
@@ -162,6 +204,7 @@ export class Concepts {
     if (id === this.activeId && !this.presets.has(id)) throw new ConceptRefused("This concept is in use. Choose another one first, then delete it.");
     await this.pool.query("DELETE FROM forge.concepts WHERE id = $1", [id]);
     this.own.delete(id);
+    this.previews.delete(id);
   }
 }
 

@@ -35,15 +35,14 @@ export const ImageRequest = z.object({
 });
 export type ImageRequest = z.infer<typeof ImageRequest>;
 
+/** The prompt with a concept's texts after it: figures first, for characters and creatures. */
+export function styled(prompt: string, kind: string, style?: { figures: string; image: string }): string {
+  return [prompt.trim().replace(/[.\s]+$/, ""), FIGURE_KINDS.has(kind) && style?.figures, style?.image].filter(Boolean).join(". ");
+}
+
 export function buildImagePrompt(engine: Engine, r: ImageRequest): string {
-  const parts = [r.prompt.trim().replace(/[.\s]+$/, "")];
-  if (r.useHouseStyle) {
-    const style = engine.concepts.get(r.concept);
-    if (FIGURE_KINDS.has(r.kind)) parts.push(style.figures);
-    parts.push(style.image);
-  }
-  if (r.avoid?.trim()) parts.push(`Do not include: ${r.avoid.trim()}`);
-  return parts.filter(Boolean).join(". ");
+  const prompt = styled(r.prompt, r.kind, r.useHouseStyle ? engine.concepts.get(r.concept) : undefined);
+  return r.avoid?.trim() ? `${prompt}. Do not include: ${r.avoid.trim()}` : prompt;
 }
 
 /** Snaps near-solid and near-clear alpha, keeping the picture's size. */

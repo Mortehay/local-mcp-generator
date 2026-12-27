@@ -1058,6 +1058,58 @@ describe("concepts", () => {
     expect((await concepts("POST", "", { ...texts, colour: "red" })).status).toBe(400);
   });
 
+  it("get a preview of their own, kept with the concept and out of the library", async () => {
+    const c = await connect();
+    const one = async (id: string) => (await concepts("GET")).data.concepts.find((x: any) => x.id === id);
+    const picture = async (p: string, headers: Record<string, string> = auth) => { const r = await fetch(base() + p, { headers }); return [r.status, r.headers.get("content-type"), Buffer.from(await r.arrayBuffer())] as const; };
+    await concepts("POST", "", texts);
+    expect((await one("mole-quest")).picture).toBeUndefined();
+    expect((await concepts("POST", "/mole-quest/preview", {}, {})).status).toBe(401);
+    for (const id of ["blank", "anime", "nowhere"]) expect((await concepts("POST", `/${id}/preview`, {})).status, id).toBe(400);
+    expect((await picture("/api/concepts/mole-quest/preview"))[0]).toBe(404);
+
+    const asked = await concepts("POST", "/mole-quest/preview", {});
+    expect([asked.status, asked.data.type]).toEqual([202, "concept"]);
+    expect((await concepts("POST", "/mole-quest/preview", {})).data.id).toBe(asked.data.id);
+    expect((await concepts("GET")).data.drawing).toEqual({ "mole-quest": asked.data.id });
+    expect(await waitJob(c, asked.data.id)).toMatchObject({ state: "done", versions: [], result: { concept: "mole-quest" } });
+    expect(comfy.prompts.map((p: any) => p.prompt.inputs.text)).toEqual([
+      "a delivery courier carrying a backpack. side view. chalk drawing", "a small delivery van parked on a street. chalk drawing"]);
+    expect((await call(c, "asset_list")).data).toEqual([]);
+
+    await restart();
+    const drawn = await one("mole-quest");
+    expect(drawn).toMatchObject({ picture: expect.stringMatching(/^\/api\/concepts\/mole-quest\/preview\?v=[0-9a-f]{12}$/), pictureOld: false });
+    const [status, type, data] = await picture(drawn.picture);
+    expect([status, type]).toEqual([200, "image/webp"]);
+    expect(await sharp(data).metadata()).toMatchObject({ width: 480, height: 240 });
+    expect((await picture(drawn.picture, {}))[0]).toBe(401);
+    await concepts("PUT", "/mole-quest", { ...texts, title: "Moles", world: "" });
+    expect((await one("mole-quest")).pictureOld).toBe(false);
+    await concepts("PUT", "/mole-quest", { ...texts, image: "ink" });
+    expect((await one("mole-quest")).pictureOld).toBe(true);
+    await concepts("DELETE", "/mole-quest");
+    expect((await picture(drawn.picture))[0]).toBe(404);
+  });
+
+  it("give a changed preset its own preview until it is put back, and fail plainly when deleted meanwhile", async () => {
+    const c = await connect();
+    const anime = async () => (await concepts("GET")).data.concepts.find((x: any) => x.id === "anime");
+    const { id: _, preset: _p, changed: _c, picture: original, pictureOld: _o, ...now } = await anime();
+    await concepts("PUT", "/anime", { ...now, image: "ink" });
+    expect(await anime()).toMatchObject({ picture: original, pictureOld: true });
+    await waitJob(c, (await concepts("POST", "/anime/preview", {})).data.id);
+    expect(await anime()).toMatchObject({ picture: expect.stringContaining("/api/concepts/anime/preview"), pictureOld: false });
+    await concepts("DELETE", "/anime");
+    expect(await anime()).toMatchObject({ picture: original, pictureOld: false });
+
+    await concepts("POST", "", texts);
+    const { id } = (await concepts("POST", "/mole-quest/preview", {})).data;
+    await concepts("DELETE", "/mole-quest");
+    expect(await waitJob(c, id)).toMatchObject({ state: "failed", error: expect.stringMatching(/was deleted/) });
+    await c.close();
+  });
+
   it("can be read, added and changed over MCP, but not chosen, deleted, or changed when a preset", async () => {
     const c = await connect();
     const made = await call(c, "concept_create", texts);

@@ -140,14 +140,16 @@ async function loadStatus() {
 
 // ---- the concept of each form ----
 const noPreview = () => h("span", { class: "concept-none" }, "No preview");
-/** Presets come with a picture of their original texts; the owner's own concepts have none. */
-function conceptPicture(id) {
-  const picture = h("img", { src: `concept-${id}.webp`, alt: "", loading: "lazy", width: 480, height: 240 });
+/** Presets come with a picture; one drawn for the owner's concept is behind the token. */
+function conceptPicture(path) {
+  if (!path) return noPreview();
+  if (path.startsWith("/api/")) return img(path, "");
+  const picture = h("img", { src: path, alt: "", loading: "lazy", width: 480, height: 240 });
   picture.addEventListener("error", () => picture.replaceWith(noPreview()));
   return picture;
 }
-const conceptFace = (c, active) => [c.preset ? conceptPicture(c.id) : noPreview(),
-  h("span", {}, c.title, c.id === active ? h("b", {}, " (in use)") : "", c.changed ? " (changed, preview shows the original)" : "")];
+const conceptFace = (c, active) => [conceptPicture(c.picture),
+  h("span", {}, c.title, c.id === active ? h("b", {}, " (in use)") : "", c.pictureOld ? " (changed since this preview)" : "")];
 /** The owner's concepts, then the presets, each drawn by `card`. */
 const conceptGroups = (data, card) => [["Your own", data.concepts.filter((c) => !c.preset)], ["Presets", data.concepts.filter((c) => c.preset)]]
   .flatMap(([label, list]) => list.length ? [h("h3", {}, label), h("div", { class: "concept-grid" }, ...list.map(card))] : []);
@@ -159,13 +161,15 @@ const conceptOption = (form) => formConcept.has(form) ? { concept: formConcept.g
 function drawConceptLabel(inUse) {
   conceptInUse = inUse;
   for (const [form, button] of conceptButtons) {
-    const own = formConcept.get(form), { id, title } = own ?? { id: inUse.active, title: inUse.title };
+    const own = formConcept.get(form), { id, title, picture } = own ?? { ...inUse, id: inUse.active };
     const text = own ? `${title} (only this form)` : `${title} (in use)`;
-    if (button.dataset.shown === `${id} ${text}`) continue;
-    button.dataset.shown = `${id} ${text}`;
-    button.replaceChildren(conceptPicture(id), h("span", {}, h("strong", {}, `Concept: ${text}`), h("span", { class: "hint" }, id === "blank" ? "Adds nothing. Click to change" : "Click to change")));
+    const shown = `${id} ${text} ${picture}`;
+    if (button.dataset.shown === shown) continue;
+    button.dataset.shown = shown;
+    button.replaceChildren(conceptPicture(picture), h("span", {}, h("strong", {}, `Concept: ${text}`), h("span", { class: "hint" }, id === "blank" ? "Adds nothing. Click to change" : "Click to change")));
   }
 }
+const inUseOf = ({ active, concepts }) => { const { title, picture } = concepts.find((c) => c.id === active); return { active, title, picture }; };
 const conceptDialog = $("#concept-dialog");
 conceptDialog.querySelector(".close button").addEventListener("click", () => conceptDialog.close());
 async function chooseConcept(form) {
@@ -178,7 +182,7 @@ async function chooseConcept(form) {
   };
   try {
     const data = await json("/api/concepts");
-    conceptInUse = { active: data.active, title: data.concepts.find((c) => c.id === data.active).title };
+    conceptInUse = inUseOf(data);
     const now = formConcept.get(form)?.id;
     list.replaceChildren(
       h("button", { type: "button", class: "secondary", "aria-pressed": String(!now), onclick: choose() }, `Follow the concept in use (${conceptInUse.title} now)`),
@@ -667,7 +671,7 @@ function sv(tag, attrs = {}, ...children) {
   return el;
 }
 // Colors are fixed slots: SVG takes them as fill/stroke values, HTML as classes (the page allows no inline styles).
-const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", vision: "6", model: "7", lore: "other", direct: "other" };
+const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", vision: "6", model: "7", lore: "other", concept: "other", direct: "other" };
 const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5", "Qwen-Image-Edit 2511", "Wan 2.2 14B", "TRELLIS.2 4B", "Pixal3D"];
 const modelSlot = (m) => (MODELS.includes(m) ? String(MODELS.indexOf(m) + 1) : "other");
 const fill = (slot) => `var(--c${slot === "other" ? "-other" : slot})`;
@@ -1191,16 +1195,59 @@ function drawConcept() {
   remove.textContent = c.changed ? "Put back the preset" : "Delete";
   remove.hidden = c.preset && !c.changed;
   remove.disabled = active && !c.preset;
+  const preview = $("#concept-preview"), drawing = Boolean(conceptData.drawing[c.id]);
+  preview.hidden = c.preset && !c.changed;
+  preview.disabled = drawing;
+  preview.textContent = drawing ? "Drawing…" : c.picture?.startsWith("/api/") ? "Draw the preview again" : "Draw a preview";
 }
+function drawConceptCards(data) {
+  conceptData = data;
+  $("#concept-pick").replaceChildren(...conceptGroups(data, (c) => h("label", { class: "concept-card" }, h("input", { type: "radio", name: "concept", value: c.id }), ...conceptFace(c, data.active))));
+  for (const [form, { id }] of formConcept) {
+    const c = data.concepts.find((x) => x.id === id);
+    if (c) formConcept.set(form, c); else formConcept.delete(form);
+  }
+  drawConceptLabel(inUseOf(data));
+  for (const [id, job] of Object.entries(data.drawing)) followPreview(id, job);
+}
+/** Waits for a preview, then shows it on its card; texts being edited stay as they are. */
+const following = new Set();
+async function followPreview(id, job) {
+  if (following.has(job)) return;
+  following.add(job);
+  const note = $("#concept-preview-note"), title = conceptData.concepts.find((c) => c.id === id)?.title ?? id;
+  let j, missed = 0;
+  do {
+    await new Promise((r) => setTimeout(r, 2000));
+    j = await json(`/api/jobs/${job}`).catch(() => undefined);
+    missed = j ? 0 : missed + 1;
+    if (missed > 30) { note.textContent = "The service doesn't answer. Reload the page to see the preview."; following.delete(job); return; }
+    if (j) note.textContent = `Preview of ${title}: ${j.state === "queued" ? waitText(j) || "waiting in the queue" : j.progress.step}.`;
+  } while (!j || !j.finishedAt);
+  note.textContent = j.state === "done" ? `The preview of ${title} is ready.` : `The preview of ${title} wasn't drawn: ${j.error ?? j.state}`;
+  following.delete(job);
+  const data = await json("/api/concepts").catch(() => undefined);
+  if (!data) return;
+  if (data.concepts.some((c) => c.id === shownConcept)) { drawConceptCards(data); drawConcept(); } else changeConcept();
+}
+$("#concept-preview").addEventListener("click", async () => {
+  const c = picked(), note = $("#concept-preview-note");
+  if (conceptEdited()) { note.textContent = "Save your changes first: the preview is drawn from the saved texts."; return; }
+  try {
+    const job = await postJson(`/api/concepts/${c.id}/preview`, {});
+    conceptData.drawing[c.id] = job.id;
+    note.textContent = `Preview of ${c.title}: waiting in the queue.`;
+    drawConcept(); followPreview(c.id, job.id);
+  } catch (e) { note.textContent = e.message; }
+});
 async function changeConcept(message = "", path = "", opts) {
   const out = $("#concept-result");
   try {
     const data = await json(`/api/concepts${path}`, { headers: { "Content-Type": "application/json" }, ...opts });
-    conceptData = data;
-    $("#concept-pick").replaceChildren(...conceptGroups(data, (c) => h("label", { class: "concept-card" }, h("input", { type: "radio", name: "concept", value: c.id }), ...conceptFace(c, data.active))));
-    shownConcept = data.concepts.some((c) => c.id === data.selected) ? data.selected : data.active;
+    $("#concept-preview-note").textContent = "";
+    drawConceptCards(data);
+    shownConcept = [data.selected, shownConcept, data.active].find((id) => data.concepts.some((c) => c.id === id));
     fillConcept(picked()); drawConcept();
-    drawConceptLabel({ active: data.active, title: data.concepts.find((c) => c.id === data.active).title });
     out.className = "result"; out.textContent = message;
   } catch (e) { out.className = "result bad"; out.textContent = e.message; }
 }
@@ -1209,7 +1256,7 @@ const loadSettings = () => { if (!conceptData || !conceptEdited()) changeConcept
 const loseEdits = () => !conceptEdited() || confirm("Your unsaved changes to these texts will be lost. Go on?");
 $("#concept-pick").addEventListener("change", (e) => {
   if (loseEdits()) { shownConcept = e.target.value; fillConcept(picked()); }
-  $("#concept-result").textContent = "";
+  $("#concept-result").textContent = $("#concept-preview-note").textContent = "";
   drawConcept();
 });
 $("#concept-use").addEventListener("click", () => {

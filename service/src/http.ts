@@ -281,13 +281,21 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     }
     if (a === "concepts" && !d) {
       const { concepts } = forge.engine;
-      const view = (selected?: string) => send(res, 200, { ...concepts.view(), selected });
+      const view = (selected?: string) => send(res, 200, { ...forge.conceptsView(), selected });
       if (!b && req.method === "GET") return view();
       if (!b && req.method === "POST") {
         const input = ConceptInput.parse(await json());
         return view((await forge.actions.record("create concept", input.title, () => concepts.create(input))).id);
       }
       if (b === "draft" && !c && req.method === "POST") return send(res, 200, await forge.draftConcept(ConceptRequest.parse(await json())));
+      if (b && c === "preview" && req.method === "POST") return send(res, 202, forge.jobView(await forge.submitConceptPreview(b)));
+      if (b && c === "preview" && req.method === "GET") {
+        const picture = concepts.preview(b);
+        if (!picture) return send(res, 404, "This concept has no preview yet.");
+        res.writeHead(200, { "Content-Type": "image/webp", "Content-Length": String(picture.length), "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" });
+        res.end(picture);
+        return;
+      }
       if (b && c === "use" && req.method === "POST") {
         await forge.actions.record("use concept", b, () => concepts.use(b));
         return view(b);

@@ -39,6 +39,7 @@ export function workSeconds(job: Pick<Job, "type" | "request">): number {
       if (spriteAction(job).pose) return LOAD_SECONDS.turn + (r.directions?.length ?? 1) * count * 265;
       return (r.directions?.length ?? 1) * count * (r.part === "views" ? 40 : 225) + (r.part === "views" ? 40 : 0);
     case "vision": return (job.request as { expectSeconds?: number }).expectSeconds ?? 300;
+    case "concept": return count * 8;
     case "lore": return LORE_SECONDS[r.length ?? "medium"] ?? 240;
   }
 }

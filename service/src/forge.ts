@@ -7,6 +7,7 @@ import type { ActionLog, ActionState } from "./actions.js";
 import { currentClient, currentSource, type Source } from "./client.js";
 import { brief, type BriefCheck, type Check, Checker, type Verdict } from "./check.js";
 import { ComfyUnavailable } from "./comfy.js";
+import { previewRequest } from "./concept-preview.js";
 import type { Engine } from "./engine.js";
 import { checkAgainSeconds, estimate } from "./estimate.js";
 import { type ImageRequest, MAX_SEED } from "./image.js";
@@ -91,7 +92,7 @@ export class Forge {
     };
     const { concepts } = this.engine;
     return {
-      concept: { active: concepts.active.id, title: concepts.active.title, available: concepts.list().map(({ id, title }) => ({ id, title })) },
+      concept: { active: concepts.active.id, title: concepts.active.title, picture: concepts.picture(concepts.active.id).picture, available: concepts.list().map(({ id, title }) => ({ id, title })) },
       comfyui: comfy, textModels, disk, models,
       queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
       available: ["image", "map", "sound", "music", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...((await missingModels(this.engine, MODEL_WORKFLOWS.trellis2)).length ? [] : ["model"]), ...(text ? ["text"] : [])],
@@ -256,6 +257,24 @@ export class Forge {
   async draftConcept(req: ConceptRequest) {
     if (this.queue.running()?.type === "sprite") throw new UserError("A sprite is being made, and it needs the memory the text model would use. Try again when that job is done.");
     return this.actions.record("draft concept", undefined, () => this.imaginer.writeConcept(req, { waitMs: 60_000 }), req.request.slice(0, 80));
+  }
+
+  /** Concept previews waiting or being drawn. */
+  private previewJobs(): Job[] {
+    return [...this.queue.waiting(), this.queue.running()].filter((j): j is Job => j?.type === "concept");
+  }
+
+  /** The concepts for the web page, with the job drawing each preview, by concept. */
+  conceptsView() {
+    return { ...this.engine.concepts.view(), drawing: Object.fromEntries(this.previewJobs().map((j) => [j.request.name as string, j.id])) };
+  }
+
+  /** Queues a concept's preview. Asking again for the same style gives the job already waiting. */
+  async submitConceptPreview(id: string): Promise<Job> {
+    const request = previewRequest(id, this.engine.concepts.forPreview(id));
+    await this.requireComfy();
+    return this.previewJobs().find((j) => JSON.stringify(j.request) === JSON.stringify(request))
+      ?? this.queue.submit("concept", { ...request }, request.count, currentClient(), currentSource());
   }
 
   async listLore() {
