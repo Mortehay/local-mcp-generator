@@ -138,9 +138,57 @@ async function loadStatus() {
   } catch { /* shown on next tick */ }
 }
 
-/** Beside each style box: which concept the job will use. */
-function drawConceptLabel({ active, title }) {
-  for (const el of document.querySelectorAll(".concept-label")) el.textContent = active === "blank" ? "Concept style (Blank: adds nothing)" : `Concept style: ${title}`;
+// ---- the concept of each form ----
+const noPreview = () => h("span", { class: "concept-none" }, "No preview");
+/** Presets come with a picture of their original texts; the owner's own concepts have none. */
+function conceptPicture(id) {
+  const picture = h("img", { src: `concept-${id}.webp`, alt: "", loading: "lazy", width: 480, height: 240 });
+  picture.addEventListener("error", () => picture.replaceWith(noPreview()));
+  return picture;
+}
+const conceptFace = (c, active) => [c.preset ? conceptPicture(c.id) : noPreview(),
+  h("span", {}, c.title, c.id === active ? h("b", {}, " (in use)") : "", c.changed ? " (changed, preview shows the original)" : "")];
+/** The owner's concepts, then the presets, each drawn by `card`. */
+const conceptGroups = (data, card) => [["Your own", data.concepts.filter((c) => !c.preset)], ["Presets", data.concepts.filter((c) => c.preset)]]
+  .flatMap(([label, list]) => list.length ? [h("h3", {}, label), h("div", { class: "concept-grid" }, ...list.map(card))] : []);
+
+/** What each form was told to use; a form not in here follows the concept in use. */
+const formConcept = new Map(), conceptButtons = new Map();
+let conceptInUse;
+const conceptOption = (form) => formConcept.has(form) ? { concept: formConcept.get(form).id } : {};
+function drawConceptLabel(inUse) {
+  conceptInUse = inUse;
+  for (const [form, button] of conceptButtons) {
+    const own = formConcept.get(form), { id, title } = own ?? { id: inUse.active, title: inUse.title };
+    const text = own ? `${title} (only this form)` : `${title} (in use)`;
+    if (button.dataset.shown === `${id} ${text}`) continue;
+    button.dataset.shown = `${id} ${text}`;
+    button.replaceChildren(conceptPicture(id), h("span", {}, h("strong", {}, `Concept: ${text}`), h("span", { class: "hint" }, id === "blank" ? "Adds nothing. Click to change" : "Click to change")));
+  }
+}
+const conceptDialog = $("#concept-dialog");
+conceptDialog.querySelector(".close button").addEventListener("click", () => conceptDialog.close());
+async function chooseConcept(form) {
+  const list = $("#concept-dialog-list");
+  list.replaceChildren(loadingBox("Loading…"));
+  conceptDialog.showModal();
+  const choose = (c) => () => {
+    if (c) formConcept.set(form, c); else formConcept.delete(form);
+    drawConceptLabel(conceptInUse); conceptDialog.close();
+  };
+  try {
+    const data = await json("/api/concepts");
+    conceptInUse = { active: data.active, title: data.concepts.find((c) => c.id === data.active).title };
+    const now = formConcept.get(form)?.id;
+    list.replaceChildren(
+      h("button", { type: "button", class: "secondary", "aria-pressed": String(!now), onclick: choose() }, `Follow the concept in use (${conceptInUse.title} now)`),
+      ...conceptGroups(data, (c) => h("button", { type: "button", class: "concept-card", "aria-pressed": String(c.id === now), onclick: choose(c) }, ...conceptFace(c, data.active))));
+  } catch (e) { list.replaceChildren(h("p", { class: "error" }, e.message)); }
+}
+for (const form of ["#image-form", "#map-form", "#model-form"].map((id) => $(id))) {
+  const button = h("button", { type: "button", class: "concept-chosen", "aria-haspopup": "dialog", onclick: () => chooseConcept(form) }, "Concept");
+  conceptButtons.set(form, button);
+  form.querySelector("[name=prompt]").closest("label").before(button);
 }
 
 // ---- generate ----
@@ -161,7 +209,7 @@ for (const [id, type] of [["#image-form", "image"], ["#map-form", "map"], ["#sou
     const kind = form.querySelector("[name=kind]")?.value;
     try {
       const r = await json("/api/expand", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, prompt: prompt.value.slice(0, 1000), kind, count: Number(count.value), useLore: form.querySelector("[name=useLore]").checked }) });
+        body: JSON.stringify({ type, prompt: prompt.value.slice(0, 1000), kind, count: Number(count.value), useLore: form.querySelector("[name=useLore]").checked, ...conceptOption(form) }) });
       list.replaceChildren(...r.prompts.map((p) => h("li", {}, h("p", {}, p),
         h("button", { type: "button", class: "small", onclick: () => { prompt.value = p.slice(0, Number(prompt.maxLength) || p.length); list.hidden = true; note.textContent = "Prompt replaced. Edit it if you like, then Generate."; } }, "Use this"))));
       list.hidden = false; note.textContent = "";
@@ -184,7 +232,7 @@ $("#image-form").addEventListener("submit", async (e) => {
   const body = {
     name: f.get("name"), kind: f.get("kind"), prompt: f.get("prompt"),
     width: Number(f.get("width")), height: Number(f.get("height")), count: Number(f.get("count") || 1),
-    transparent: f.get("transparent") === "on", useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f),
+    transparent: f.get("transparent") === "on", useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f), ...conceptOption(e.target),
   };
   if (f.get("avoid")) body.avoid = f.get("avoid");
   const refs = String(f.get("references") || "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -209,7 +257,7 @@ $("#map-form").addEventListener("submit", async (e) => {
     const body = {
       name: f.get("name"), kind: f.get("kind"), prompt: f.get("prompt"),
       width: Number(f.get("width")), height: Number(f.get("height")), count: Number(f.get("count") || 1),
-      useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f),
+      useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f), ...conceptOption(form),
       areas: layout.areas ?? [], places: layout.places ?? [], paths: layout.paths ?? [],
     };
     if (f.get("seed") !== "") body.seed = Number(f.get("seed"));
@@ -494,7 +542,7 @@ modelForm.addEventListener("submit", async (e) => {
       if (!modelPicture) throw new Error("Choose a picture from the library, or upload one.");
       body.picture = modelPicture;
     } else {
-      Object.assign(body, { prompt: f.get("prompt"), useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f) });
+      Object.assign(body, { prompt: f.get("prompt"), useHouseStyle: f.get("useHouseStyle") === "on", ...imagineOptions(f), ...conceptOption($("#model-form")) });
       if (f.get("avoid")) body.avoid = f.get("avoid");
     }
     const job = await postJson("/api/jobs/model", body);
@@ -1144,22 +1192,12 @@ function drawConcept() {
   remove.hidden = c.preset && !c.changed;
   remove.disabled = active && !c.preset;
 }
-/** Presets come with a picture of their original texts; the owner's own concepts have none. */
-function conceptCard(c, active) {
-  const none = () => h("span", { class: "concept-none" }, "No preview");
-  const picture = c.preset ? h("img", { src: `concept-${c.id}.webp`, alt: "", loading: "lazy", width: 480, height: 240 }) : none();
-  if (c.preset) picture.addEventListener("error", () => picture.replaceWith(none()));
-  return h("label", { class: "concept-card" },
-    h("input", { type: "radio", name: "concept", value: c.id }), picture,
-    h("span", {}, c.title, c.id === active ? h("b", {}, " (in use)") : "", c.changed ? " (changed, preview shows the original)" : ""));
-}
 async function changeConcept(message = "", path = "", opts) {
   const out = $("#concept-result");
   try {
     const data = await json(`/api/concepts${path}`, { headers: { "Content-Type": "application/json" }, ...opts });
     conceptData = data;
-    const group = (label, list) => list.length ? [h("h3", {}, label), h("div", { class: "concept-grid" }, ...list.map((c) => conceptCard(c, data.active)))] : [];
-    $("#concept-pick").replaceChildren(...group("Your own", data.concepts.filter((c) => !c.preset)), ...group("Presets", data.concepts.filter((c) => c.preset)));
+    $("#concept-pick").replaceChildren(...conceptGroups(data, (c) => h("label", { class: "concept-card" }, h("input", { type: "radio", name: "concept", value: c.id }), ...conceptFace(c, data.active))));
     shownConcept = data.concepts.some((c) => c.id === data.selected) ? data.selected : data.active;
     fillConcept(picked()); drawConcept();
     drawConceptLabel({ active: data.active, title: data.concepts.find((c) => c.id === data.active).title });

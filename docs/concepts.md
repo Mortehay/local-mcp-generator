@@ -120,7 +120,9 @@ The concept in use is the default for everyone. A project can name its own inste
 
 Better, put that line in the project's `CLAUDE.md`, so that Claude always knows. Claude sees the names with `concept_list`. If a request names a concept that doesn't exist, it is refused with the list of names.
 
-To leave the style out of a single request, untick **Concept style** in the form, or ask Claude for `useHouseStyle: false`.
+On the web page, the image, map and 3D model forms show the concept they will use, with its preview. Click it to choose another for that form only. The choice stays until you change it or reload the page; **Follow the concept in use** undoes it.
+
+To leave the style out of a single request, untick **Add the concept's style** in the form, or ask Claude for `useHouseStyle: false`.
 
 Lore is shared by all concepts. If you keep lore for two projects, only turn on "Use lore" for the project it belongs to.
 

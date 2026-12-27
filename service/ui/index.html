@@ -70,7 +70,7 @@
           </div>
           <div class="row">
             <label class="check"><input name="transparent" type="checkbox"> Transparent background</label>
-            <label class="check"><input name="useHouseStyle" type="checkbox" checked> <span class="concept-label">Concept style</span></label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> Add the concept's style</label>
           </div>
           <button type="submit">Generate</button>
           <p id="image-result" class="result" role="status"></p>
@@ -130,7 +130,7 @@
           <div class="row">
             <label>Count <input name="count" type="number" min="1" max="8" value="4"></label>
             <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
-            <label class="check"><input name="useHouseStyle" type="checkbox" checked> <span class="concept-label">Concept style</span></label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> Add the concept's style</label>
           </div>
           <p class="hint">No writing is drawn: the game adds names and markers. Check the overlay: each place should sit inside its yellow ring.</p>
           <button type="submit">Generate</button>
@@ -262,7 +262,7 @@
           <div id="model-from-prompt">
             <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="3" placeholder="a squat iron anvil bolted to a tree stump, brass inlays on its sides"></textarea></label>
             <label>Leave out <input name="avoid" maxlength="500" placeholder="optional: chains, hammer"></label>
-            <label class="check"><input name="useHouseStyle" type="checkbox" checked> <span class="concept-label">Concept style</span></label>
+            <label class="check"><input name="useHouseStyle" type="checkbox" checked> Add the concept's style</label>
           </div>
           <div id="model-from-picture" class="source-pick" hidden>
             <div id="model-picture" class="source-pic"><span class="hint">No picture yet</span></div>
@@ -582,6 +582,12 @@
     </main>
     <div id="tip" class="tip" role="tooltip" hidden></div>
 
+    <dialog id="concept-dialog" aria-labelledby="concept-dialog-title">
+      <div class="close"><button type="button" aria-label="Close">×</button></div>
+      <h2 id="concept-dialog-title">Concept for this form</h2>
+      <p class="hint">Only for what you make with this form. The concept in use for everyone is chosen in Settings.</p>
+      <div id="concept-dialog-list"></div>
+    </dialog>
     <dialog id="detail">
       <form method="dialog" class="close"><button aria-label="Close">×</button></form>
       <div id="detail-body"></div>
