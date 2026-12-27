@@ -479,11 +479,12 @@
         <form id="concept-form" class="form concept-form">
           <h2>Concept: the style of everything made</h2>
           <p class="hint">The concept in use adds its texts to every new picture, map and 3D model. Pick a preset or write your own. The choice counts for everyone who uses this service. Jobs already waiting keep the concept they were asked with; sounds and sprites have no style text.</p>
-          <div class="row">
-            <label>Concept <select id="concept-pick"></select></label>
+          <div class="concept-bar">
+            <p id="concept-state" role="status"></p>
             <button id="concept-use" type="button">Use this concept</button>
           </div>
-          <p id="concept-state" class="hint"></p>
+          <div id="concept-pick" role="radiogroup" aria-label="Concept"></div>
+          <p class="hint">Every preview is the same two prompts, a courier with a backpack and a parked van, so only the style differs.</p>
           <fieldset class="concept-writer"><legend>Let the text model write it</legend>
             <label>Your project in your own words, in any language <textarea id="concept-request" rows="2" maxlength="2000" placeholder="a calm puzzle game about lighthouses, painted in gouache, muted blues"></textarea></label>
             <label>Text model <select id="concept-model">

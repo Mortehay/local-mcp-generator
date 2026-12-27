@@ -132,6 +132,19 @@ dialog .close button { background: none; color: var(--muted); font-size: 1.4rem;
 .badge.check-bad { color: var(--bad); }
 .concept-form { max-width: none; }
 .concept-form .row { align-items: end; }
+.concept-bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 1rem; align-items: center; justify-content: space-between; background: var(--panel); padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.concept-bar p { margin: 0; }
+.concept-bar button { flex: none; }
+.concept-form h3 { margin: .8rem 0 .4rem; font-size: .95rem; }
+.concept-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .7rem; }
+.concept-card { position: relative; border: 2px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; color: var(--text); }
+.concept-card:hover { border-color: var(--muted); }
+.concept-card:has(:checked) { border-color: var(--accent); }
+.concept-card:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.concept-card input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.concept-card img, .concept-none { display: block; width: 100%; height: auto; aspect-ratio: 2; }
+.concept-none { display: grid; place-items: center; color: var(--muted); background: var(--bg); }
+.concept-card > span:last-child { display: block; padding: .35rem .5rem; }
 .concept-writer { border: 1px solid var(--line); border-radius: 6px; padding: .8rem 1rem; margin: .4rem 0; display: grid; gap: .6rem; justify-items: start; }
 .concept-writer label:not(.check) { width: 100%; }
 .rules-form { max-width: none; margin-top: 1.4rem; }

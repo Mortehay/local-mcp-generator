@@ -147,7 +147,7 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (req.method === "GET" && (p === "/" || p === "/ui" || p.startsWith("/ui/"))) {
       if (p === "/" || p === "/ui") { res.writeHead(302, { Location: "/ui/" }); res.end(); return; }
       const file = parts.slice(1).join("/") || "index.html";
-      if (!/^[a-z0-9-]+\.(html|js|css|png)$/.test(file)) return send(res, 404, "Not found.");
+      if (!/^[a-z0-9-]+\.(html|js|css|png|webp)$/.test(file)) return send(res, 404, "Not found.");
       const data = await fs.readFile(path.join(uiDir, file)).catch(() => undefined);
       if (!data) return send(res, 404, "Not found.");
       res.writeHead(200, { "Content-Type": MIME[path.extname(file)]!, "Cache-Control": "no-cache",

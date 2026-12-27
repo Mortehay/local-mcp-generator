@@ -4,7 +4,7 @@
 
 A local service that makes pictures, 3D models and sound for games and other projects. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
 
-**It isn't tied to one game or style.** Its pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and the look of its pictures, characters, maps and 3D models. Start from Blank or one of ten presets, then change it in either place:
+**It isn't tied to one game or style.** Its pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and the look of its pictures, characters, maps and 3D models. Start from Blank or one of 23 presets, then change it in either place:
 - **In the Settings tab** of the web page: choose, edit or add concepts, or let a text model write one from a sentence. It works at once.
 - **In a JSON file:** edit the presets in [config/concepts.json](config/concepts.json), then run `make forge-restart`. A preset you have changed in the Settings tab keeps your version until you put it back.
 
@@ -16,11 +16,11 @@ Everything runs in Docker. Nothing is installed on the host apart from Docker an
 
 All made by this service on the RTX 3060. The first two sections show different concepts; the rest use the dark-fantasy preset. The pictures under Images are versions the owner approved, shown at 256 px; the originals are 1024 px.
 
-### One prompt, eleven styles
+### One prompt, 24 styles
 
 The same two prompts, "a delivery courier carrying a backpack" and "a small delivery van parked on a street", with the same seed. Only the concept differs. These are test pictures, not reviewed by the owner.
 
-![A courier and a van drawn in each of the eleven concepts, from Blank to Realistic photo](docs/examples/concept-presets.webp)
+![A courier and a van drawn in each of the 24 concepts, from Blank to Isometric miniature](docs/examples/concept-presets.webp)
 
 ### A style of your own, from one sentence
 

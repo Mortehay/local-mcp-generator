@@ -7,7 +7,7 @@ A new installation starts with **Blank**, which adds nothing: your prompts are u
 ## Choose a concept
 
 1. Open the web page on any computer that may use it, sign in as usual, and go to the **Settings** tab. It needs no admin password.
-2. Under **Concept**, pick one from the list. Its texts show below.
+2. Under **Concept**, click a picture to pick that concept. Its texts show below. Presets have a preview picture; your own concepts don't.
 3. Press **Use this concept**.
 
 It works at once, **for everyone**, without a restart. The **Actions** tab shows who changed it. Jobs already waiting keep the concept they were asked with.
@@ -27,10 +27,23 @@ The presets:
 | Low poly | `low-poly` | Simple 3D shapes |
 | Flat vector | `flat-vector` | Apps, websites and presentations |
 | Realistic photo | `realistic-photo` | Products, articles and presentations |
+| Comic book | `comic-book` | Superheroes and action: black ink, dots, strong colours |
+| Clay animation | `clay-animation` | A handmade stop-motion look |
+| Classic oil painting | `oil-painting` | Heroic fantasy and history |
+| Gothic horror | `gothic-horror` | Ink etching in black, bone white and a little red |
+| Steampunk | `steampunk` | Brass, gears and dark wood |
+| Wasteland | `wasteland` | Rust, dust and scrap after the collapse |
+| Paper cut-out | `paper-cutout` | Layers of cut paper |
+| Japanese woodblock print | `japanese-woodblock` | Old Japanese prints |
+| Cute chibi | `cute-chibi` | Small, round, candy-coloured characters, seen from the front |
+| Pencil sketch | `pencil-sketch` | Concept sketches and studies |
+| Film noir | `film-noir` | Black-and-white 1940s detective stories |
+| Retro-futurism | `retro-futurism` | The future as the 1950s saw it |
+| Isometric miniature | `isometric-miniature` | Building games and tabletop models |
 
 The same two prompts in each of them:
 
-![A courier and a van drawn in each of the eleven concepts](examples/concept-presets.webp)
+![A courier and a van drawn in each of the 24 concepts](examples/concept-presets.webp)
 
 Retro pixel art only looks like pixel art. The squares don't sit on an exact grid, so scale the picture down in an image editor if your game needs real pixels.
 
@@ -114,7 +127,7 @@ Lore is shared by all concepts. If you keep lore for two projects, only turn on 
 ## Where it is kept
 
 - Your concepts, your changes to presets, and the choice of the one in use are in the Postgres database, in `data/postgres/`.
-- The original presets are in [config/concepts.json](../config/concepts.json). To add a preset for every installation, add it there and run `make forge-restart`.
+- The original presets are in [config/concepts.json](../config/concepts.json). To add a preset for every installation, add it there and run `make forge-restart`. For its preview, put a 480×240 picture in `service/ui/concept-<name>.webp`; without one the page says "No preview".
 
 Back up and restore your own concepts:
 

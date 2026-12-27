@@ -1127,7 +1127,7 @@ $("#fw-form").addEventListener("submit", async (e) => {
 const CONCEPT_TEXTS = ["title", "world", "image", "figures", "maps", "models"];
 const conceptForm = $("#concept-form");
 let conceptData, shownConcept;
-const picked = () => conceptData.concepts.find((c) => c.id === $("#concept-pick").value);
+const picked = () => conceptData.concepts.find((c) => c.id === shownConcept);
 const conceptTexts = () => Object.fromEntries(CONCEPT_TEXTS.map((k) => [k, conceptForm.elements[k].value]));
 const conceptEdited = () => CONCEPT_TEXTS.some((k) => conceptForm.elements[k].value !== picked()[k]);
 const fillConcept = (texts) => { for (const k of CONCEPT_TEXTS) conceptForm.elements[k].value = texts[k] ?? ""; };
@@ -1135,7 +1135,8 @@ const fillConcept = (texts) => { for (const k of CONCEPT_TEXTS) conceptForm.elem
 function drawConcept() {
   const c = picked(), active = c.id === conceptData.active;
   $("#concept-use").disabled = active;
-  $("#concept-state").textContent = `${active ? "In use now." : `In use now: ${conceptData.concepts.find((x) => x.id === conceptData.active).title}.`} ` +
+  for (const radio of $("#concept-pick").querySelectorAll("input")) radio.checked = radio.value === c.id;
+  $("#concept-state").textContent = `${c.title}: ${active ? "in use now." : `not in use. In use now: ${conceptData.concepts.find((x) => x.id === conceptData.active).title}.`} ` +
     (c.id === "blank" ? "Blank adds nothing: your prompts are used as they are." : c.changed ? "A preset you have changed." : c.preset ? "A preset." : `Your own concept, named ${c.id} for Claude.`);
   conceptForm.querySelector("[type=submit]").disabled = c.id === "blank";
   const remove = $("#concept-remove");
@@ -1143,14 +1144,23 @@ function drawConcept() {
   remove.hidden = c.preset && !c.changed;
   remove.disabled = active && !c.preset;
 }
+/** Presets come with a picture of their original texts; the owner's own concepts have none. */
+function conceptCard(c, active) {
+  const none = () => h("span", { class: "concept-none" }, "No preview");
+  const picture = c.preset ? h("img", { src: `concept-${c.id}.webp`, alt: "", loading: "lazy", width: 480, height: 240 }) : none();
+  if (c.preset) picture.addEventListener("error", () => picture.replaceWith(none()));
+  return h("label", { class: "concept-card" },
+    h("input", { type: "radio", name: "concept", value: c.id }), picture,
+    h("span", {}, c.title, c.id === active ? h("b", {}, " (in use)") : "", c.changed ? " (changed, preview shows the original)" : ""));
+}
 async function changeConcept(message = "", path = "", opts) {
   const out = $("#concept-result");
   try {
     const data = await json(`/api/concepts${path}`, { headers: { "Content-Type": "application/json" }, ...opts });
     conceptData = data;
-    const group = (label, list) => list.length ? h("optgroup", { label }, ...list.map((c) => h("option", { value: c.id }, `${c.title}${c.id === data.active ? " (in use)" : ""}`))) : "";
-    $("#concept-pick").replaceChildren(group("Presets", data.concepts.filter((c) => c.preset)), group("Your own", data.concepts.filter((c) => !c.preset)));
-    $("#concept-pick").value = shownConcept = data.concepts.some((c) => c.id === data.selected) ? data.selected : data.active;
+    const group = (label, list) => list.length ? [h("h3", {}, label), h("div", { class: "concept-grid" }, ...list.map((c) => conceptCard(c, data.active)))] : [];
+    $("#concept-pick").replaceChildren(...group("Your own", data.concepts.filter((c) => !c.preset)), ...group("Presets", data.concepts.filter((c) => c.preset)));
+    shownConcept = data.concepts.some((c) => c.id === data.selected) ? data.selected : data.active;
     fillConcept(picked()); drawConcept();
     drawConceptLabel({ active: data.active, title: data.concepts.find((c) => c.id === data.active).title });
     out.className = "result"; out.textContent = message;
@@ -1159,10 +1169,8 @@ async function changeConcept(message = "", path = "", opts) {
 /** Somebody else may have changed the concepts since; unsaved texts are left alone. */
 const loadSettings = () => { if (!conceptData || !conceptEdited()) changeConcept(); };
 const loseEdits = () => !conceptEdited() || confirm("Your unsaved changes to these texts will be lost. Go on?");
-$("#concept-pick").addEventListener("change", () => {
-  const next = $("#concept-pick").value;
-  $("#concept-pick").value = shownConcept;
-  if (loseEdits()) { $("#concept-pick").value = shownConcept = next; fillConcept(picked()); }
+$("#concept-pick").addEventListener("change", (e) => {
+  if (loseEdits()) { shownConcept = e.target.value; fillConcept(picked()); }
   $("#concept-result").textContent = "";
   drawConcept();
 });

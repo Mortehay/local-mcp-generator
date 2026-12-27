@@ -977,6 +977,15 @@ describe("concepts", () => {
   const restart = async () => { await svc!.close(); svc = await startService(env()); };
   const texts = { title: "Mole Quest!", world: "a puzzle game about moles", image: "chalk drawing", figures: "side view", maps: "chalk map", models: "clay toy" };
 
+  it("shows a preview picture for every preset", async () => {
+    const presets = (await concepts("GET")).data.concepts.filter((x: any) => x.preset);
+    expect(presets.length).toBe(24);
+    for (const { id } of presets) {
+      const r = await fetch(`${base()}/ui/concept-${id}.webp`);
+      expect([id, r.status, r.headers.get("content-type")]).toEqual([id, 200, "image/webp"]);
+    }
+  });
+
   it("start blank, so nothing is added to a prompt or told to the text model", async () => {
     const c = await connect();
     await waitJob(c, (await call(c, "generate_image", image("plain"))).data.jobId);

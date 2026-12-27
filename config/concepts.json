@@ -78,5 +78,109 @@
     "figures": "eye-level view, full body in frame, plain light grey studio background",
     "maps": "realistic aerial photograph of terrain from directly above, natural light, true colours, clear readable shapes",
     "models": "realistic object, true-to-life proportions, natural materials with fine surface detail, even neutral light, no cast shadow, no text, no logo"
+  },
+  "comic-book": {
+    "title": "Comic book",
+    "world": "an action-packed superhero comic",
+    "image": "American comic book illustration, bold black ink outlines, heavy black shadows, halftone dot shading, saturated primary colours, dynamic light, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat pale yellow background",
+    "maps": "comic book style map, bold black ink outlines, halftone dot shading, saturated primary colours, clear readable shapes",
+    "models": "comic book game asset, exaggerated chunky shapes, saturated primary colours, smooth painted materials, even neutral light, no cast shadow, no text, no logo"
+  },
+  "clay-animation": {
+    "title": "Clay animation",
+    "world": "a playful stop-motion film world built by hand",
+    "image": "stop-motion clay animation still, soft plasticine shapes, visible fingerprints and tool marks, handmade miniature set, warm studio light, rich matt colours, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat light beige background",
+    "maps": "handmade plasticine relief map, soft rounded clay shapes, visible fingerprints, rich matt colours, clear readable shapes",
+    "models": "plasticine figure, soft rounded shapes, visible fingerprints, rich matt colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "oil-painting": {
+    "title": "Classic oil painting",
+    "world": "a heroic world in the manner of old master paintings",
+    "image": "classical oil painting on canvas, visible thick brush strokes, rich earthy colours, soft glazed shadows, golden side light, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat light warm grey background",
+    "maps": "antique oil-painted map, visible brush strokes, rich earthy greens and ochres, aged varnish, clear readable shapes",
+    "models": "classical sculpted game asset, realistic proportions, painted wood and bronze, rich earthy colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "gothic-horror": {
+    "title": "Gothic horror",
+    "world": "a gothic horror tale of old houses, fog and curses",
+    "image": "gothic horror etching, dense fine cross-hatched black ink lines, near-monochrome black and bone white, sparse deep crimson accents, bleak eerie mood, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat pale grey background",
+    "maps": "gothic etched map, dense cross-hatched black ink on bone-white paper, sparse deep crimson accents, clear readable shapes",
+    "models": "gothic horror game asset, tall thin pointed shapes, blackened iron and bone, sparse deep crimson accents, even neutral light, no cast shadow, no text, no logo"
+  },
+  "steampunk": {
+    "title": "Steampunk",
+    "world": "an adventure in a Victorian age run on steam and clockwork",
+    "image": "steampunk illustration, polished brass and copper, exposed gears, pipes and rivets, dark walnut and leather, sepia and warm amber light, detailed painted rendering, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat sepia background",
+    "maps": "steampunk explorer's map, sepia paper, engraved lines, brass and copper tones, warm amber colours, clear readable shapes",
+    "models": "steampunk game asset, polished brass and copper, exposed gears, pipes and rivets, dark walnut and leather, even neutral light, no cast shadow, no text, no logo"
+  },
+  "wasteland": {
+    "title": "Wasteland",
+    "world": "a survival game in a sun-scorched land after the collapse",
+    "image": "gritty post-apocalyptic concept art, sun-bleached dusty colours, rust, patched scrap metal and torn cloth, harsh dry sunlight, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat dusty tan background",
+    "maps": "scorched desert map seen from above, cracked dry earth, sun-bleached ochre and rust colours, clear readable shapes",
+    "models": "post-apocalyptic game asset, patched scrap metal, rust and torn cloth, sun-bleached dusty colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "paper-cutout": {
+    "title": "Paper cut-out",
+    "world": "a small theatre world made of cut and folded paper",
+    "image": "layered paper cut-out art, crisp cut edges, visible paper fibres, stacked flat layers with small soft shadows between them, bright craft paper colours, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat cream paper background",
+    "maps": "layered paper cut-out map, crisp cut edges, stacked flat layers with small soft shadows, bright craft paper colours, clear readable shapes",
+    "models": "folded papercraft model, crisp creases and cut edges, visible paper fibres, bright craft paper colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "japanese-woodblock": {
+    "title": "Japanese woodblock print",
+    "world": "a quiet journey through old Japan",
+    "image": "traditional Japanese ukiyo-e woodblock print, flowing dark blue contour lines, flat areas of indigo, vermilion and ochre, gradual colour fades, visible wood grain, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat cream paper background",
+    "maps": "traditional Japanese woodblock print map, flowing dark blue contour lines, flat indigo, green and ochre, visible wood grain, clear readable shapes",
+    "models": "carved and painted wooden figure, simple flowing shapes, flat indigo, vermilion and ochre, even neutral light, no cast shadow, no text, no logo"
+  },
+  "cute-chibi": {
+    "title": "Cute chibi",
+    "world": "a sweet collecting game full of tiny friends",
+    "image": "cute kawaii illustration, squat rounded toy-like proportions, thick soft outlines, simple details, candy pink, mint and lavender, glossy highlights, no text, no logo",
+    "figures": "straight front view, facing the camera, symmetrical face, chibi proportions with a large head and small body, full body in frame, limbs separate from the body, plain flat pale pink background",
+    "maps": "kawaii candy-coloured map, squat rounded shapes, thick soft outlines, pink, mint and lavender, clear readable shapes",
+    "models": "chibi kawaii vinyl toy, oversized head, squat rounded shapes, candy pink, mint and lavender, smooth glossy plastic, even neutral light, no cast shadow, no text, no logo"
+  },
+  "pencil-sketch": {
+    "title": "Pencil sketch",
+    "world": "an artist's sketchbook of ideas and studies",
+    "image": "graphite pencil sketch on white paper, loose construction lines, soft hatching and smudged shading, monochrome grey, unfinished edges, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat white paper background",
+    "maps": "hand-drawn graphite pencil map on white paper, loose lines, soft hatching, monochrome grey, clear readable shapes",
+    "models": "plain unpainted grey clay study model, simple clear shapes, matt surface, even neutral light, no cast shadow, no text, no logo"
+  },
+  "film-noir": {
+    "title": "Film noir",
+    "world": "a detective story in a corrupt city of the 1940s",
+    "image": "1940s film noir photograph, black and white, hard single key light, long slatted shadows, deep blacks, crisp clear air, film grain, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat mid grey background",
+    "maps": "black and white 1940s aerial photograph of terrain, high contrast, film grain, clear readable shapes",
+    "models": "1940s style game asset, monochrome black, grey and white materials, worn metal and wool, realistic shapes, even neutral light, no cast shadow, no text, no logo"
+  },
+  "retro-futurism": {
+    "title": "Retro-futurism",
+    "world": "the bright tomorrow that people imagined in the 1950s",
+    "image": "1950s retro-futurist magazine illustration, streamlined shapes, chrome fins and glass domes, teal, tangerine and cream, smooth gouache shading, optimistic bright light, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat pale teal background",
+    "maps": "1950s retro-futurist illustrated map, streamlined shapes, teal, tangerine and cream, smooth gouache shading, clear readable shapes",
+    "models": "1950s retro-futurist game asset, streamlined shapes, chrome fins and glass domes, teal, tangerine and cream enamel, even neutral light, no cast shadow, no text, no logo"
+  },
+  "isometric-miniature": {
+    "title": "Isometric miniature",
+    "world": "a tidy building game seen from above, like a tabletop model",
+    "image": "isometric 3D miniature diorama, orthographic view from above, neat toy-like proportions, smooth plastic and painted wood, soft pastel daylight, tilt-shift look, no text, no logo",
+    "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat light grey background",
+    "maps": "isometric miniature landscape model, neat toy-like terrain, smooth plastic and painted wood, soft pastel colours, clear readable shapes",
+    "models": "toy-like miniature game asset, neat simplified proportions, smooth plastic and painted wood, soft pastel colours, even neutral light, no cast shadow, no text, no logo"
   }
 }
