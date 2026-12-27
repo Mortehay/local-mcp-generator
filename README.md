@@ -2,11 +2,13 @@
 
 # Forge Assets
 
-A local service that makes pictures, 3D models and sound for games and other projects. It runs on the asset computer (RTX 3060 12 GB) and generates through ComfyUI. Claude Code on the game computer calls it over MCP. A web page offers the same actions.
+A local service that makes pictures, maps, sprites, 3D models, sound and music for games, apps, websites and other projects. It runs on one computer with a graphics card, the *asset computer* (here an RTX 3060 12 GB), and generates through ComfyUI. Claude Code on your other computers calls it over MCP. A web page offers nearly all the same actions.
 
-**It isn't tied to one game or style.** Its pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and the look of its pictures, characters, maps and 3D models. Start from Blank or one of 23 presets, then change it in either place:
-- **In the Settings tab** of the web page: choose, edit or add concepts, or let a text model write one from a sentence. It works at once.
-- **In a JSON file:** edit the presets in [config/concepts.json](config/concepts.json), then run `make forge-restart`. A preset you have changed in the Settings tab keeps your version until you put it back.
+**You choose the style.** Pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and look. There are 23 ready-made ones, such as anime, comic book, steampunk, low poly and realistic photo, plus Blank, which adds nothing.
+
+- **For everyone:** click a preview picture in the web page's **Settings** tab, then **Use this concept**. It works at once.
+- **For one form or one request:** pick another concept in the image, map or 3D model form, or name it to Claude: *"with the anime concept"*. Nobody else is affected.
+- **Your own:** write one in Settings, let a text model draft it from a sentence, or ask Claude to create it. The presets themselves are in [config/concepts.json](config/concepts.json).
 
 The guide is [docs/concepts.md](docs/concepts.md).
 
@@ -14,11 +16,11 @@ Everything runs in Docker. Nothing is installed on the host apart from Docker an
 
 ## Examples
 
-All made by this service on the RTX 3060. The first two sections show different concepts; the rest use the dark-fantasy preset. The pictures under Images are versions the owner approved, shown at 256 px; the originals are 1024 px.
+All made by this service on the RTX 3060. The first two sections show different concepts; the rest were made for a dark-fantasy game, with its preset. The pictures under Images are versions the owner approved, shown at 256 px; the originals are 1024 px.
 
 ### One prompt, 24 styles
 
-The same two prompts, "a delivery courier carrying a backpack" and "a small delivery van parked on a street", with the same seed. Only the concept differs. These are test pictures, not reviewed by the owner.
+The preview pictures from the web page: the same two prompts, "a delivery courier carrying a backpack" and "a small delivery van parked on a street", with the same seed. Only the concept differs. These are test pictures, not reviewed by the owner.
 
 ![A courier and a van drawn in each of the 24 concepts, from Blank to Isometric miniature](docs/examples/concept-presets.webp)
 
@@ -48,7 +50,7 @@ How to choose or make one: [docs/concepts.md](docs/concepts.md).
 |---|---|
 | ![A world map with a mine, a volcano, a village and a lake](docs/examples/world-map.webp) | ![Grimli with the background removed](docs/examples/grimli-transparent.webp) |
 
-Maps carry no writing: the game draws names and markers itself, at the positions in `layout.json`.
+Maps carry no writing: your game or app draws names and markers itself, at the positions in `layout.json`.
 
 ### Sprites
 
@@ -95,16 +97,16 @@ No music track and no lore entry has been approved yet, so there are no examples
 
 The service is an MCP server over HTTP at `http://FORGE_HOST:8765/mcp`, for example `http://192.168.0.217:8765/mcp`. Every request needs the token from `FORGE_TOKEN=` in `.env` on the asset computer.
 
-1. On the asset computer, let the game computer through the firewall: in the web page's Admin tab, Firewall section, once `make firewall-install` is done. Without the helper, use `make firewall-allow IP=192.168.0.247`. If it can't connect, the error or the [troubleshooting table](docs/mcp-connect.md) points to the Admin tab.
+1. On the asset computer, let the other computer through the firewall: in the web page's Admin tab, Firewall section, once `make firewall-install` is done. Without the helper, use `make firewall-allow IP=192.168.0.247`. If it can't connect, the error or the [troubleshooting table](docs/mcp-connect.md) points to the Admin tab.
 2. On the asset computer, run `make mcp-command`. It prints the command below with the token filled in.
-3. Run it on the game computer:
+3. Run it on the other computer:
    ```bash
    claude mcp add --transport http forge-assets http://192.168.0.217:8765/mcp \
      --header "Authorization: Bearer <FORGE_TOKEN>"
    ```
 4. In Claude Code, run `/mcp`: `forge-assets` should show as connected. Then ask *"Call service_status on forge-assets."*
 
-To share the setup through the game's repository instead, put a `.mcp.json` in its root that reads the token from an environment variable, so the token never goes into git:
+To share the setup through your project's repository instead, put a `.mcp.json` in its root that reads the token from an environment variable, so the token never goes into git:
 
 ```json
 {
@@ -124,7 +126,9 @@ The web page at `http://FORGE_HOST:8765/ui/` does the same things with the same 
 
 ## What the MCP server offers
 
-Generating takes minutes, so the generate tools answer at once with a job id. Claude then checks with `job_get`, which says how long to wait before asking again.
+Generating can take minutes, so the generate tools answer at once with a job id. Claude then checks with `job_get`, which says how long to wait before asking again.
+
+The `generate_*` tools, `expand_prompt` and `lore_imagine` take an optional `concept`, to work in another style than the one in use. For sound and music it matters only when a text model writes the prompt.
 
 | Group | Tool | What it does |
 |---|---|---|
@@ -135,10 +139,10 @@ Generating takes minutes, so the generate tools answer at once with a job id. Cl
 | | `generate_model` | A textured 3D model (GLB) from a prompt or from a library picture, for the game or for a 3D printer. |
 | | `model_print` | Any 3D model as an STL for a 3D printer, at a height in millimetres, with a check for holes and loose pieces. |
 | | `asset_mirror` | The next version of an image as a left-right flip, in about a second. |
-| Prompts and lore | `expand_prompt` | Turns a short idea into 1–3 detailed prompts to pick from. Nothing is queued. |
-| | `concept_list`, `concept_get` | The concepts, which one is in use, and their texts. |
+| Prompts | `expand_prompt` | Turns a short idea into 1–3 detailed prompts to pick from. Nothing is queued. |
+| Concepts | `concept_list`, `concept_get` | The concepts, which one is in use, and their texts. |
 | | `concept_create`, `concept_update` | Add a concept, or change one of your own. Presets, deleting and choosing the one in use stay in the Settings tab. |
-| | `lore_list`, `lore_get`, `lore_write` | Read and store the game's world: places, characters, factions, stories. |
+| Lore | `lore_list`, `lore_get`, `lore_write` | Read and store your project's world: places, characters, factions, stories. |
 | | `lore_imagine` | The big text model writes a new lore entry that fits the rest. |
 | Sprites | `sprite_create` | Starts a set from a library picture or an uploaded one: a character, or a vehicle. |
 | | `sprite_views` | Draws the character or vehicle heading in the chosen directions. |
@@ -157,6 +161,8 @@ Claude records a review only when you've said what you decide; it never approves
 What to ask Claude, for example (many more, for every part of the service, in [docs/prompt-examples.md](docs/prompt-examples.md)):
 - *"Generate a creature named rivet-beetle: a dog-sized beetle of riveted brass plates, facing left, transparent background. Show me the preview."*
 - *"Give me three long prompts for a rusty steam truck, then make two versions of the one I pick."*
+- *"Generate a prop named tea-stall: a small street tea stall, with the japanese-woodblock concept."*
+- *"Create a concept named Lighthouse Keeper: a calm puzzle game on a cold coast, gouache, muted blues."*
 - *"Make a 60 s calm garage loop at 90 bpm."*
 - *"Make a 3D model named grimli-3d from grimli@v001."*
 - *"Make a sprite set from grimli@v001, walking south-east."* Claude draws the view first and waits for your approval before animating it.
@@ -167,32 +173,33 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 
 | Tab | What you can do |
 |---|---|
-| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background, concept style). Make a map from a JSON layout of areas, places and paths. Make a sound effect (0.2–30 s, optional seamless loop). Make music (10–240 s, BPM, key, 1–4 versions, optional loop). Upload a reference picture to use in References. Under every prompt: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
+| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background). Make a map from a JSON layout of areas, places and paths. Both forms show the concept they will use, with a preview: click it to pick another for that form only, or untick **Add the concept's style**. Make a sound effect (0.2–30 s, optional seamless loop). Make music (10–240 s, BPM, key, 1–4 versions, optional loop). Upload a reference picture to use in References. Under every prompt: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
 | **Queue** | A live timeline of the last 15 minutes to 7 days: one row per computer and a Card row, with estimated start and finish for waiting jobs. Below it, the jobs running and waiting now. |
 | **Actions** | Everything that made or changed something, with where it came from (MCP, web page, script, direct to ComfyUI). Search, filter by source, choose the time span, page through. |
 | **History** | Every job with its state, progress, place in line and results. Search, filter by state, **Cancel** a waiting or running job, open a result, or jump to its sprite set or lore entry. |
 | **Library** | Every asset as a card with its review status and check verdict. Search, filter by type, status and check. Open a version to see its prompt, seed, size, sound details, models and check result, then: download any of its files, **Approve** or **Reject** with a note, and for images **Mirror** or **Make 3D**. |
-| **3D** | Make a 3D model from a prompt or a picture (choose from the library or upload one), with kind, model (TRELLIS.2 or Pixal3D), detail, triangles, 1–4 versions and seed. Below, the 3D models, searchable. Open one to turn it in the viewer: **Play** to spin, **Colour**, **Shape only**, **Triangles**, **Four sides**, **Source picture**, **Reset view**. **Download STL** at a height in millimetres, with the printing check. |
+| **3D** | Make a 3D model from a prompt or a picture (choose from the library or upload one), with kind, model (TRELLIS.2 or Pixal3D), detail, concept (from a prompt), triangles, 1–4 versions and seed. Below, the 3D models, searchable. Open one to turn it in the viewer: **Play** to spin, **Colour**, **Shape only**, **Triangles**, **Four sides**, **Source picture**, **Reset view**. **Download STL** at a height in millimetres, with the printing check. |
 | **Sprites** | **New sprite set** from a library picture or an uploaded one, with a description and a height in pixels. In a set: a grid of actions × directions; click a picture to review it, or an empty cell to fill it. **Make** views or an action in chosen directions, 4–8 frames, 1–3 versions each, with a correction note. In a version: **Approve**, **Reject**, **Make version with these** frames, **Redo with a correction**. Per action: download the **Sheet** (PNG) and its **JSON**. |
 | **Lore** | List, read, write and **Delete** entries (name, title, kind, text). **Imagine a new entry**: the big text model writes one that fits the rest, as a queued job. |
 | **Usage** | Card time for the last day, week, month or everything: by model, by computer, and a chart per day, or per hour of one day. |
-| **Settings** | **Concept:** choose the style and world of everything made, from presets or your own, or let a text model write one ([guide](docs/concepts.md)). It counts for everyone, and needs no admin password. |
+| **Settings** | **Concept:** pick the style and world for everyone by its preview picture, edit the texts, save your own, or let a text model write one ([guide](docs/concepts.md)). It needs no admin password, only the normal token. |
 | **Admin** | Only on the asset computer, with the admin password. **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. **Firewall:** turn it on or off, and choose who may reach the service, the fake camera, SSH and vision-service, then **Save**. Without the firewall helper, each list change shows the `make firewall-…` command to run instead. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
 
 ### Only on one side
 
-- **Only in the web page:** uploading pictures (MCP takes them through `PUT /references/{name}`), the Queue timeline, the Actions log, Usage, Admin, the 3D viewer, searching, and making a 3D model straight from a library image's window.
+- **Only in the web page:** uploading pictures (MCP takes them through `PUT /references/{name}`), the Queue timeline, the Actions log, Usage, Admin, the 3D viewer, searching, making a 3D model straight from a library image's window, and choosing the concept in use, changing presets or deleting concepts.
 - **Only through MCP:** the full `service_status` report with every model file. The web page shows a short version in its top line: ComfyUI, free card memory and the job running. Everything else in the MCP table has a button in the web page.
 
 ## What it makes
 
 | Tool | Makes | Files in each version |
 |---|---|---|
-| `generate_image` | creatures, characters, props, backgrounds, UI | `original.png`, `final.webp`, optional `transparent.png` |
+| `generate_image` | creatures, characters, props, vehicles, icons, backgrounds, story panels, portraits | `original.png`, `final.webp`, optional `transparent.png` |
 | `generate_map` | world, region and hunt-path maps from a layout | `final.webp`, `overlay.png`, `guide.png`, `layout.json` |
 | `generate_sound` | sound effects, 0.2–30 s, optional loop | `final.webm` (Opus), `final.m4a` (AAC), `original.flac`, `waveform.png` |
 | `generate_music` | instrumental music, 10–240 s, optional loop | the same, plus `loop-test.webm` for loops |
 | `generate_model` | 3D models of props, vehicles, buildings, characters and creatures | `model.glb`, `views.webp` (four sides), `picture.png` it was made from |
+| `sprite_*` | character animations and vehicle views | one PNG sheet per action with its JSON; a PNG per view |
 
 Time per version on the RTX 3060, measured 2026-12-23. Only one model family fits on the card at a time. So the first job after a different type waits for its models to load.
 
@@ -274,20 +281,21 @@ The 16 actions:
 
 These models take most of the computer's memory. While a sprite job runs, long prompts are refused, and other jobs wait in the queue.
 
-### Long prompts and lore
+### Long prompts, concepts and lore
 
 Two text models run on the processor, because ComfyUI has the graphics card. A llama.cpp server holds them and loads one at a time.
 
 | Model | Used for | Speed on this computer, measured 2026-12-24 |
 |---|---|---|
-| Qwen3-VL 8B (5 GB) | long prompts | about 30 s per prompt; about 4 s per 20 words |
-| Qwen3.6 35B-A3B (17.7 GB) | lore | about 2 min to load, then about 7 tokens a second |
+| Qwen3-VL 8B (5 GB) | long prompts; quick concept drafts | about 30 s per prompt; about 4 s per 20 words |
+| Qwen3.6 35B-A3B (17.7 GB) | lore; concept drafts | about 2 min to load, then about 7 tokens a second |
 
 What they do:
 - **`expand_prompt`**, and the **Expand** button on each Generate form, turn a short idea into 1–3 detailed prompts, each different. You read them, pick one and edit it before generating. Nothing is queued.
 - **`imagine: true`** on any `generate_*` tool, or the **Imagine a new prompt for each version** box, lets the job write a different detailed prompt for every version. Each version's record keeps the prompt it used and the short idea, as `shortPrompt`. It adds about 40 s per version.
 - **`useLore: true`** lets the stored lore shape those prompts.
-- **Lore** is the game's world: places, characters, factions, stories. `lore_list`, `lore_get` and `lore_write` read and store entries; the web page's **Lore** tab does the same. A replaced or deleted text is kept in `data/forge/lore/history/`.
+- **Write a draft** in the Settings tab turns a sentence about your project into a concept. You choose the big or the small model, and nothing is saved until you save it.
+- **Lore** is your project's world: places, characters, factions, stories. `lore_list`, `lore_get` and `lore_write` read and store entries; the web page's **Lore** tab does the same. A replaced or deleted text is kept in `data/forge/lore/history/`.
 - **`lore_imagine`**, and **Imagine a new entry** in the Lore tab, let the big model write a new entry that fits all the lore so far. It is a queued job of a few minutes, so it never competes with generation for memory.
 
 The first request after a while waits for its model to load: up to about 2 minutes for the big model, and the switch between the two models costs the same. A model unloads after 10 idle minutes to give the memory back.
@@ -304,7 +312,7 @@ The same request with the same seed gives the same result. A new version never r
 |---|---|
 | 1. Set up ComfyUI and download the models | [docs/comfyui-setup.md](docs/comfyui-setup.md) |
 | 2. Create the settings file and start the service | `cp .env.example .env`, then `make token`, fill in the rest as [.env.example](.env.example) explains, then `make forge-up` |
-| 3. Connect the game computer | [docs/mcp-connect.md](docs/mcp-connect.md) |
+| 3. Connect your other computers | [docs/mcp-connect.md](docs/mcp-connect.md) |
 | 4. Choose a style for your project | [docs/concepts.md](docs/concepts.md) |
 | 5. Back up | [docs/backup.md](docs/backup.md) |
 
@@ -380,7 +388,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 | `data/comfyui/models/` | Models, about 26 GB, plus 69 GB for sprites and 16 GB for 3D; downloadable again | no |
 | `data/llm/models/` | The two text models, 22.7 GB | no |
 
-**Style.** Unless a request turns it off, the texts of the concept in use are added to prompts. Presets are in [config/concepts.json](config/concepts.json); your own and the choice are in the database. See [docs/concepts.md](docs/concepts.md).
+**Style.** Unless a request turns it off, the texts of its concept are added to picture, map and 3D model prompts: the one it names, or else the one in use. Presets are in [config/concepts.json](config/concepts.json); your own and the choice are in the database. See [docs/concepts.md](docs/concepts.md).
 
 ## Safety
 
@@ -391,6 +399,7 @@ The queue is [DBOS Transact](https://github.com/dbos-inc/dbos-transact-ts), an M
 - The fake camera, when started with `make cam-up`, listens on ports 8554 (RTSP) and 8888 (HLS) on every network address. It has no token: it lets only the listed IP addresses watch, and only this computer publish. With the firewall on, open it in the Admin tab's Firewall section.
 - Every request needs a token: the main one from `.env`, or a person's own token made in the Admin tab, which can be limited to the web page, regenerated or revoked. Only fingerprints of those are stored. The service won't start without a main token of at least 32 bytes.
 - Requests are refused when they come from an address the service doesn't allow, or carry a foreign `Host` or `Origin`. Allowed addresses come from `MCP_RECEIVERS` and `WEB_RECEIVERS` in `.env`, plus those added in the web page's Admin tab. "Web page only" addresses get the web page but not MCP.
+- Anyone with a token can use the Settings tab, so they can switch, change or delete concepts for everyone.
 - The Admin tab works only on the asset computer itself, and needs `ADMIN_TOKEN` from `.env` on top of the normal token.
 - The firewall (ufw) is changed by a small root helper, installed once with `make firewall-install`. The service only saves the Firewall section's choices to a file; the helper, a root-owned copy in `/usr/local/lib/forge-firewall/`, applies them. It opens only the service, fake camera, SSH and vision-service ports, only to home-network addresses, and leaves other ufw rules alone. `make firewall-uninstall` removes it.
 - Names are checked, and every file path must stay inside the library.
