@@ -113,6 +113,8 @@ function show(name) {
   if (name === "actions") loadActions();
   if (name === "usage") loadUsage();
   if (name === "models") loadModels();
+  if (name === "shows") loadShows();
+  if (name === "audio" && !mixForm.hidden) loadMix().catch(() => undefined);
   if (name === "sprites") loadSprites();
   if (name === "lore") loadLore();
   if (name === "settings") loadSettings();
@@ -297,6 +299,16 @@ async function usable(type) {
   return names.flatMap((a) => a.versions.filter((v) => v.status !== "rejected").map((v) => ({ id: `${a.name}@${v.version}`, approved: v.status === "approved" })))
     .sort((a, b) => b.approved - a.approved);
 }
+/** Opens one of the Audio tab's forms. */
+function showAudio(id) {
+  for (const b of $("#audio-pick").children) {
+    b.setAttribute("aria-pressed", String(b.dataset.form === id));
+    $(`#${b.dataset.form}`).hidden = b.dataset.form !== id;
+  }
+  show("audio");
+}
+for (const b of $("#audio-pick").children) b.addEventListener("click", () => showAudio(b.dataset.form));
+
 const speechForm = $("#speech-form"), speechFrom = speechForm.elements.sameVoiceAs;
 const drawSpeechForm = () => {
   const own = !speechFrom.value;
@@ -315,9 +327,8 @@ speechFrom.addEventListener("change", drawSpeechForm);
 speechFrom.addEventListener("focus", () => loadVoices());
 async function speakAs(name, version) {
   $("#detail").close();
-  show("generate");
+  showAudio("speech-form");
   await loadVoices(`${name}@${version}`);
-  speechForm.scrollIntoView();
 }
 speechForm.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -335,7 +346,14 @@ speechForm.addEventListener("submit", async (e) => {
 });
 
 const mixForm = $("#mix-form"), mixSounds = $("#mix-sounds");
-let mixChoices = { speech: [], music: [], sound: [] }, mixParagraphs = [];
+let mixChoices = { speech: [], music: [], sound: [] }, mixParagraphs = [], mixParts = [];
+/** Says how long the mix will be; stories work best at 30 seconds or less. */
+function drawMixLength() {
+  const f = mixForm.elements, from = Number(f.fromParagraph.value || 1), to = Number(f.toParagraph.value || mixParagraphs.length);
+  const parts = mixParts.filter((p) => p.paragraph >= from && p.paragraph <= to), last = parts.at(-1);
+  const long = last && last.start + last.seconds - parts[0].start + Number(f.leadIn.value) + Number(f.leadOut.value);
+  $("#mix-length").textContent = long ? `This mix will last ${Math.round(long)} seconds.${long > 30.5 ? " Stories work best at 30 seconds or less: choose fewer paragraphs, and make another mix from the rest." : ""}` : "";
+}
 const mixOptions = (type, none) => [...(none ? [h("option", { value: "" }, none)] : []), ...mixChoices[type].map((v) => h("option", { value: v.id }, `${v.id}${v.approved ? " (approved)" : ""}`))];
 const whenOptions = () => [h("option", { value: "throughout" }, "under the whole mix"), h("option", { value: "" }, "when the voice starts"),
   ...mixParagraphs.map((p, i) => h("option", { value: i + 1 }, `at paragraph ${i + 1}: ${p.slice(0, 40)}`))];
@@ -362,9 +380,10 @@ async function loadMixSpeech() {
   const id = mixForm.elements.speech.value;
   const record = id && (await json(`/api/assets/${id.replace("@", "/")}`).catch(() => undefined))?.record;
   if (id !== mixForm.elements.speech.value) return;
-  mixParagraphs = [];
-  for (const p of record?.speech?.parts ?? []) mixParagraphs[p.paragraph - 1] ??= p.text;
+  mixParagraphs = []; mixParts = record?.speech?.parts ?? [];
+  for (const p of mixParts) mixParagraphs[p.paragraph - 1] ??= p.text;
   for (const s of mixSounds.querySelectorAll("[name=when]")) refill(s, whenOptions());
+  drawMixLength();
 }
 /** Reads the library; `from` fills in an earlier mix or a speech to start with. */
 async function loadMix(from = {}) {
@@ -376,19 +395,21 @@ async function loadMix(from = {}) {
   for (const s of mixSounds.querySelectorAll("[name=from]")) refill(s, mixOptions("sound"));
   await loadMixSpeech();
   if (from.duck === undefined) return;
+  f.fromParagraph.value = from.paragraphs?.from ?? ""; f.toParagraph.value = from.paragraphs?.to ?? "";
   if (from.music) f.level.value = from.music.level;
   for (const k of ["duck", "leadIn", "leadOut"]) f[k].value = from[k];
   mixSounds.replaceChildren();
   from.sounds.forEach(mixSoundRow);
+  drawMixLength();
 }
 async function mixFrom(settings) {
   $("#detail").close();
-  show("generate");
-  mixForm.scrollIntoView();
+  showAudio("mix-form");
   try { await loadMix(settings); } catch (e) { mixForm.querySelector(".result").textContent = e.message; }
 }
 $("#mix-add").addEventListener("click", async () => { if (!mixChoices.sound.length) await loadMix().catch(() => undefined); mixSoundRow(); });
 mixForm.elements.speech.addEventListener("change", loadMixSpeech);
+for (const n of ["fromParagraph", "toParagraph", "leadIn", "leadOut"]) mixForm.elements[n].addEventListener("input", drawMixLength);
 mixForm.elements.speech.addEventListener("focus", () => { if (!mixChoices.speech.length) loadMix().catch(() => undefined); });
 mixForm.elements.music.addEventListener("focus", () => { if (!mixChoices.speech.length) loadMix().catch(() => undefined); });
 mixForm.addEventListener("submit", async (e) => {
@@ -399,6 +420,7 @@ mixForm.addEventListener("submit", async (e) => {
     return { from: v("from"), level: Number(v("soundLevel")), ...(v("when") === "throughout" ? { throughout: true } : { offset: Number(v("offset")), ...(v("when") ? { paragraph: Number(v("when")) } : {}) }) };
   });
   const body = { name: f.name.value, speech: f.speech.value, sounds, duck: Number(f.duck.value), leadIn: Number(f.leadIn.value), leadOut: Number(f.leadOut.value),
+    ...(f.fromParagraph.value || f.toParagraph.value ? { paragraphs: { from: Number(f.fromParagraph.value || 1), to: Number(f.toParagraph.value || mixParagraphs.length) } } : {}),
     ...(f.music.value ? { music: { from: f.music.value, level: Number(f.level.value) } } : {}) };
   out.className = "result"; out.textContent = "Mixing… up to half a minute."; button.disabled = true;
   try {
@@ -409,6 +431,87 @@ mixForm.addEventListener("submit", async (e) => {
     out.className = "result bad"; out.textContent = err.message;
   } finally { button.disabled = false; }
 });
+
+// ---- story shows ----
+const showForm = $("#show-form"), showPictures = $("#show-pictures");
+let showParagraphs = [], showTimer;
+const showWhen = () => [h("option", { value: "" }, "from the start"), ...Object.entries(showParagraphs).map(([n, p]) => h("option", { value: n }, `at paragraph ${n}: ${p.slice(0, 60)}`))];
+const MOVES = { auto: "automatic", in: "zoom in", out: "zoom out", left: "slide left", right: "slide right", still: "stand still" };
+function showRow(p = {}) {
+  const pic = h("button", { type: "button", class: "pick-picture", onclick: () => choosePicture("Choose a picture", row.dataset.from, (name, version) => set(`${name}@${version}`)) });
+  const row = h("div", { class: "row show-row" }, pic,
+    h("label", {}, "When ", h("select", { name: "when" }, showWhen())),
+    h("label", { title: "Seconds later, or earlier when below 0" }, "Shift (s) ", h("input", { name: "offset", type: "number", min: -30, max: 600, step: 0.1, value: p.offset ?? 0, required: true })),
+    h("label", {}, "Camera ", h("select", { name: "move" }, Object.entries(MOVES).map(([v, t]) => h("option", { value: v }, t)))),
+    h("button", { type: "button", class: "small secondary", onclick: () => row.remove() }, "Remove"));
+  const set = (id) => { row.dataset.from = id ?? ""; pic.replaceChildren(id ? img(`/api/assets/${id.replace("@", "/")}/preview`, id) : "Choose…"); pic.title = id ?? "Choose a picture"; };
+  set(p.from);
+  row.querySelector("[name=when]").value = p.paragraph ?? "";
+  row.querySelector("[name=move]").value = p.move ?? "auto";
+  showPictures.append(row);
+}
+async function loadShowAudio() {
+  const id = showForm.elements.audio.value;
+  const read = async (x) => (await json(`/api/assets/${x.replace("@", "/")}`).catch(() => undefined))?.record;
+  let record = id && await read(id);
+  const range = record?.mix?.paragraphs;
+  if (record?.mix) record = await read(record.mix.speech);
+  if (id !== showForm.elements.audio.value) return;
+  showParagraphs = [];
+  for (const p of record?.speech?.parts ?? []) if (!range || (p.paragraph >= range.from && p.paragraph <= range.to)) showParagraphs[p.paragraph] ??= p.text;
+  for (const s of showPictures.querySelectorAll("[name=when]")) refill(s, showWhen());
+}
+/** Lists mixes and voices, `chosen` first when given. */
+async function loadShowChoices(chosen) {
+  const [mixes, voices] = await Promise.all(["mix", "speech"].map(usable));
+  const options = (all) => all.map((v) => h("option", { value: v.id }, `${v.id}${v.approved ? " (approved)" : ""}`));
+  const audio = showForm.elements.audio, was = chosen ?? audio.value;
+  audio.replaceChildren(h("optgroup", { label: "Mixes" }, options(mixes)), h("optgroup", { label: "Voice only" }, options(voices)));
+  if ([...audio.options].some((o) => o.value === was)) audio.value = was;
+  await loadShowAudio();
+}
+async function showFrom(settings) {
+  $("#detail").close();
+  show("shows");
+  showForm.scrollIntoView();
+  try {
+    await loadShowChoices(settings.audio);
+    if (!settings.pictures) return;
+    showForm.elements.shape.value = settings.shape; showForm.elements.fade.value = settings.fade;
+    showPictures.replaceChildren();
+    settings.pictures.forEach(showRow);
+  } catch (e) { showForm.querySelector(".result").textContent = e.message; }
+}
+showForm.elements.audio.addEventListener("change", loadShowAudio);
+$("#show-add").addEventListener("click", () => showRow());
+$("#show-all").addEventListener("click", () => Object.keys(showParagraphs).forEach((n, i) => showRow(i ? { paragraph: Number(n) } : {})));
+showForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = showForm.elements, out = showForm.querySelector(".result"), button = showForm.querySelector("[type=submit]");
+  const pictures = [...showPictures.children].map((row) => {
+    const v = (n) => row.querySelector(`[name=${n}]`).value;
+    return { from: row.dataset.from, offset: Number(v("offset")), move: v("move"), ...(v("when") ? { paragraph: Number(v("when")) } : {}) };
+  });
+  out.className = "result"; out.textContent = "Submitting…"; button.disabled = true;
+  try {
+    if (!pictures.length) throw new Error("Add at least one picture.");
+    const empty = pictures.findIndex((p) => !p.from);
+    if (empty >= 0) throw new Error(`Row ${empty + 1} has no picture yet. Choose one, or remove the row.`);
+    await postJson("/api/jobs/show", { name: f.name.value, audio: f.audio.value, shape: f.shape.value, fade: Number(f.fade.value), pictures });
+    out.textContent = "Started. It shows up below when it is done.";
+    loadShows();
+  } catch (err) { out.className = "result bad"; out.textContent = err.message; } finally { button.disabled = false; }
+});
+async function loadShows() {
+  clearTimeout(showTimer);
+  if (!showForm.elements.audio.options.length) loadShowChoices().catch(() => undefined);
+  const [page, all] = await Promise.all([showPages.fetch("/api/library", { type: "show" }), json("/api/jobs").catch(() => [])]);
+  const jobs = all.filter((j) => j.type === "show"), active = jobs.filter(isActive);
+  const failed = jobs[0]?.state === "failed" ? [jobs[0]] : [];
+  $("#show-jobs").replaceChildren(...[...active, ...failed].map((j) => h("p", { class: j.error ? "error" : "hint" }, h("strong", {}, j.request.name), ` · ${j.error || waitText(j) || j.progress.step}`)));
+  if (page) $("#show-grid").replaceChildren(...(page.versions.length ? page.versions.map(libraryCard) : [h("p", { class: "empty" }, showPages.searching() ? "Nothing matches the search." : "No story shows yet.")]));
+  if (tab === "shows") showTimer = setTimeout(loadShows, active.length ? 3000 : 15000);
+}
 
 $("#ref-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -569,9 +672,9 @@ for (const id of ["#lib-type", "#lib-status", "#lib-check"]) $(id).addEventListe
 let viewer, viewerTurn = 0, modelPicture = "", modelUploadUrl = "", modelTimer;
 function closeViewer() { viewerTurn++; viewer?.spin(false); viewer?.dispose(); viewer = undefined; }
 /** Sound goes on playing after its player is taken off the page, so it has to be paused. */
-function stopDetail() { closeViewer(); for (const a of document.querySelectorAll("#detail audio")) a.pause(); }
+function stopDetail() { closeViewer(); for (const a of document.querySelectorAll("#detail audio, #detail video")) a.pause(); }
 $("#detail").addEventListener("close", stopDetail);
-$("#detail").addEventListener("play", (e) => { for (const a of document.querySelectorAll("#detail audio")) if (a !== e.target) a.pause(); }, true);
+$("#detail").addEventListener("play", (e) => { for (const a of document.querySelectorAll("#detail audio, #detail video")) if (a !== e.target) a.pause(); }, true);
 
 /** The model to turn around, with the rendered sides and the picture it came from a click away. */
 function modelPane(name, version) {
@@ -685,6 +788,7 @@ async function loadModels() {
   if (tab === "models") modelTimer = setTimeout(loadModels, active.length ? 3000 : 15000);
 }
 const modelPages = pager("model", loadModels);
+const showPages = pager("show", loadShows);
 
 // ---- detail ----
 async function openAsset(name, version) {
@@ -698,6 +802,16 @@ async function openAsset(name, version) {
   const visual = r.type === "image" || r.type === "map";
   let media;
   if (r.type === "model") media = modelPane(name, version);
+  else if (r.type === "show") {
+    const video = h("video", { controls: true, playsinline: true, preload: "metadata" }), wait = h("p", { class: "hint" }, "Loading the video…");
+    media = h("div", {}, video, wait);
+    const url = (file) => blobUrl(filePath(name, version, file));
+    url("poster.webp").then((u) => { video.poster = u; }, () => undefined);
+    Promise.all([url("final.mp4"), url("captions.vtt")]).then(([film, words]) => {
+      video.append(h("track", { kind: "subtitles", srclang: "en", label: "English", src: words, default: true }));
+      video.src = film; wait.remove();
+    }, (e) => { wait.textContent = `The video didn't open: ${e.message}`; });
+  }
   else if (r.type === "map") {
     const holder = h("div", {});
     const view = (file) => holder.replaceChildren(img(filePath(name, version, file), `${name}@${version} ${file}`));
@@ -743,10 +857,11 @@ async function openAsset(name, version) {
       h("div", {},
         h("dl", {},
           h("dt", {}, "Kind"), h("dd", {}, `${r.type} · ${r.kind}`),
-          h("dt", {}, r.speech || r.mix ? "Text" : "Prompt"), h("dd", {}, r.prompt),
+          h("dt", {}, r.speech || r.mix || r.show ? "Text" : "Prompt"), h("dd", {}, r.prompt),
           r.speech ? [h("dt", {}, "Voice"), h("dd", {}, r.speech.voice, r.speech.sameVoiceAs ? ` (the voice of ${r.speech.sameVoiceAs})` : "")] : null,
           h("dt", {}, "Seed"), h("dd", {}, String(r.seed)),
-          r.mix ? [h("dt", {}, "Mixed from"), h("dd", {}, [r.mix.speech, ...(r.mix.music ? [`${r.mix.music.from} (${r.mix.music.level} dB)`] : []), ...r.mix.sounds.map((s) => `${s.from} (${s.level} dB)`)].join(", "))] : null,
+          r.mix ? [h("dt", {}, "Mixed from"), h("dd", {}, [r.mix.speech + (r.mix.paragraphs ? ` (paragraphs ${r.mix.paragraphs.from} to ${r.mix.paragraphs.to})` : ""), ...(r.mix.music ? [`${r.mix.music.from} (${r.mix.music.level} dB)`] : []), ...r.mix.sounds.map((s) => `${s.from} (${s.level} dB)`)].join(", "))] : null,
+          r.show ? [h("dt", {}, "Sound"), h("dd", {}, r.show.audio), h("dt", {}, "Pictures"), h("dd", {}, r.scenes.map((s) => h("div", {}, `${Math.floor(s.start / 60)}:${String(Math.floor(s.start % 60)).padStart(2, "0")} ${s.picture}`)))] : null,
           r.size ? [h("dt", {}, "Size"), h("dd", {}, `${r.size.width}×${r.size.height}`)] : null,
           r.mesh ? [h("dt", {}, "3D file"), h("dd", {}, `${r.mesh.triangles.toLocaleString()} triangles · ${r.mesh.textureSize}×${r.mesh.textureSize} textures · ${r.mesh.megabytes} MB`)] : null,
           r.seconds ? [h("dt", {}, "Length"), h("dd", {}, `${r.seconds} s`)] : null,
@@ -774,6 +889,8 @@ async function openAsset(name, version) {
             r.type === "image" ? h("button", { class: "secondary", title: "Turn this picture into a 3D model", onclick: () => modelFrom(name, version) }, "Make 3D") : null,
             r.type === "speech" ? h("button", { class: "secondary", title: "Read another text in this voice", onclick: () => speakAs(name, version) }, "Use this voice") : null,
             r.type === "speech" ? h("button", { class: "secondary", title: "Mix this speech with music and sounds", onclick: () => mixFrom({ speech: `${name}@${version}` }) }, "Add music and sounds") : null,
+            r.mix || r.speech ? h("button", { class: "secondary", title: "Make a video of this with pictures from the library", onclick: () => showFrom({ audio: `${name}@${version}` }) }, "Add pictures") : null,
+            r.show ? h("button", { class: "secondary", title: "Fill in the show form with these pictures and times", onclick: () => showFrom(r.show) }, "Change this show") : null,
             r.mix ? h("button", { class: "secondary", title: "Fill in the mix form with this music, these sounds and levels", onclick: () => mixFrom(r.mix) }, "Use this mix again") : null,
           ),
         ),
@@ -795,7 +912,7 @@ function sv(tag, attrs = {}, ...children) {
   return el;
 }
 // Colors are fixed slots: SVG takes them as fill/stroke values, HTML as classes (the page allows no inline styles).
-const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", vision: "6", model: "7", speech: "8", lore: "other", concept: "other", direct: "other" };
+const TYPE_SLOT = { image: "1", map: "2", sound: "3", music: "4", sprite: "5", vision: "6", model: "7", speech: "8", show: "other", lore: "other", concept: "other", direct: "other" };
 const MODELS = ["FLUX.2 klein 4B", "BiRefNet", "Stable Audio 3 small SFX", "ACE-Step 1.5", "Qwen-Image-Edit 2511", "Wan 2.2 14B", "TRELLIS.2 4B", "Pixal3D"];
 const modelSlot = (m) => (MODELS.includes(m) ? String(MODELS.indexOf(m) + 1) : "other");
 const fill = (slot) => `var(--c${slot === "other" ? "-other" : slot})`;
@@ -878,7 +995,7 @@ function drawTimeline() {
     if (row.card || row.first) svg.append(sv("line", { class: "grid", x1: 0, x2: W, y1: y, y2: y }));
     if (row.label) svg.append(sv("text", { class: "lane-label", x: 4, y: mid + 4 }, row.label));
     if (row.card) {
-      for (const j of jobs.filter((j) => j.startedAt)) {
+      for (const j of jobs.filter((j) => j.startedAt && j.type !== "show")) {
         const a = Date.parse(j.startedAt), b = j.finishedAt ? Date.parse(j.finishedAt) : now;
         if (b < from) continue;
         svg.append(sv("rect", { x: x(a), y: y + 5, width: Math.max(2, x(b) - x(a) - 1), height: ROW - 10, rx: 3, fill: TYPE_COLOR[j.type] }));

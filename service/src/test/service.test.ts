@@ -19,7 +19,9 @@ import { FakeComfy, glbFile } from "./fake-comfy.js";
 import { FakeLlm } from "./fake-llm.js";
 import { FakeTts } from "./fake-tts.js";
 import { filled, speaking } from "../mix.js";
+import { captions } from "../show.js";
 import { pieces } from "../speech.js";
+import { ffmpeg } from "../audio.js";
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const TOKEN = "t".repeat(20) + "0123456789abcdefghijklmnopqrstuvwxyz";
@@ -1663,13 +1665,85 @@ describe("mixing", () => {
 
     const web = (body: unknown) => fetch(`${base()}/api/mix`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     expect((await (await web({ name: "tale-mix", ...data.record.mix })).json()).version).toBe("v002");
+    const part = await (await web({ name: "tale-part", ...settings, sounds: [...settings.sounds, { from: "knock@v001", paragraph: 1 }], paragraphs: { from: 2, to: 2 } })).json();
+    expect(part).toMatchObject({ prompt: "Then somebody knocked.", mix: { paragraphs: { from: 2, to: 2 } } });
+    expect(part.seconds).toBeCloseTo(speech.speech.parts[1].seconds + 5, 1);
     const refused = async (extra: Record<string, unknown>) => (await web({ name: "tale-bad", ...settings, ...extra })).text();
     expect(await refused({ sounds: [{ from: "knock@v001", paragraph: 3 }] })).toMatch(/no paragraph 3/);
+    expect(await refused({ paragraphs: { from: 2, to: 3 } })).toMatch(/no paragraph 3/);
+    expect(await refused({ paragraphs: { from: 2, to: 1 } })).toMatch(/before from/);
     expect(await refused({ speech: "knock@v001" })).toMatch(/speech is needed/);
     expect(await refused({ music: undefined, sounds: [] })).toMatch(/music, sounds or both/);
     expect(await refused({ name: "tale" })).toMatch(/already used by a speech/);
     await c.close();
   });
+});
+
+describe("story shows", () => {
+  it("writes short subtitle lines that cover the whole text and time", () => {
+    const text = "Dr. Grim & the <old> car waited by the gate, under the ice, until somebody came down the hill with a lamp in one hand. \"Bring me home.\" It did.";
+    const vtt = captions([{ text, paragraph: 1, start: 3, seconds: 10 }, { text: "Then nothing.", paragraph: 2, start: 14, seconds: 1.5 }]);
+    const cues = vtt.trim().split("\n\n").slice(1).map((c) => c.split("\n"));
+    expect(cues[0]![0]).toMatch(/^00:00:03\.000 --> /);
+    expect(cues.at(-1)![0]).toBe("00:00:14.000 --> 00:00:15.500");
+    expect(cues.every((c) => c[1]!.length <= 90)).toBe(true);
+    expect(cues.slice(0, -1).map((c) => c[1]).join(" ")).toBe(text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"));
+  });
+
+  it("makes a video with pictures at the paragraphs, beside a busy card, and refuses what doesn't fit", async () => {
+    const c = await connect(true);
+    const make = async (tool: string, args: Record<string, unknown>) => expect((await waitJob(c, (await call(c, tool, args)).data.jobId, 30000)).state).toBe("done");
+    await make("generate_speech", { name: "tale", text: "The fire was low.\n\nThen somebody knocked.", voice: "an old man" });
+    await make("generate_sound", { name: "fire", prompt: "a crackling fire", seconds: 2, loop: true });
+    await make("generate_image", image("gate", { count: 3 }));
+    await call(c, "audio_mix", { name: "tale-mix", speech: "tale@v001", sounds: [{ from: "fire@v001", throughout: true }], leadIn: 2, leadOut: 2 });
+    const mix = (await call(c, "asset_get", { name: "tale-mix", version: "v001" })).data.record;
+    const second = (await call(c, "asset_get", { name: "tale", version: "v001" })).data.record.speech.parts[1].start + 2;
+
+    comfy.delayMs = 60_000;
+    const busy = (await call(c, "generate_image", image("slow"))).data.jobId;
+    const settings = { audio: "tale-mix@v001", pictures: [{ from: "gate@v002", paragraph: 2, move: "left" }, { from: "gate@v001" }], fade: 0.5 };
+    const id = (await call(c, "show_create", { name: "tale-show", ...settings })).data.jobId;
+    const job = await waitJob(c, id, 60000);
+    expect(job).toMatchObject({ state: "done", versions: [{ name: "tale-show", version: "v001" }] });
+    expect((await call(c, "job_get", { jobId: busy })).data.state).toBe("running");
+
+    const { record } = (await call(c, "asset_get", { name: "tale-show", version: "v001" })).data;
+    expect(record).toMatchObject({ type: "show", status: "new", seconds: mix.seconds, size: { width: 1920, height: 1080 }, scenes: [{ picture: "gate@v001", start: 0, move: "in" }, { picture: "gate@v002", paragraph: 2, move: "left" }] });
+    expect(record.scenes[1].start).toBeCloseTo(second, 1);
+    const film = await fetch(`${base()}/files/tale-show/v001/final.mp4`, { headers: auth });
+    expect(film.headers.get("content-type")).toBe("video/mp4");
+    const file = path.join(tmp, "film.mp4");
+    await fs.writeFile(file, Buffer.from(await film.arrayBuffer()));
+    const { stderr } = await ffmpeg(["-i", file, "-map", "0:v", "-f", "null", "-"]);
+    expect(stderr).toMatch(/h264.*1920x1080/);
+    expect(stderr).toMatch(/Audio: aac/);
+    expect(stderr).toMatch(/Subtitle: mov_text/);
+    expect(Number(/frame=\s*(\d+)(?![\s\S]*frame=)/.exec(stderr)![1])).toBe(Math.round(mix.seconds * 25));
+
+    await call(c, "audio_mix", { name: "tale-part", speech: "tale@v001", paragraphs: { from: 2, to: 2 }, sounds: [{ from: "fire@v001", throughout: true }], leadIn: 1, leadOut: 1 });
+    const part = await waitJob(c, (await call(c, "show_create", { name: "part-show", ...settings, audio: "tale-part@v001", pictures: [{ from: "gate@v001", paragraph: 1 }, { from: "gate@v002", paragraph: 2 }] })).data.jobId, 60000);
+    expect(part.state).toBe("done");
+    expect((await call(c, "asset_get", { name: "part-show", version: "v001" })).data.record).toMatchObject({ prompt: "Then somebody knocked.", scenes: [{ picture: "gate@v002", start: 0 }] });
+    expect(await (await fetch(`${base()}/files/part-show/v001/captions.vtt`, { headers: auth })).text()).toMatch(/^WEBVTT\n\n00:00:01\.000 --> [^\n]+\nThen somebody knocked\.\n$/);
+
+    const web = (extra: Record<string, unknown>) => fetch(`${base()}/api/jobs/show`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ name: "tale-bad", ...settings, ...extra }) });
+    const refused = async (extra: Record<string, unknown>) => (await web(extra)).text();
+    expect(await refused({ pictures: [{ from: "gate@v001", paragraph: 3 }] })).toMatch(/no paragraph 3/);
+    expect(await refused({ pictures: [{ from: "gate@v001" }, { from: "gate@v002", offset: 0.4 }] })).toMatch(/less than a second apart/);
+    expect(await refused({ pictures: [{ from: "gate@v001" }, { from: "gate@v002", offset: 500 }] })).toMatch(/the sound ends at/);
+    expect(await refused({ audio: "fire@v001" })).toMatch(/mix or speech is needed/);
+    expect(await refused({ pictures: [{ from: "tale@v001" }] })).toMatch(/image or map is needed/);
+
+    const interrupts = comfy.interrupts;
+    const stopped = await (await web({ name: "tale-show", ...record.show, shape: "tall" })).json();
+    await fetch(`${base()}/api/jobs/${stopped.id}/cancel`, { method: "POST", headers: auth });
+    expect((await waitJob(c, stopped.id)).state).toBe("cancelled");
+    expect(comfy.interrupts).toBe(interrupts);
+    expect((await call(c, "job_get", { jobId: busy })).data.state).toBe("running");
+    await call(c, "job_cancel", { jobId: busy });
+    await c.close();
+  }, 90_000);
 });
 
 describe("speech", () => {

@@ -15,9 +15,10 @@ import type { ConceptRequest, ExpandRequest, Imaginer, LoreRequest, TextRequest 
 import { TEXT_MODELS, type TextModel } from "./llm.js";
 import { SPEECH_MODELS, type SpeechRequest, voiceOf } from "./speech.js";
 import { type MixRequest, mixSpeech } from "./mix.js";
+import { planShow, type ShowRequest } from "./show.js";
 import type { LeaseRequest, Leases } from "./lease.js";
 import type { LoreEntryInput } from "./lore.js";
-import type { Job, JobQueue, JobRef, JobState, JobType } from "./jobs.js";
+import { type Job, type JobQueue, type JobRef, type JobState, type JobType, laneOf } from "./jobs.js";
 import type { MapRequest } from "./map.js";
 import { printFile } from "./print.js";
 import { MODEL_WORKFLOWS, type ModelRequest } from "./model.js";
@@ -104,7 +105,7 @@ export class Forge {
       concept: { active: concepts.active.id, title: concepts.active.title, picture: concepts.picture(concepts.active.id).picture, available: concepts.list().map(({ id, title }) => ({ id, title })) },
       comfyui: comfy, textModels, disk, models,
       queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
-      available: ["image", "map", "sound", "music", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...((await missingModels(this.engine, MODEL_WORKFLOWS.trellis2)).length ? [] : ["model"]), ...((await this.missingFiles(Object.values(SPEECH_MODELS))).length || !(await this.engine.tts.health()) ? [] : ["speech"]), ...(text ? ["text"] : [])],
+      available: ["image", "map", "sound", "music", "show", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...((await missingModels(this.engine, MODEL_WORKFLOWS.trellis2)).length ? [] : ["model"]), ...((await this.missingFiles(Object.values(SPEECH_MODELS))).length || !(await this.engine.tts.health()) ? [] : ["speech"]), ...(text ? ["text"] : [])],
     };
   }
 
@@ -198,6 +199,16 @@ export class Forge {
     return this.queue.submit("speech", request, req.count, currentClient(), currentSource(), Math.ceil(10 + (req.count * req.text.length) / 200) * 60_000, ref);
   }
 
+  submitShow(asked: ShowRequest): Promise<Job> {
+    return this.once("show", asked, (req, ref) => this.makeShow(req, ref));
+  }
+
+  private async makeShow(req: Omit<ShowRequest, "clientRef">, ref?: JobRef): Promise<Job> {
+    await this.library.assertNameFree(req.name, "show");
+    const { total: seconds } = await planShow(this.library, req);
+    return this.queue.submit("show", { ...req, seconds }, req.pictures.length, currentClient(), currentSource(), Math.ceil(10 + seconds / 10) * 60_000, ref);
+  }
+
   private async missingFiles(files: string[]): Promise<string[]> {
     const found = await Promise.all(files.map((f) => fs.access(path.join(this.engine.config.modelsDir, f)).then(() => true, () => false)));
     return files.filter((_, i) => !found[i]);
@@ -205,7 +216,7 @@ export class Forge {
 
   /** `checks` says how much to tell about each version's automatic check; lists stay short. */
   jobView(job: Job, checks: "full" | "brief" | "none" = "full") {
-    const q = estimate(job, this.queue.running(), this.queue.waiting(), this.engine.currentGroup);
+    const q = estimate(job, this.queue.running(laneOf(job.type)), this.queue.waiting(laneOf(job.type)), this.engine.currentGroup);
     return {
       id: job.id, type: job.type, state: job.state, error: job.error,
       client: job.client, user: job.user, source: job.source, clientRef: job.clientRef,
@@ -529,6 +540,8 @@ export class Forge {
       preview = await sharp(path.join(dir, src)).resize(768, 768, { fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
     } else if (record.type === "model") {
       preview = await fs.readFile(path.join(dir, card ? "preview.webp" : "views.webp"));
+    } else if (record.type === "show") {
+      preview = await fs.readFile(path.join(dir, "poster.webp"));
     } else if (record.files.includes("waveform.png")) {
       preview = await sharp(path.join(dir, "waveform.png")).webp({ quality: 82 }).toBuffer();
     }
@@ -538,7 +551,7 @@ export class Forge {
   /** What measuring this version found, measuring it now if that hasn't happened yet. */
   async checkAsset(name: string, version: string): Promise<Check> {
     const { record } = await this.library.record(name, version);
-    if (!Checker.covers(record.type)) throw new UserError(`Only pictures, maps, sounds and music are checked; "${name}" is a ${record.type}.`);
+    if (!Checker.covers(record.type)) throw new UserError(`Only pictures, maps and sound are checked; "${name}" is a ${record.type}.`);
     return this.checker.run(name, version);
   }
 
@@ -546,7 +559,6 @@ export class Forge {
     return this.actions.record(status === "approved" ? "approve" : "reject", `${name}@${version}`, () => this.library.review(name, version, status, note), note);
   }
 
-  /** Makes the next version of an image as a left-right flip of an existing one. The source stays as it is. */
   private mixing: Promise<unknown> = Promise.resolve();
   /** One at a time: a long mix takes a few hundred megabytes of memory. */
   mix(r: MixRequest): Promise<AssetRecord> {
@@ -559,6 +571,7 @@ export class Forge {
     return next;
   }
 
+  /** Makes the next version of an image as a left-right flip of an existing one. The source stays as it is. */
   mirror(name: string, version: string): Promise<AssetRecord> {
     return this.actions.record("mirror image", `${name}@${version}`, () => this.makeMirror(name, version));
   }

@@ -24,6 +24,7 @@ import { DIRECTIONS, SPRITE_ACTIONS } from "./sprite-actions.js";
 import { SpriteAnimate, SpriteCreate, SpriteNotFound, SpriteRefused, SpriteReframe, SpriteReview, SpriteViews } from "./sprites.js";
 import { LeaseRequest } from "./lease.js";
 import { MixRequest } from "./mix.js";
+import { ShowRequest } from "./show.js";
 import { SpeechRequest } from "./speech.js";
 import { MapRequest } from "./map.js";
 import { ModelRequest } from "./model.js";
@@ -38,7 +39,7 @@ import { createMcpServer } from "./tools.js";
 
 const MIME: Record<string, string> = {
   ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".json": "application/json",
-  ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav", ".glb": "model/gltf-binary",
+  ".flac": "audio/flac", ".webm": "audio/webm", ".m4a": "audio/mp4", ".wav": "audio/wav", ".mp4": "video/mp4", ".vtt": "text/vtt; charset=utf-8", ".glb": "model/gltf-binary",
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
 };
 
@@ -362,6 +363,9 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     }
     if (a === "jobs" && b === "speech" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitSpeech(SpeechRequest.parse(await json()))));
+    }
+    if (a === "jobs" && b === "show" && req.method === "POST") {
+      return send(res, 202, forge.jobView(await forge.submitShow(ShowRequest.parse(await json()))));
     }
     if (a === "mix" && !b && req.method === "POST") return send(res, 200, await forge.mix(MixRequest.parse(await json())));
     if (a === "jobs" && b === "lore" && req.method === "POST") {

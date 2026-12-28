@@ -7,7 +7,7 @@ import { currentUser, type Source } from "./client.js";
 import { log } from "./log.js";
 import type { AssetType } from "./names.js";
 
-/** Lore jobs use the text model only; sprite jobs add to a sprite set; vision jobs lend the card to the vision service; concept jobs draw a concept's preview; the others make library assets. */
+/** Lore jobs use the text model only; sprite jobs add to a sprite set; vision jobs lend the card to the vision service; concept jobs draw a concept's preview; show jobs need the processor only; the others make library assets. */
 export type JobType = Exclude<AssetType, "mix"> | "lore" | "sprite" | "vision" | "concept";
 
 export type JobState = "queued" | "running" | "processing" | "done" | "failed" | "cancelled";
@@ -73,7 +73,10 @@ export interface QueueOptions {
   pollMs?: number;
 }
 
-const QUEUE = "forge-jobs";
+/** Shows don't touch the card, so they have a line of their own and never wait for it. */
+export type Lane = "card" | "processor";
+export const laneOf = (type: JobType): Lane => (type === "show" ? "processor" : "card");
+const LANES: Record<Lane, string> = { card: "forge-jobs", processor: "forge-processor" };
 // Fixed, so jobs that were running before an update are resumed by the updated service.
 const APP_VERSION = "forge-jobs-1";
 const LOST = "The job queue lost track of this job (its database was reset). Versions listed here were finished; submit the job again for the rest.";
@@ -82,11 +85,11 @@ const LOST = "The job queue lost track of this job (its database was reset). Ver
 let active: JobQueue | undefined;
 const never = () => new Promise<never>(() => {});
 
-/** A Postgres-backed queue (DBOS) that runs one job at a time, fairly between clients, and resumes after restarts. */
+/** A Postgres-backed queue (DBOS) that runs one job at a time in each lane, fairly between clients, and resumes after restarts. */
 export class JobQueue {
   private jobs = new Map<string, Job>();
   private stopping = new AbortController();
-  private currentId?: string;
+  private current: Partial<Record<Lane, string>> = {};
   private workflow?: (id: string) => Promise<void>;
 
   constructor(private o: QueueOptions) {}
@@ -105,7 +108,7 @@ export class JobQueue {
     this.workflow = DBOS.registerWorkflow(async (id: string) => active?.execute(id), { name: "forge-job" });
     try {
       await DBOS.launch();
-      await DBOS.registerQueue(QUEUE, { globalConcurrency: 1, workerConcurrency: 1, minPollingIntervalMs: this.o.pollMs ?? 500, onConflict: "always_update" });
+      for (const queue of Object.values(LANES)) await DBOS.registerQueue(queue, { globalConcurrency: 1, workerConcurrency: 1, minPollingIntervalMs: this.o.pollMs ?? 500, onConflict: "always_update" });
       await this.reconcile();
     } catch (e) {
       active = undefined;
@@ -129,7 +132,7 @@ export class JobQueue {
   /** Stops taking jobs. A running job is interrupted and left for the next start to resume. */
   async stop(): Promise<void> {
     this.stopping.abort();
-    if (this.currentId) await this.o.onInterrupt();
+    if (this.current.card) await this.o.onInterrupt();
     await DBOS.shutdown({ deregister: true });
     if (active === this) active = undefined;
   }
@@ -138,7 +141,7 @@ export class JobQueue {
     // Nothing is awaited before the job is in the list, so two equal requests at once make one job.
     const existing = ref && this.byRef(ref, client);
     if (existing) return existing;
-    const priority = [...this.jobs.values()].filter((j) => j.client === client && !FINAL.includes(j.state)).length;
+    const priority = [...this.jobs.values()].filter((j) => j.client === client && laneOf(j.type) === laneOf(type) && !FINAL.includes(j.state)).length;
     const job: Job = {
       id: randomUUID(), type, timeoutMs, state: "queued", request, client, user: currentUser(), source, ...ref, priority,
       progress: { done: 0, total, step: "waiting in the queue" }, versions: [],
@@ -146,7 +149,7 @@ export class JobQueue {
     };
     this.jobs.set(job.id, job);
     await this.save(job);
-    await DBOS.startWorkflow(this.workflow!, { workflowID: job.id, queueName: QUEUE, timeoutMS: timeoutMs, enqueueOptions: { priority } })(job.id);
+    await DBOS.startWorkflow(this.workflow!, { workflowID: job.id, queueName: LANES[laneOf(type)], timeoutMS: timeoutMs, enqueueOptions: { priority } })(job.id);
     return job;
   }
 
@@ -169,10 +172,10 @@ export class JobQueue {
       .slice(0, limit);
   }
 
-  /** Waiting jobs in the order the queue starts them: lower priority first, then oldest first. */
-  waiting(): Job[] {
+  /** A lane's waiting jobs in the order the queue starts them: lower priority first, then oldest first. */
+  waiting(lane: Lane = "card"): Job[] {
     return [...this.jobs.values()]
-      .filter((j) => j.state === "queued")
+      .filter((j) => j.state === "queued" && laneOf(j.type) === lane)
       .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || a.createdAt.localeCompare(b.createdAt));
   }
 
@@ -180,8 +183,9 @@ export class JobQueue {
     return this.waiting().length;
   }
 
-  running(): Job | undefined {
-    return this.currentId ? this.jobs.get(this.currentId) : undefined;
+  running(lane: Lane = "card"): Job | undefined {
+    const id = this.current[lane];
+    return id ? this.jobs.get(id) : undefined;
   }
 
   async cancel(id: string): Promise<Job | undefined> {
@@ -190,9 +194,10 @@ export class JobQueue {
     job.cancelRequested = true;
     await this.save(job);
     await DBOS.cancelWorkflow(id);
-    if (this.currentId === id) {
-      await this.o.onInterrupt();
-      for (let i = 0; i < 600 && this.currentId === id; i++) await new Promise((r) => setTimeout(r, 100));
+    const lane = laneOf(job.type);
+    if (this.current[lane] === id) {
+      if (lane === "card") await this.o.onInterrupt();
+      for (let i = 0; i < 600 && this.current[lane] === id; i++) await new Promise((r) => setTimeout(r, 100));
     } else if (job.state === "queued") {
       await this.finish(job, "cancelled");
     }
@@ -203,7 +208,8 @@ export class JobQueue {
   private async execute(id: string): Promise<void> {
     const job = this.jobs.get(id);
     if (!job || FINAL.includes(job.state)) return;
-    this.currentId = id;
+    const lane = laneOf(job.type);
+    this.current[lane] = id;
     const resumed = job.state !== "queued";
     job.state = "running";
     job.startedAt ??= new Date().toISOString();
@@ -248,7 +254,7 @@ export class JobQueue {
       else await this.finish(job, "failed", explain(e));
     } finally {
       if (!this.stopping.signal.aborted) {
-        this.currentId = undefined;
+        delete this.current[lane];
         await fs.rm(workDir, { recursive: true, force: true });
       }
     }

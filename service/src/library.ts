@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { MixRequest } from "./mix.js";
+import type { Scene, ShowRequest } from "./show.js";
 import { ASSET_TYPES, type AssetType, TYPE_DIRS, VERSION_RE, safeJoin, versionLabel } from "./names.js";
 
 export type AssetStatus = "new" | "approved" | "rejected";
@@ -56,6 +57,9 @@ export interface AssetRecord {
   speech?: SpeechInfo;
   /** Mixes: what went in and how loud, enough to make it again or with another speech. */
   mix?: Omit<MixRequest, "name">;
+  /** Story shows: what went in, enough to make it again, and when each picture is on screen. */
+  show?: Omit<ShowRequest, "name" | "clientRef">;
+  scenes?: Scene[];
   /** 3D models: what the GLB file holds. */
   mesh?: MeshInfo;
   /** Maps: each place painted into its circle after the layout pass, with its own seed and prompt. */

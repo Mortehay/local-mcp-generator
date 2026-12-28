@@ -16,7 +16,7 @@ export const imagineFields = {
 
 /** What each asset type's long prompt should hold, and how long it may be. */
 /** Speech is said word for word and a mix is put together, so neither has a prompt to write. */
-const PROMPT_TYPES = ASSET_TYPES.filter((t): t is Exclude<AssetType, "speech" | "mix"> => t !== "speech" && t !== "mix");
+const PROMPT_TYPES = ASSET_TYPES.filter((t): t is Exclude<AssetType, "speech" | "mix" | "show"> => t !== "speech" && t !== "mix" && t !== "show");
 type PromptType = (typeof PROMPT_TYPES)[number];
 const GUIDES: Record<PromptType, { max: number; guide: string }> = {
   image: {

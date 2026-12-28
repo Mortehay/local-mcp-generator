@@ -8,6 +8,8 @@ const LOAD_SECONDS: Record<ModelGroup, number> = { image: 60, sound: 15, music: 
 const IMAGINE_SECONDS = 40;
 /** Seconds of work for one second of speech. */
 const SPEECH_PACE = 1.7;
+/** Seconds of drawing for one second of a story show, on the processor. */
+const SHOW_PACE = 0.7;
 const MODEL_SECONDS: Record<string, number> = { low: 180, game: 200, high: 480, print: 480 };
 const LORE_SECONDS: Record<string, number> = { short: 240, medium: 330, long: 450 };
 
@@ -18,7 +20,7 @@ export function groupOf(job: Pick<Job, "type" | "request">): ModelGroup | undefi
   const { type } = job;
   if (type === "sprite" && spriteAction(job).reverseOf) return undefined;
   if (type === "sprite") return (job.request as { part?: string }).part === "views" ? "turn" : "animate";
-  if (type === "lore" || type === "vision") return undefined;
+  if (type === "lore" || type === "vision" || type === "show") return undefined;
   return type === "sound" || type === "music" || type === "model" || type === "speech" ? type : "image";
 }
 
@@ -44,6 +46,7 @@ export function workSeconds(job: Pick<Job, "type" | "request">): number {
       return (r.directions?.length ?? 1) * count * (r.part === "views" ? 40 : 225) + (r.part === "views" ? 40 : 0);
     case "vision": return (job.request as { expectSeconds?: number }).expectSeconds ?? 300;
     case "concept": return count * 8;
+    case "show": return 5 + (r.seconds ?? 120) * SHOW_PACE;
     case "lore": return LORE_SECONDS[r.length ?? "medium"] ?? 240;
   }
 }

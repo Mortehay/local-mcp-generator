@@ -123,6 +123,13 @@ dialog .close button { background: none; color: var(--muted); font-size: 1.4rem;
 .print { border-top: 1px solid var(--line); padding: .8rem 0; margin-bottom: .6rem; }
 .print h3 { margin: 0 0 .5rem; font-size: .95rem; }
 .print .row { align-items: end; }
+.show-row { align-items: end; margin-bottom: .75rem; }
+.show-row > label { flex: 1 1 6rem; min-width: 0; }
+.show-row > label:has([name=when]) { flex: 3 1 12rem; }
+.pick-picture { flex: 0 0 8rem; height: 4.5rem; padding: 0; overflow: hidden; background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.pick-picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.detail .pic:has(video) { align-self: start; min-height: 0; }
+.detail video { width: 100%; display: block; background: #000; }
 #mix-sounds .row { align-items: end; margin-bottom: .75rem; }
 #mix-sounds label { flex: 1 1 4.5rem; min-width: 0; }
 #mix-sounds label:has(select) { flex: 3 1 11rem; }

@@ -10,6 +10,7 @@ Things you can type in Claude Code on any connected computer once `forge-assets`
 - [Music](#music)
 - [Speech](#speech)
 - [Speech with music and sounds](#speech-with-music-and-sounds)
+- [Story shows](#story-shows)
 - [Long prompts](#long-prompts)
 - [Lore](#lore)
 - [3D models](#3d-models)
@@ -122,6 +123,24 @@ Tool: `audio_mix`. It uses versions already in the library, so make the speech, 
 > Mix chapter-two@v001 with the same settings as chapter-one-mix@v002.
 
 Levels compare with the voice: 0 dB is as loud, -20 dB is faint. The music goes down by itself while somebody speaks. Every change makes a new version, so you can compare.
+
+## Story shows
+
+Tool: `show_create`. A video where pictures change with the story, move slowly and melt into each other. Make the mix first, then the pictures.
+
+> Draw the black touring car and the old keeper from chapter-one, 3 versions each. I'll pick one of each.
+
+> Now draw a wide story panel for every paragraph of chapter-one, 1344×768, with the car and the keeper I picked as references.
+
+> Make a show from chapter-one-mix@v001 with those pictures, one at each paragraph. Name it chapter-one-show.
+
+> Show the picture of the scratched bonnet 12 seconds into paragraph 5, and zoom in slowly.
+
+Keep each story at 30 seconds or less, about 60 words. A longer reading can be split without reading it again:
+
+> Split chapter-one into shows of at most 30 seconds, a few paragraphs each, with the same music and sounds.
+
+Drawing people and things once and using them as references keeps them alike from picture to picture. Pictures of about the show's shape fill the screen; others are shown whole over a blurred copy. A game can also show the pictures itself: `scenes` in the show's record says when each one starts, and `captions.vtt` holds the subtitles.
 
 ## Long prompts
 

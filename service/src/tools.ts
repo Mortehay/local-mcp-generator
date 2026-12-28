@@ -1,4 +1,5 @@
 import { MixRequest } from "./mix.js";
+import { ShowRequest } from "./show.js";
 import { SpeechRequest } from "./speech.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -143,6 +144,7 @@ export function createMcpServer(forge: Forge): McpServer {
       "Put a speech version together with music and sounds from the library, as one new asset. The music goes down while the voice speaks. " +
       "Sounds play under the whole mix (throughout) or once at a paragraph of the text, moved by offset. asset_get on the speech gives speech.parts: the text and start of every piece. " +
       "Nothing is generated and no queue is used: it runs on the processor and answers when it is done, in about 10-30 s for a few minutes of speech, so allow a long timeout. " +
+      "Keep stories short: at most 30 seconds a piece, about 60 words. Split a longer reading with paragraphs, one mix per part, with a short leadIn and leadOut. " +
       "The settings are kept in the record as mix; send them again with another speech to give a whole story the same atmosphere. " +
       "Files: final.webm (Opus stereo), final.m4a (AAC), original.flac. You cannot hear the result: ask the owner to listen.",
     inputSchema: MixRequest,
@@ -151,6 +153,19 @@ export function createMcpServer(forge: Forge): McpServer {
     const a = await forge.getAsset(name, version);
     return [text({ record: a.record, check: a.check, links: a.links })];
   }));
+
+  server.registerTool("show_create", {
+    title: "Make a story show",
+    description:
+      "Turn a mix or speech version and pictures from the library into a story show: a video where pictures change with the text, move slowly and melt into each other. Returns a job id; poll job_get. " +
+      "Keep stories short: at most 30 seconds a piece, about 60 words. Tell a longer one as several shows, each from its own mix. " +
+      "First make the audio (generate_speech, then audio_mix) and one picture for each paragraph or moment (generate_image, kind story-panel, 1344x768 for a wide show). " +
+      "Keep people and things alike by drawing them once and passing that picture as a reference for every scene. Pictures are placed at paragraphs of the text and moved by offset. " +
+      "Nothing is generated: it runs on the processor, beside the card's queue, in a little less time than the show lasts. " +
+      "Files: final.mp4 (H.264 and AAC, 25 pictures a second, subtitles you can turn on), captions.vtt, poster.webp. The record's scenes give each picture's start and length, " +
+      "for a game that shows the pictures itself. The settings are kept in the record as show; send them again to change something. You cannot see or hear the result: ask the owner to watch it.",
+    inputSchema: ShowRequest,
+  }, async (args) => guard("show_create", async () => [submitted(await forge.submitShow(args))]));
 
   server.registerTool("generate_model", {
     title: "Generate 3D model",

@@ -20,9 +20,9 @@ export const clientRefField = {
     .describe("Your own id for this request. Sending the same request with the same id again returns the job it already made, even a failed or cancelled one; use a new id to try again"),
 };
 
-export const ASSET_TYPES = ["image", "map", "sound", "music", "speech", "mix", "model"] as const;
+export const ASSET_TYPES = ["image", "map", "sound", "music", "speech", "mix", "show", "model"] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];
-export const TYPE_DIRS: Record<AssetType, string> = { image: "images", map: "maps", sound: "sounds", music: "music", speech: "speech", mix: "mixes", model: "models" };
+export const TYPE_DIRS: Record<AssetType, string> = { image: "images", map: "maps", sound: "sounds", music: "music", speech: "speech", mix: "mixes", show: "shows", model: "models" };
 
 export function versionLabel(n: number): string {
   return `v${String(n).padStart(3, "0")}`;

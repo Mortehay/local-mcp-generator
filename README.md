@@ -2,7 +2,7 @@
 
 # Forge Assets
 
-A local service that makes pictures, maps, sprites, 3D models, sound, music and speech for games, apps, websites and other projects. It runs on one computer with a graphics card, the *asset computer* (here an RTX 3060 12 GB), and generates through ComfyUI. Claude Code on your other computers calls it over MCP. A web page offers nearly all the same actions.
+A local service that makes pictures, maps, sprites, 3D models, sound, music, speech and story shows for games, apps, websites and other projects. It runs on one computer with a graphics card, the *asset computer* (here an RTX 3060 12 GB), and generates through ComfyUI. Claude Code on your other computers calls it over MCP. A web page offers nearly all the same actions.
 
 **You choose the style.** Pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and look. There are 23 ready-made ones, such as anime, comic book, steampunk, low poly and realistic photo, plus Blank, which adds nothing.
 
@@ -137,7 +137,8 @@ The `generate_*` tools, `expand_prompt` and `lore_imagine` take an optional `con
 | | `generate_sound` | A sound effect, 0.2–30 s, optionally a seamless loop. |
 | | `generate_music` | An instrumental track, 10–240 s, with key and tempo, optionally a loop cut to whole bars. |
 | | `generate_speech` | An English voice reading your text aloud, in a voice you describe or in the voice of an earlier version. |
-| | `audio_mix` | Speech together with music and sounds from the library. The music goes down while the voice speaks. The settings can be used again for the next speech. |
+| | `audio_mix` | Speech together with music and sounds from the library. The music goes down while the voice speaks. The settings can be used again for the next speech, and `paragraphs` splits a long reading into short mixes. |
+| | `show_create` | A story show: a video where library pictures change with the text of a mix or speech, with subtitles. |
 | | `generate_model` | A textured 3D model (GLB) from a prompt or from a library picture, for the game or for a 3D printer. |
 | | `model_print` | Any 3D model as an STL for a 3D printer, at a height in millimetres, with a check for holes and loose pieces. |
 | | `asset_mirror` | The next version of an image as a left-right flip, in about a second. |
@@ -180,7 +181,9 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 
 | Tab | What you can do |
 |---|---|
-| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background). Make a map from a JSON layout of areas, places and paths. Both forms show the concept they will use, with a preview: click it to pick another for that form only, or untick **Add the concept's style**. Make a sound effect (0.2–30 s, optional seamless loop). Make music (10–240 s, BPM, key, 1–4 versions, optional loop). Make speech from an English text, in a new voice you describe or in the voice of an earlier version (**Whose voice**, or **Use this voice** in a speech version). Mix a speech with music and sounds: choose each sound's level and the paragraph it plays at, and **Use this mix again** for the next one. Upload a reference picture to use in References. Under every prompt, but not under speech: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
+| **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background). Make a map from a JSON layout of areas, places and paths. Both forms show the concept they will use, with a preview: click it to pick another for that form only, or untick **Add the concept's style**. Upload a reference picture to use in References. Under every prompt, but not under speech: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
+| **Audio** | Four forms, one button each. **Voice:** read an English text aloud, in a new voice you describe or in the voice of an earlier version (**Whose voice**, or **Use this voice** in a speech version). **Sound effect:** 0.2–30 s, optional seamless loop. **Music:** 10–240 s, BPM, key, 1–4 versions, optional loop. **Mixer:** a speech with music and sounds: choose each sound's level and the paragraph it plays at, and **Use this mix again** for the next one. |
+| **Shows** | Make a story show from a mix or a voice and library pictures: choose each picture, the paragraph it appears at and how the camera moves, or **Add one for every paragraph**. Watch the finished shows with subtitles, and **Change this show** to make the next version. |
 | **Queue** | A live timeline of the last 15 minutes to 7 days: one row per computer and a Card row, with estimated start and finish for waiting jobs. Below it, the jobs running and waiting now. |
 | **Actions** | Everything that made or changed something, with where it came from (MCP, web page, script, direct to ComfyUI). Search, filter by source, choose the time span, page through. |
 | **History** | Every job with its state, progress, place in line and results. Search, filter by state, **Cancel** a waiting or running job, open a result, or jump to its sprite set or lore entry. |
@@ -207,6 +210,7 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 | `generate_music` | instrumental music, 10–240 s, optional loop | the same, plus `loop-test.webm` for loops |
 | `generate_speech` | an English text read aloud, up to 5,000 characters | the same as sound, plus `voice-sample.wav`, which the voice is copied from |
 | `audio_mix` | a story: speech with music and sounds around it | `final.webm` (Opus stereo), `final.m4a` (AAC), `original.flac`, `waveform.png` |
+| `show_create` | a story show: pictures that change with the story | `final.mp4` (H.264, AAC, subtitles), `captions.vtt`, `poster.webp` |
 | `generate_model` | 3D models of props, vehicles, buildings, characters and creatures | `model.glb`, `views.webp` (four sides), `picture.png` it was made from |
 | `sprite_*` | character animations and vehicle views | one PNG sheet per action with its JSON; a PNG per view |
 
@@ -224,6 +228,8 @@ Time per version on the RTX 3060, measured 2026-12-23. Only one model family fit
 | 3D model from a prompt, detail game, bulky object | not measured | 6 min |
 | 3D model from a prompt, detail print, bulky object | not measured | 11 min |
 
+A story show is drawn by the processor, so it doesn't wait behind jobs for the card. A show of 2 min 24 s took 1 min 35 s (measured 2026-12-28).
+
 A job with transparent backgrounds makes all its versions first, then removes the backgrounds. The removal model pushes the image model off the card, so that swap now happens once per job instead of once per version. For example, 4 transparent versions took 37 s in all. The next image job then waits about 60 s for the image model to load again.
 
 `asset_mirror` makes the next version of an image as a left-right flip, for example to turn a figure that faces right into one that faces left. It takes about a second and doesn't use the graphics card. The web page has a Mirror button for the same thing.
@@ -236,7 +242,7 @@ Every new picture, map, sound, music, speech and mix version is measured right a
 - **Sound and music:** length, silence at the start, end or middle, distortion, loudness, an abrupt end, and the join of a loop.
 - **Speech and mixes:** silence at the start or end, distortion, loudness, and an abrupt end. It does not check whether every word was said, so listen to it.
 
-It is measuring, not an AI's opinion. It can't tell whether a picture matches the prompt, has six fingers, or whether a sound is pleasant. It never approves, rejects or remakes anything, and "worth a look" can be a false alarm. 3D models and sprites are not checked.
+It is measuring, not an AI's opinion. It can't tell whether a picture matches the prompt, has six fingers, or whether a sound is pleasant. It never approves, rejects or remakes anything, and "worth a look" can be a false alarm. 3D models, sprites and story shows are not checked.
 
 The limits and the explanations are one JSON you can edit in the web page's Admin tab, with a button to set the defaults back (see [docs/mcp-connect.md](docs/mcp-connect.md#check-rules)).
 

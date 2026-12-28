@@ -8,14 +8,14 @@ export const frames = (p: Pcm) => p.data.length / p.channels;
 export const seconds = (p: Pcm) => frames(p) / p.rate;
 
 /** Runs ffmpeg with an argument list (never a shell string). */
-export function ffmpeg(args: string[], input?: Buffer): Promise<{ stdout: Buffer; stderr: string }> {
+export function ffmpeg(args: string[], input?: Buffer, signal?: AbortSignal): Promise<{ stdout: Buffer; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "info", ...args], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("ffmpeg", ["-hide_banner", "-nostdin", "-loglevel", "info", ...args], { stdio: ["pipe", "pipe", "pipe"], signal });
     const out: Buffer[] = [];
     let err = "";
     child.stdout.on("data", (d: Buffer) => out.push(d));
     child.stderr.on("data", (d: Buffer) => { err += d.toString(); if (err.length > 200_000) err = err.slice(-100_000); });
-    child.on("error", (e) => reject(new Error(`ffmpeg could not start: ${e.message}`)));
+    child.on("error", (e) => reject(new Error(signal?.aborted ? "ffmpeg was stopped" : `ffmpeg could not start: ${e.message}`)));
     child.on("close", (code) => code === 0
       ? resolve({ stdout: Buffer.concat(out), stderr: err })
       : reject(new Error(`ffmpeg failed (${code}): ${err.trim().split("\n").slice(-4).join(" | ")}`)));

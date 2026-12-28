@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { type Pcm, crossfadeLoop, decode, encodeAac, encodeFlac, encodeOpus, fade, frames, gain, measure, peakDb, repeat, seconds, slice, waveformPng } from "./audio.js";
 import { encodeWithin, toLoudness } from "./audio-jobs.js";
-import { type AssetRecord, type Library, NotFound } from "./library.js";
+import { type AssetRecord, type Library, NotFound, type SpeechPart } from "./library.js";
 import { Name } from "./names.js";
 
 const AudioId = z.string().max(70).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*@v\d{3}$/, "use a version like forge-fire@v001");
@@ -12,6 +12,8 @@ const level = (usual: number) => z.number().min(-40).max(6).default(usual);
 export const MixRequest = z.object({
   name: Name.describe("Asset name of the mix, e.g. chapter-one-mix"),
   speech: AudioId.describe("The speech version to mix, e.g. chapter-one@v001"),
+  paragraphs: z.object({ from: z.number().int().min(1), to: z.number().int().min(1) }).refine((p) => p.to >= p.from, "to can't be before from").optional()
+    .describe("Use only these paragraphs of the speech, first and last, to split a long reading into short mixes. Paragraphs keep their numbers, and sounds at paragraphs outside are left out"),
   music: z.object({
     from: AudioId.describe("A music version from the library"),
     level: level(-8).describe("Loudness against the voice in dB while nobody speaks: 0 is as loud as the voice, -20 is faint"),
@@ -30,6 +32,15 @@ export const MixRequest = z.object({
 export type MixRequest = z.infer<typeof MixRequest>;
 
 const RATE = 48_000, VOICE_LUFS = -16;
+
+/** The pieces of a speech a mix uses, timed from its first word, with where that is in the speech and how long it lasts. */
+export function chosen(speech: AssetRecord, range?: MixRequest["paragraphs"]): { parts: SpeechPart[]; from: number; seconds: number; count: number } {
+  const all = speech.speech!.parts, count = new Set(all.map((p) => p.paragraph)).size;
+  if (!range) return { parts: all, from: 0, seconds: speech.seconds!, count };
+  if (range.to > count) throw new NotFound(`${speech.name}@${speech.version} has ${count} paragraph${count === 1 ? "" : "s"}, so there is no paragraph ${range.to}.`);
+  const parts = all.filter((p) => p.paragraph >= range.from && p.paragraph <= range.to), from = parts[0]!.start, last = parts.at(-1)!;
+  return { parts: parts.map((p) => ({ ...p, start: p.start - from })), from, seconds: last.start + last.seconds - from, count };
+}
 
 /** Brings a source to the voice's loudness plus `db`. Sounds too short to measure are set by their peak. */
 async function levelled(p: Pcm, db: number): Promise<Pcm> {
@@ -69,6 +80,9 @@ function add(to: Pcm, from: Pcm, at: number, down?: { by: number; curve: Float32
   }
 }
 
+/** The words of these pieces, with an empty line between paragraphs. */
+const textOf = (parts: SpeechPart[]) => parts.reduce((all, p, i) => all + (!i ? "" : parts[i - 1]!.paragraph === p.paragraph ? " " : "\n\n") + p.text, "");
+
 /** Puts the voice in the middle and everything else around it. Uses the processor only. */
 export async function mixSpeech(library: Library, r: MixRequest): Promise<AssetRecord> {
   const started = Date.now();
@@ -81,20 +95,23 @@ export async function mixSpeech(library: Library, r: MixRequest): Promise<AssetR
   const speech = await load(r.speech, ["speech"]);
   const music = r.music && await load(r.music.from, ["music"]);
   const sounds = await Promise.all(r.sounds.map(async (s) => ({ ...s, ...(await load(s.from, ["sound", "music"])) })));
+  const used = chosen(speech.record, r.paragraphs);
   const starts = new Map<number, number>();
-  for (const p of speech.record.speech!.parts) if (!starts.has(p.paragraph)) starts.set(p.paragraph, p.start);
+  for (const p of used.parts) if (!starts.has(p.paragraph)) starts.set(p.paragraph, p.start);
   for (const s of sounds) {
-    if (s.paragraph && !starts.has(s.paragraph)) throw new NotFound(`${r.speech} has ${starts.size} paragraph${starts.size === 1 ? "" : "s"}, so there is no paragraph ${s.paragraph}.`);
+    if ((s.paragraph ?? 0) > used.count) throw new NotFound(`${r.speech} has ${used.count} paragraph${used.count === 1 ? "" : "s"}, so there is no paragraph ${s.paragraph}.`);
   }
   await library.assertNameFree(r.name, "mix");
 
-  const voice = await levelled(await speech.pcm(), 0);
+  const whole = await levelled(await speech.pcm(), 0);
+  const voice = r.paragraphs ? fade(slice(whole, Math.round(used.from * RATE), Math.round((used.from + used.seconds) * RATE)), 5, 20) : whole;
   const before = Math.round(r.leadIn * RATE), length = before + frames(voice) + Math.round(r.leadOut * RATE);
   const out: Pcm = { data: new Float32Array(length * 2), rate: RATE, channels: 2 };
   if (music) {
     add(out, filled(await levelled(await music.pcm(), r.music!.level), Boolean(music.record.audio?.loop), length), 0, { by: r.duck, curve: speaking(voice, before, length) });
   }
   for (const s of sounds) {
+    if (s.paragraph && !starts.has(s.paragraph)) continue;
     const pcm = await levelled(await s.pcm(), s.level);
     if (s.throughout) add(out, filled(pcm, Boolean(s.record.audio?.loop), length), 0);
     else add(out, fade(pcm, 5, 20), before + Math.round(((s.paragraph ? starts.get(s.paragraph)! : 0) + s.offset) * RATE));
@@ -108,18 +125,18 @@ export async function mixSpeech(library: Library, r: MixRequest): Promise<AssetR
   const final = await encodeWithin(pcm, path.join(dir, "final.webm"), (p, f) => encodeOpus(p, f, 128));
   const aac = await encodeWithin(pcm, path.join(dir, "final.m4a"), (p, f) => encodeAac(p, f, 160));
   await fs.writeFile(path.join(dir, "waveform.png"), await waveformPng(pcm));
-  const used = [speech, ...(music ? [music] : []), ...sounds].map((s) => s.record);
+  const sources = [speech, ...(music ? [music] : []), ...sounds].map((s) => s.record);
   const { name: _, ...settings } = r;
   const record: AssetRecord = {
     name: r.name, type: "mix", kind: "story", version, status: "new", note: "",
-    prompt: speech.record.prompt, seed: speech.record.seed, seconds: Math.round(seconds(pcm) * 100) / 100,
+    prompt: r.paragraphs ? textOf(used.parts) : speech.record.prompt, seed: speech.record.seed, seconds: Math.round(seconds(pcm) * 100) / 100,
     mix: settings,
     audio: {
       loop: false, sampleRate: RATE, channels: 2, lufs: Math.round(final.lufs * 10) / 10,
       truePeakDb: Math.round(Math.max(final.truePeakDb, aac.truePeakDb) * 10) / 10, samplePeakDb: Math.round(final.samplePeakDb * 10) / 10,
     },
     references: [],
-    models: [...new Map(used.flatMap((u) => u.models).map((m) => [m.file, m])).values()],
+    models: [...new Map(sources.flatMap((u) => u.models).map((m) => [m.file, m])).values()],
     workflow: { files: [], sent: "" }, comfyui: {},
     files: ["original.flac", "final.webm", "final.m4a", "waveform.png", "record.json"],
     createdAt: new Date().toISOString(), secondsTaken: Math.round((Date.now() - started) / 100) / 10,

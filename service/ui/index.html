@@ -31,6 +31,8 @@
       <strong>Forge Assets</strong>
       <nav role="tablist">
         <button role="tab" data-tab="generate" aria-selected="true">Generate</button>
+        <button role="tab" data-tab="audio" aria-selected="false">Audio</button>
+        <button role="tab" data-tab="shows" aria-selected="false">Shows</button>
         <button role="tab" data-tab="queue" aria-selected="false">Queue</button>
         <button role="tab" data-tab="actions" aria-selected="false">Actions</button>
         <button role="tab" data-tab="history" aria-selected="false">History</button>
@@ -137,20 +139,24 @@
           <p class="result" role="status"></p>
         </form>
 
-        <form id="sound-form" class="form audio-form" data-type="sound">
-          <h2>New sound effect</h2>
+        <form id="ref-form" class="form">
+          <h2>Upload a reference</h2>
           <div class="row">
-            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="wrench-hit"></label>
-            <label>Length (s) <input name="seconds" type="number" min="0.2" max="30" step="0.1" value="1" required></label>
-            <label>Count <input name="count" type="number" min="1" max="8" value="1"></label>
-            <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
+            <label>Reference name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="teo-sketch"></label>
+            <label>File <input name="file" type="file" accept="image/png,image/webp,image/jpeg" required></label>
           </div>
-          <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="2" placeholder="heavy steel wrench striking a hollow brass shell"></textarea></label>
-          <label class="check"><input name="loop" type="checkbox"> Seamless loop (ambience, engine hum)</label>
-          <button type="submit">Generate</button>
-          <p class="result" role="status"></p>
+          <button type="submit">Upload</button>
+          <p id="ref-result" class="result" role="status"></p>
         </form>
+      </section>
 
+      <section id="tab-audio" class="tab" hidden>
+        <div id="audio-pick" class="views">
+          <button type="button" class="secondary" data-form="speech-form" aria-pressed="true">Voice</button>
+          <button type="button" class="secondary" data-form="sound-form" aria-pressed="false">Sound effect</button>
+          <button type="button" class="secondary" data-form="music-form" aria-pressed="false">Music</button>
+          <button type="button" class="secondary" data-form="mix-form" aria-pressed="false">Mixer</button>
+        </div>
         <form id="speech-form" class="form">
           <h2>New speech</h2>
           <div class="row">
@@ -166,29 +172,21 @@
           <p class="result" role="status"></p>
         </form>
 
-        <form id="mix-form" class="form">
-          <h2>Mix speech with music and sounds</h2>
+        <form id="sound-form" class="form audio-form" data-type="sound" hidden>
+          <h2>New sound effect</h2>
           <div class="row">
-            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="intro-mix"></label>
-            <label>Speech <select name="speech" required></select></label>
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="wrench-hit"></label>
+            <label>Length (s) <input name="seconds" type="number" min="0.2" max="30" step="0.1" value="1" required></label>
+            <label>Count <input name="count" type="number" min="1" max="8" value="1"></label>
+            <label>Seed <input name="seed" type="number" min="0" placeholder="random"></label>
           </div>
-          <div class="row">
-            <label>Music <select name="music"></select></label>
-            <label title="While nobody speaks. 0 is as loud as the voice, -20 is faint">Music level (dB) <input name="level" type="number" min="-40" max="6" step="1" value="-8" required></label>
-            <label title="How many dB the music goes down while the voice speaks">Lower under the voice (dB) <input name="duck" type="number" min="0" max="24" step="1" value="8" required></label>
-          </div>
-          <div id="mix-sounds"></div>
-          <button type="button" id="mix-add" class="small secondary">Add a sound</button>
-          <div class="row">
-            <label>Seconds before the voice <input name="leadIn" type="number" min="0" max="30" step="0.5" value="3" required></label>
-            <label>Seconds after the voice <input name="leadOut" type="number" min="0" max="30" step="0.5" value="5" required></label>
-          </div>
-          <p class="hint">Uses what is already in the library, approved versions first, and doesn't wait in the queue. Levels compare with the voice: 0 dB is as loud, -20 dB is faint. To reuse a mix for another speech, open it and click Use this mix again.</p>
-          <button type="submit">Mix</button>
+          <label>Prompt <textarea name="prompt" required minlength="3" maxlength="1000" rows="2" placeholder="heavy steel wrench striking a hollow brass shell"></textarea></label>
+          <label class="check"><input name="loop" type="checkbox"> Seamless loop (ambience, engine hum)</label>
+          <button type="submit">Generate</button>
           <p class="result" role="status"></p>
         </form>
 
-        <form id="music-form" class="form audio-form" data-type="music">
+        <form id="music-form" class="form audio-form" data-type="music" hidden>
           <h2>New music</h2>
           <div class="row">
             <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="forge-theme"></label>
@@ -207,15 +205,60 @@
           <p class="result" role="status"></p>
         </form>
 
-        <form id="ref-form" class="form">
-          <h2>Upload a reference</h2>
+        <form id="mix-form" class="form" hidden>
+          <h2>Mix speech with music and sounds</h2>
           <div class="row">
-            <label>Reference name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="teo-sketch"></label>
-            <label>File <input name="file" type="file" accept="image/png,image/webp,image/jpeg" required></label>
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="intro-mix"></label>
+            <label>Speech <select name="speech" required></select></label>
           </div>
-          <button type="submit">Upload</button>
-          <p id="ref-result" class="result" role="status"></p>
+          <div class="row">
+            <label title="To split a long reading into short mixes">First paragraph <input name="fromParagraph" type="number" min="1" step="1" placeholder="first"></label>
+            <label title="To split a long reading into short mixes">Last paragraph <input name="toParagraph" type="number" min="1" step="1" placeholder="last"></label>
+          </div>
+          <p id="mix-length" class="hint"></p>
+          <div class="row">
+            <label>Music <select name="music"></select></label>
+            <label title="While nobody speaks. 0 is as loud as the voice, -20 is faint">Music level (dB) <input name="level" type="number" min="-40" max="6" step="1" value="-8" required></label>
+            <label title="How many dB the music goes down while the voice speaks">Lower under the voice (dB) <input name="duck" type="number" min="0" max="24" step="1" value="8" required></label>
+          </div>
+          <div id="mix-sounds"></div>
+          <button type="button" id="mix-add" class="small secondary">Add a sound</button>
+          <div class="row">
+            <label>Seconds before the voice <input name="leadIn" type="number" min="0" max="30" step="0.5" value="3" required></label>
+            <label>Seconds after the voice <input name="leadOut" type="number" min="0" max="30" step="0.5" value="5" required></label>
+          </div>
+          <p class="hint">Uses what is already in the library, approved versions first, and doesn't wait in the queue. Levels compare with the voice: 0 dB is as loud, -20 dB is faint. To reuse a mix for another speech, open it and click Use this mix again.</p>
+          <button type="submit">Mix</button>
+          <p class="result" role="status"></p>
         </form>
+      </section>
+
+      <section id="tab-shows" class="tab" hidden>
+        <form id="show-form" class="form">
+          <h2>New story show</h2>
+          <p class="hint">A video where pictures change with the story. Make the voice and the mix in the Audio tab and the pictures in the Generate tab first: kind story-panel, 1344 wide and 768 high for a wide show.</p>
+          <div class="row">
+            <label>Name <input name="name" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="intro-show"></label>
+            <label class="wide">Mix or voice <select name="audio" required></select></label>
+            <label>Shape <select name="shape"><option value="wide">wide, 1920×1080</option><option value="square">square, 1080×1080</option><option value="tall">tall, 1080×1920</option></select></label>
+            <label title="Seconds one picture takes to melt into the next">Crossfade (s) <input name="fade" type="number" min="0" max="5" step="0.1" value="1.5" required></label>
+          </div>
+          <div id="show-pictures"></div>
+          <div class="row">
+            <button type="button" id="show-add" class="small secondary">Add a picture</button>
+            <button type="button" id="show-all" class="small secondary">Add one for every paragraph</button>
+          </div>
+          <p class="hint">Each picture stays until the next one. It doesn't use the graphics card, so it never waits behind other jobs.</p>
+          <button type="submit">Make the show</button>
+          <p class="result" role="status"></p>
+        </form>
+        <div class="bar">
+          <h2>Story shows</h2>
+          <input id="show-search" type="search" placeholder="search shows" aria-label="Search shows">
+        </div>
+        <div id="show-jobs"></div>
+        <div id="show-grid" class="grid"></div>
+        <div id="show-pages" class="pages"></div>
       </section>
 
       <section id="tab-queue" class="tab" hidden>
@@ -277,7 +320,7 @@
       <section id="tab-library" class="tab" hidden>
         <div class="bar">
           <h2>Library</h2>
-          <select id="lib-type" aria-label="Type"><option value="">all types</option><option>image</option><option>map</option><option>sound</option><option>music</option><option>speech</option><option>mix</option><option value="model">3D model</option></select>
+          <select id="lib-type" aria-label="Type"><option value="">all types</option><option>image</option><option>map</option><option>sound</option><option>music</option><option>speech</option><option>mix</option><option value="show">story show</option><option value="model">3D model</option></select>
           <select id="lib-status" aria-label="Status"><option value="">any status</option><option>new</option><option>approved</option><option>rejected</option></select>
           <select id="lib-check" aria-label="Check"><option value="">any check</option><option value="ok">no problems</option><option value="warn">worth a look</option><option value="bad">clearly wrong</option></select>
           <input id="lib-search" type="search" placeholder="search names and prompts" aria-label="Search names and prompts">
@@ -498,7 +541,7 @@
           <tr data-model="Qwen3-TTS 1.7B">
             <th scope="row">Qwen3-TTS 1.7B<div class="hint">on the graphics card</div></th>
             <td>Reads an English text aloud in a voice you describe, or in the voice of an earlier version.</td>
-            <td>Generate tab, <code>generate_speech</code></td>
+            <td>Audio tab, <code>generate_speech</code></td>
             <td>Speak nine other languages, such as German, French, Spanish, Russian and Japanese.</td>
           </tr>
           <tr data-model="Qwen3-VL 8B">
