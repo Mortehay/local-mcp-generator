@@ -18,6 +18,7 @@ import { type MixRequest, mixSpeech } from "./mix.js";
 import { planShow, type ShowRequest } from "./show.js";
 import type { LeaseRequest, Leases } from "./lease.js";
 import type { LoreEntryInput } from "./lore.js";
+import type { GiverInput, Givers } from "./givers.js";
 import { type Job, type JobQueue, type JobRef, type JobState, type JobType, laneOf } from "./jobs.js";
 import type { MapRequest } from "./map.js";
 import { printFile } from "./print.js";
@@ -61,6 +62,7 @@ export class Forge {
     readonly sprites: Sprites,
     readonly leases: Leases,
     readonly checker: Checker,
+    readonly givers: Givers,
   ) {}
 
   /** Fixes the concept when a job is asked for, so switching to another one leaves waiting jobs alone. */
@@ -104,7 +106,7 @@ export class Forge {
     return {
       concept: { active: concepts.active.id, title: concepts.active.title, picture: concepts.picture(concepts.active.id).picture, available: concepts.list().map(({ id, title }) => ({ id, title })) },
       comfyui: comfy, textModels, disk, models,
-      queue: { waiting: this.queue.queueLength(), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
+      queue: { waiting: this.queue.queueLength(), onHold: this.queue.onHold().length, paused: this.givers.list().filter((g) => g.pausedAt).map((g) => g.title), running: running ? { id: running.id, type: running.type, step: running.progress.step } : null, direct: await this.actions.directNow() },
       available: ["image", "map", "sound", "music", "show", ...((await missingModels(this.engine, CLIP_WORKFLOW)).length + (await missingModels(this.engine, VIEW_WORKFLOW)).length ? [] : ["sprite"]), ...((await missingModels(this.engine, MODEL_WORKFLOWS.trellis2)).length ? [] : ["model"]), ...((await this.missingFiles(Object.values(SPEECH_MODELS))).length || !(await this.engine.tts.health()) ? [] : ["speech"]), ...(text ? ["text"] : [])],
     };
   }
@@ -217,10 +219,12 @@ export class Forge {
   /** `checks` says how much to tell about each version's automatic check; lists stay short. */
   jobView(job: Job, checks: "full" | "brief" | "none" = "full") {
     const q = estimate(job, this.queue.running(laneOf(job.type)), this.queue.waiting(laneOf(job.type)), this.engine.currentGroup);
+    const hold = this.queue.isHeld(job) ? this.givers.holding(job) : undefined;
     return {
       id: job.id, type: job.type, state: job.state, error: job.error,
       client: job.client, user: job.user, source: job.source, clientRef: job.clientRef,
-      progress: job.progress,
+      progress: hold ? { ...job.progress, step: `on hold: ${hold.title} is paused` } : job.progress,
+      ...(hold ? { paused: { giver: hold.id, title: hold.title, since: hold.pausedAt }, checkAgainInSeconds: 1800 } : {}),
       ...(q ? { queue: q, checkAgainInSeconds: checkAgainSeconds(q.estimatedFinishSeconds) } : {}),
       versions: job.versions.map((v) => {
         const [name, version] = v.split("@") as [string, string];
@@ -269,7 +273,7 @@ export class Forge {
       const r = j.request as { name?: string; kind?: string; count?: number };
       return {
         id: v.id, type: v.type, state: v.state, client: v.client ?? "local", name: r.name, kind: r.kind ?? (spriteDetail(j) || undefined), count: r.count ?? 1,
-        step: v.progress.step, done: v.progress.done, queue: v.queue, error: v.error,
+        step: v.progress.step, done: v.progress.done, queue: v.queue, paused: v.paused, error: v.error,
         createdAt: v.createdAt, startedAt: v.startedAt, finishedAt: v.finishedAt, versions: v.versions,
       };
     });
@@ -305,6 +309,36 @@ export class Forge {
   async usage(days: number, tzOffsetMinutes: number) {
     const since = days > 0 ? Date.now() - days * 86_400_000 : undefined;
     return summarize(await this.engine.usage.all(), this.queue.list(undefined, Number.MAX_SAFE_INTEGER), since, tzOffsetMinutes);
+  }
+
+  /** Who gives the service work, and how much of it waits, runs or is on hold. */
+  listGivers() {
+    const jobs = this.queue.unfinished().map((job) => ({ giver: this.givers.of(job).id, held: this.queue.isHeld(job), queued: job.state === "queued" }));
+    return this.givers.list().map((g) => {
+      const own = jobs.filter((j) => j.giver === g.id);
+      return {
+        id: g.id, title: g.title, names: g.names, people: g.people, paused: Boolean(g.pausedAt), pausedAt: g.pausedAt,
+        running: own.filter((j) => !j.queued).length, waiting: own.filter((j) => j.queued && !j.held).length, onHold: own.filter((j) => j.held).length,
+      };
+    });
+  }
+
+  /** A pause holds waiting jobs and new ones; a job that has started is finished. */
+  async pauseGiver(id: string, on: boolean) {
+    const { title } = this.givers.get(id);
+    await this.actions.record(on ? "pause jobs" : "resume jobs", title, async () => { await this.givers.pause(id, on); await this.queue.release(); });
+    return this.listGivers().find((g) => g.id === id)!;
+  }
+
+  async setGiver(input: GiverInput) {
+    await this.actions.record("set task giver", input.title ?? input.giver, async () => { await this.givers.set(input); await this.queue.release(); });
+    return this.listGivers().find((g) => g.id === input.giver)!;
+  }
+
+  async removeGiver(id: string) {
+    const { title } = this.givers.get(id);
+    await this.actions.record("remove task giver", title, async () => { await this.givers.remove(id); await this.queue.release(); });
+    return this.listGivers();
   }
 
   async cancelJob(id: string) {

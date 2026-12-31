@@ -71,6 +71,7 @@ main { padding: 1.2rem; max-width: 80rem; margin: 0 auto; }
 .pages select { width: auto; }
 .pages .hint { margin: 0 .4rem 0 0; }
 
+.scroll { overflow-x: auto; }
 table.jobs { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); }
 .jobs th, .jobs td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; font-size: .9rem; }
 .jobs th { color: var(--muted); font-weight: 600; }

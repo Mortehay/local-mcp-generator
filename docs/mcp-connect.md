@@ -242,6 +242,22 @@ Entries added in the tab are kept in `data/forge/access.json`. Entries from `.en
 
 **Save** applies to the whole library at once, without measuring again, and shows how many versions now have each verdict. Mistakes such as an unknown name or a wrong limit are refused with the reason, and nothing changes. An entry you leave out gets its default. **Set default** puts everything back. Your rules are kept in `data/forge/check-rules.json`.
 
+### Pausing one project
+
+When several projects share the graphics card, one can be put on hold so the others go first. The service has to know whose jobs are whose, so first add each project as a *task giver*: by how its asset names start (such as `sg-`), or by whose personal token asked. Everybody not listed is `others`.
+
+Do it in the **Queue** tab under *Task givers*, or ask Claude:
+
+> Add Space Game as a task giver; its asset names start with sg-. Then pause it.
+
+- **On hold:** its waiting jobs and any new ones are kept, also over a restart. Whoever sent them is told that the project is paused.
+- **Not stopped:** the job already running is finished. To stop it as well, cancel it.
+- **Resuming** lets its jobs run again in the order they had.
+- **Fair shares:** each task giver has its own place in the queue, so two projects on one computer take turns.
+- Things that don't wait in the queue, such as mixing sound or writing a prompt, still work while paused.
+
+Everyone with a token can pause and resume. The tools tell Claude to do it only when the owner asks, but nothing blocks it.
+
 ## 5. Files over HTTP
 
 Both need the same `Authorization: Bearer` header:

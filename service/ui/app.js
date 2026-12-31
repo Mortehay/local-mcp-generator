@@ -136,7 +136,7 @@ async function loadStatus() {
       el.append(`ComfyUI ${s.comfyui.version} · ${d ? `${d.vramFreeGiB} of ${d.vramTotalGiB} GiB card memory free` : "no card"}`);
     }
     const run = s.queue.running;
-    el.append(` · ${run ? `running: ${run.step}` : s.queue.direct ? "busy with a direct ComfyUI run" : "idle"}${s.queue.waiting ? ` · ${s.queue.waiting} waiting` : ""} · disk ${s.disk.freeGiB} GiB free`);
+    el.append(` · ${run ? `running: ${run.step}` : s.queue.direct ? "busy with a direct ComfyUI run" : "idle"}${s.queue.waiting ? ` · ${s.queue.waiting} waiting` : ""}${s.queue.paused.length ? ` · paused: ${s.queue.paused.join(", ")} (${s.queue.onHold} on hold)` : ""} · disk ${s.disk.freeGiB} GiB free`);
   } catch { /* shown on next tick */ }
 }
 
@@ -946,6 +946,7 @@ async function loadTimeline() {
   try { tlData = await json(`/api/timeline?hours=${hours}`); } catch { return; }
   tlSkew = Date.parse(tlData.now) - Date.now();
   drawTimeline(); drawInLine();
+  await loadGivers();
   if (tab === "queue") tlTimer = setTimeout(loadTimeline, tlData.jobs.some(isActive) ? 2000 : 10000);
 }
 $("#tl-hours").addEventListener("change", loadTimeline);
@@ -1042,7 +1043,7 @@ function jobBar(j, y, ROW, x, now, estEnd) {
       tipLine(TYPE_SLOT[j.type], `${j.type}${j.kind ? ` · ${j.kind}` : ""} · ${j.state}`),
       h("div", {}, `from ${j.client}`),
       h("div", {}, `submitted ${new Date(created).toLocaleTimeString()}`),
-      h("div", {}, started ? `waited ${duration(waited)}` : waitText({ queue: j.queue, progress: { step: j.step } })),
+      h("div", {}, started ? `waited ${duration(waited)}` : waitText({ queue: j.queue, progress: { step: j.step } }) || j.step),
       started ? h("div", {}, j.finishedAt ? `ran ${duration((ended - started) / 1000)}` : waitText({ queue: j.queue, progress: { step: j.step } })) : null,
       j.versions.length ? h("div", {}, `${j.versions.length} result${j.versions.length > 1 ? "s" : ""}`) : null,
       j.error ? h("div", { class: "err" }, j.error) : null,
@@ -1058,15 +1059,60 @@ function jobBar(j, y, ROW, x, now, estEnd) {
   return g;
 }
 
+async function loadGivers() {
+  const givers = await json("/api/givers").catch(() => undefined);
+  if (givers) drawGivers(givers);
+}
+async function changeGiver(path, opts, message) {
+  const out = $("#giver-result");
+  try {
+    await json(`/api/givers/${path}`, { headers: { "Content-Type": "application/json" }, ...opts });
+    out.className = "result"; out.textContent = message;
+    loadTimeline();
+    return true;
+  } catch (e) { out.className = "result bad"; out.textContent = e.message; }
+}
+const giverForm = $("#giver-form");
+let editedGiver;
+function drawGivers(givers) {
+  // Drawn only when something changed, so a button isn't replaced under the pointer.
+  const state = JSON.stringify(givers), box = $("#givers");
+  if (box.dataset.state === state) return;
+  box.dataset.state = state;
+  box.replaceChildren(...givers.map((g) => h("tr", {},
+    h("td", {}, h("strong", {}, g.title), g.paused ? h("div", { class: "hint" }, `paused since ${when(g.pausedAt)}`) : null),
+    h("td", {}, [...g.names.map((n) => `names starting ${n}`), ...g.people.map((p) => `${p}'s token`)].join(", ") || "all other jobs"),
+    h("td", {}, String(g.running)), h("td", {}, String(g.waiting)), h("td", {}, String(g.onHold)),
+    h("td", {},
+      h("button", { class: `small${g.paused ? "" : " secondary"}`, onclick: () => changeGiver(`${g.id}/${g.paused ? "resume" : "pause"}`, { method: "POST" }, g.paused ? `${g.title} is running again.` : `${g.title} is paused.`) }, g.paused ? "Resume" : "Pause"), " ",
+      ...(g.id === "others" ? [] : [
+        h("button", { class: "small secondary", onclick: () => {
+          editedGiver = g; giverForm.closest("details").open = true;
+          giverForm.elements.title.value = g.title; giverForm.elements.names.value = g.names.join(", "); giverForm.elements.people.value = g.people.join(", ");
+          giverForm.elements.title.focus();
+        } }, "Change"), " ",
+        h("button", { class: "small secondary", onclick: () => confirm(`Remove ${g.title} from this list? Its jobs stay, and count as everybody else's.`) && changeGiver(g.id, { method: "DELETE" }, `${g.title} is removed from the list.`) }, "Remove"),
+      ])),
+  )));
+}
+giverForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = giverForm.elements, title = f.title.value.trim(), list = (x) => x.value.split(",").map((s) => s.trim()).filter(Boolean);
+  const id = editedGiver?.id ?? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  if (await changeGiver(encodeURIComponent(id), { method: "PUT", body: JSON.stringify({ title, names: list(f.names), people: list(f.people) }) }, `${title} is saved.`)) {
+    editedGiver = undefined; giverForm.reset(); giverForm.closest("details").open = false;
+  }
+});
+
 function drawInLine() {
-  const active = tlData.jobs.filter(isActive).sort((a, b) => (a.queue?.position ?? 0) - (b.queue?.position ?? 0));
+  const active = tlData.jobs.filter(isActive).sort((a, b) => !!a.paused - !!b.paused || (a.queue?.position ?? 0) - (b.queue?.position ?? 0));
   const rows = active.map((j) => h("tr", {},
-    h("td", {}, j.queue?.position == null ? "running" : String(j.queue.position)),
+    h("td", {}, j.paused ? "–" : j.queue?.position == null ? "running" : String(j.queue.position)),
     h("td", {}, j.client),
     h("td", {}, swatch(TYPE_SLOT[j.type]), j.type),
     h("td", {}, `${j.name}${j.count > 1 ? ` ×${j.count}` : ""}`),
-    h("td", {}, h("span", { class: `state ${j.state}` }, j.state)),
-    h("td", {}, waitText({ queue: j.queue, progress: { step: j.step } })),
+    h("td", {}, h("span", { class: `state ${j.state}` }, j.paused ? "on hold" : j.state)),
+    h("td", {}, waitText({ queue: j.queue, progress: { step: j.step } }) || j.step),
   ));
   $("#inline").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "Nothing is waiting or running."))]));
 }

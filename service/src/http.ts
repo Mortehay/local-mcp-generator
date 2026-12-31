@@ -18,6 +18,7 @@ import { MusicRequest, SoundRequest } from "./audio-jobs.js";
 import { ImageRequest } from "./image.js";
 import { ConceptRequest, ExpandRequest, LoreRequest } from "./imagine.js";
 import { LlmUnavailable } from "./llm.js";
+import { GiverId, GiverInput, GiverNotFound } from "./givers.js";
 import { RefReused } from "./jobs.js";
 import { LoreEntryInput, LoreNotFound } from "./lore.js";
 import { DIRECTIONS, SPRITE_ACTIONS } from "./sprite-actions.js";
@@ -69,7 +70,7 @@ function statusFor(e: unknown): [number, string] {
   if (e instanceof UserError || e instanceof ConceptRefused) return [400, e.message];
   if (e instanceof AdminRefused) return [e.status, e.message];
   if (e instanceof NotFound || e instanceof LoreNotFound) return [404, e.message];
-  if (e instanceof SpriteNotFound) return [404, e.message];
+  if (e instanceof SpriteNotFound || e instanceof GiverNotFound) return [404, e.message];
   if (e instanceof SpriteRefused || e instanceof RefReused) return [409, e.message];
   if (e instanceof LlmUnavailable) return [503, e.message];
   if (e instanceof NameTaken || e instanceof ReferenceConflict) return [409, e.message];
@@ -370,6 +371,13 @@ export function createHttpServer(config: Config, forge: Forge, uiDir: string, ac
     if (a === "mix" && !b && req.method === "POST") return send(res, 200, await forge.mix(MixRequest.parse(await json())));
     if (a === "jobs" && b === "lore" && req.method === "POST") {
       return send(res, 202, forge.jobView(await forge.submitLore(LoreRequest.parse(await json()))));
+    }
+    if (a === "givers" && !b && req.method === "GET") return send(res, 200, forge.listGivers());
+    if (a === "givers" && b) {
+      if (!c && req.method === "PUT") return send(res, 200, await forge.setGiver(GiverInput.parse({ ...(await json() as object), giver: b })));
+      const { giver } = GiverId.parse({ giver: b });
+      if (!c && req.method === "DELETE") return send(res, 200, await forge.removeGiver(giver));
+      if ((c === "pause" || c === "resume") && req.method === "POST") return send(res, 200, await forge.pauseGiver(giver, c === "pause"));
     }
     if (a === "leases" && !b && req.method === "POST") return send(res, 202, forge.jobView(await forge.submitLease(LeaseRequest.parse(await json()))));
     if (a === "leases" && b && (c === "beat" || c === "release") && req.method === "POST") {

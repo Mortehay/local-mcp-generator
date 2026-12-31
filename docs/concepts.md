@@ -40,10 +40,40 @@ The presets:
 | Film noir | `film-noir` | Black-and-white 1940s detective stories |
 | Retro-futurism | `retro-futurism` | The future as the 1950s saw it |
 | Isometric miniature | `isometric-miniature` | Building games and tabletop models |
+| Stained glass | `stained-glass` | Flat pieces of glowing glass with black lead lines |
+| Ancient mosaic | `mosaic` | Small stone tiles, like a Roman floor |
+| Illuminated manuscript | `illuminated-manuscript` | Medieval book pictures with gold leaf |
+| Ink wash painting | `ink-wash` | Loose black brush strokes on rice paper |
+| Art Nouveau | `art-nouveau` | Flowing lines and plant ornament |
+| Art Deco | `art-deco` | 1920s glamour in black, gold and emerald |
+| Impressionist painting | `impressionist` | Dabs of bright colour and changing light |
+| Cubist painting | `cubist` | Shapes broken into angular planes |
+| Pop art | `pop-art` | Hot pink, yellow and cyan with bold outlines |
+| Vintage travel poster | `travel-poster` | Simple flat shapes, sunset orange and teal |
+| Folk art | `folk-art` | Bright floral ornament and village tales |
+| 1930s cartoon | `vintage-cartoon` | Black-and-white cartoons with bendy limbs |
+| 3D animated film | `animated-film` | Family films with appealing 3D characters |
+| Manga, black and white | `manga` | Black-and-white pages with sharp ink lines |
+| Colouring book | `colouring-book` | Clean outlines for children to colour in |
+| Child's crayon drawing | `crayon` | A small child's drawing |
+| Chalkboard | `chalkboard` | Lessons and explanations in chalk |
+| Blueprint | `blueprint` | White technical lines on deep blue |
+| Embroidery | `embroidery` | Coloured thread stitched on linen |
+| Felted wool | `felted-wool` | Small fuzzy handmade toys |
+| Origami | `origami` | Folded paper with sharp creases |
+| Toy building bricks | `toy-bricks` | Models built from plastic bricks |
+| Voxel blocks | `voxel` | Blocky building and digging games |
+| Synthwave | `synthwave` | 1980s neon sunsets and arcade nights |
+| High fantasy | `high-fantasy` | Epic quests, armour and old kingdoms |
+| Wild West | `wild-west` | Dusty towns and low golden sun |
+| Solarpunk | `solarpunk` | A hopeful green future |
+| Cosmic horror | `cosmic-horror` | Fog, sickly green and something vast |
+| Surreal dream | `surreal-dream` | Melting shapes and impossible scale |
+| Marble and bronze | `marble-statue` | Carved white stone with bronze details |
 
 The same two prompts in each of them:
 
-![A courier and a van drawn in each of the 24 concepts](examples/concept-presets.webp)
+![A courier and a van drawn in each of the 54 concepts](examples/concept-presets.webp)
 
 Retro pixel art only looks like pixel art. The squares don't sit on an exact grid, so scale the picture down in an image editor if your game needs real pixels.
 

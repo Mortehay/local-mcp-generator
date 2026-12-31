@@ -10,6 +10,7 @@ import { Concepts, presetFile } from "./concepts.js";
 import { loadConfig } from "./config.js";
 import { Engine } from "./engine.js";
 import { Forge } from "./forge.js";
+import { Givers } from "./givers.js";
 import { createHttpServer } from "./http.js";
 import { musicRunner, soundRunner } from "./audio-jobs.js";
 import { imageRunner } from "./image.js";
@@ -47,6 +48,8 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
   const imaginer = new Imaginer(new Llm(config.llmUrl, engine.usage), new Lore(config.dataDir), concepts);
   const sprites = new Sprites(config.dataDir);
   const leases = new Leases(config.leaseSilenceMs);
+  const givers = new Givers(path.join(config.dataDir, "givers.json"));
+  await givers.start();
   const queue: JobQueue = new JobQueue({
     dir: path.join(config.dataDir, "jobs"),
     workDir: path.join(config.dataDir, "work"),
@@ -63,11 +66,13 @@ export async function startService(env: NodeJS.ProcessEnv = process.env) {
     onInterrupt: () => comfy.interrupt(),
     onVersion: async (type, label) => { if (Checker.covers(type)) await checker.after(label); },
     pollMs: config.queuePollMs,
+    giverOf: (job) => givers.of(job).id,
+    held: (job) => Boolean(givers.holding(job)),
   });
   await queue.start();
   const actions = new ActionLog(path.join(config.dataDir, "actions.jsonl"), comfy);
   actions.start();
-  const forge = new Forge(engine, queue, library, refs, imaginer, actions, sprites, leases, checker);
+  const forge = new Forge(engine, queue, library, refs, imaginer, actions, sprites, leases, checker, givers);
   const uiDir = env.FORGE_UI ?? path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ui");
   const access = new Access(config);
   await access.start();

@@ -34,6 +34,11 @@ export interface Job {
   refHash?: string;
   /** Lower runs sooner: how many unfinished jobs this client already had when it asked. */
   priority?: number;
+  /** Its turn came while its giver was paused, so it left the queue until the giver is resumed. */
+  parked?: boolean;
+  /** How many times it was put back in the queue after a pause, and when last. */
+  round?: number;
+  queuedAt?: string;
   cancelRequested?: boolean;
   timeoutMs?: number;
   createdAt: string;
@@ -71,6 +76,9 @@ export interface QueueOptions {
   /** Runs on each finished version before the job lists it. Must not throw. */
   onVersion?: (type: JobType, label: string) => Promise<void>;
   pollMs?: number;
+  /** Whose job it is, for sharing the queue fairly, and whether that giver's jobs are on hold. */
+  giverOf?: (job: Job) => string;
+  held?: (job: Job) => boolean;
 }
 
 /** Shows don't touch the card, so they have a line of their own and never wait for it. */
@@ -83,6 +91,8 @@ const LOST = "The job queue lost track of this job (its database was reset). Ver
 
 // DBOS runs one registered workflow per process; it calls into whichever queue is started.
 let active: JobQueue | undefined;
+/** A finished run can't be queued again, so each round after a pause is a run of its own. */
+const runId = (job: Job) => (job.round ? `${job.id}-${job.round}` : job.id);
 const never = () => new Promise<never>(() => {});
 
 /** A Postgres-backed queue (DBOS) that runs one job at a time in each lane, fairly between clients, and resumes after restarts. */
@@ -90,7 +100,7 @@ export class JobQueue {
   private jobs = new Map<string, Job>();
   private stopping = new AbortController();
   private current: Partial<Record<Lane, string>> = {};
-  private workflow?: (id: string) => Promise<void>;
+  private workflow?: (id: string, round?: number) => Promise<void>;
 
   constructor(private o: QueueOptions) {}
 
@@ -105,11 +115,12 @@ export class JobQueue {
     }
     active = this;
     DBOS.setConfig({ name: "forge-assets", systemDatabaseUrl: this.o.databaseUrl, applicationVersion: APP_VERSION, executorID: "forge", logLevel: "warn" });
-    this.workflow = DBOS.registerWorkflow(async (id: string) => active?.execute(id), { name: "forge-job" });
+    this.workflow = DBOS.registerWorkflow(async (id: string, round?: number) => active?.execute(id, round), { name: "forge-job" });
     try {
       await DBOS.launch();
       for (const queue of Object.values(LANES)) await DBOS.registerQueue(queue, { globalConcurrency: 1, workerConcurrency: 1, minPollingIntervalMs: this.o.pollMs ?? 500, onConflict: "always_update" });
       await this.reconcile();
+      await this.release();
     } catch (e) {
       active = undefined;
       await DBOS.shutdown({ deregister: true }).catch(() => {});
@@ -120,8 +131,8 @@ export class JobQueue {
   /** Brings job files in line with the queue database, for jobs that ended or vanished while the service was off. */
   private async reconcile(): Promise<void> {
     for (const job of this.jobs.values()) {
-      if (FINAL.includes(job.state)) continue;
-      const s = await DBOS.getWorkflowStatus(job.id);
+      if (FINAL.includes(job.state) || job.parked) continue;
+      const s = await DBOS.getWorkflowStatus(runId(job));
       if (!s) await this.finish(job, "failed", LOST);
       else if (s.status === "CANCELLED") await this.finish(job, job.cancelRequested ? "cancelled" : "failed", job.cancelRequested ? undefined : timedOut(job, this.o.timeoutMs));
       else if (s.status === "SUCCESS" || s.status === "ERROR") await this.finish(job, "failed", job.error ?? LOST);
@@ -141,16 +152,55 @@ export class JobQueue {
     // Nothing is awaited before the job is in the list, so two equal requests at once make one job.
     const existing = ref && this.byRef(ref, client);
     if (existing) return existing;
-    const priority = [...this.jobs.values()].filter((j) => j.client === client && laneOf(j.type) === laneOf(type) && !FINAL.includes(j.state)).length;
     const job: Job = {
-      id: randomUUID(), type, timeoutMs, state: "queued", request, client, user: currentUser(), source, ...ref, priority,
+      id: randomUUID(), type, timeoutMs, state: "queued", request, client, user: currentUser(), source, ...ref,
       progress: { done: 0, total, step: "waiting in the queue" }, versions: [],
       createdAt: new Date().toISOString(),
     };
+    const giver = this.o.giverOf?.(job);
+    job.priority = [...this.jobs.values()].filter((j) => j.client === client && this.o.giverOf?.(j) === giver && laneOf(j.type) === laneOf(type) && !FINAL.includes(j.state)).length;
     this.jobs.set(job.id, job);
     await this.save(job);
-    await DBOS.startWorkflow(this.workflow!, { workflowID: job.id, queueName: LANES[laneOf(type)], timeoutMS: timeoutMs, enqueueOptions: { priority } })(job.id);
+    await this.enqueue(job);
     return job;
+  }
+
+  private async enqueue(job: Job): Promise<void> {
+    await DBOS.startWorkflow(this.workflow!, {
+      workflowID: runId(job), queueName: LANES[laneOf(job.type)], timeoutMS: job.timeoutMs ?? this.o.timeoutMs, enqueueOptions: { priority: job.priority ?? 0 },
+    })(job.id, job.round ?? 0);
+  }
+
+  /** Whether a job waits for its giver to be resumed. A job that has started is never held. */
+  isHeld(job: Job): boolean {
+    return job.state === "queued" && (this.o.held?.(job) ?? false);
+  }
+
+  private releasing: Promise<void> = Promise.resolve();
+
+  /** Puts parked jobs whose giver is no longer paused back in the queue, in their old order. */
+  release(): Promise<void> {
+    const run = async () => {
+      const ready = () => [...this.jobs.values()].filter((j) => j.parked && j.state === "queued" && !this.isHeld(j)).sort(inOrder);
+      for (const job of ready()) {
+        // Saved while still parked: a stop at any point leaves a job the next start can release.
+        job.round = (job.round ?? 0) + 1;
+        job.queuedAt = new Date().toISOString();
+        await this.save(job);
+        if (job.state !== "queued") continue;
+        job.parked = false;
+        try {
+          await this.enqueue(job);
+        } catch (e) {
+          job.parked = true;
+          throw e;
+        }
+        await this.save(job);
+      }
+    };
+    const next = this.releasing.then(run, run);
+    this.releasing = next;
+    return next;
   }
 
   get(id: string): Job | undefined {
@@ -172,11 +222,20 @@ export class JobQueue {
       .slice(0, limit);
   }
 
-  /** A lane's waiting jobs in the order the queue starts them: lower priority first, then oldest first. */
+  /** A lane's waiting jobs in the order the queue starts them, without those on hold. */
   waiting(lane: Lane = "card"): Job[] {
     return [...this.jobs.values()]
-      .filter((j) => j.state === "queued" && laneOf(j.type) === lane)
-      .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || a.createdAt.localeCompare(b.createdAt));
+      .filter((j) => j.state === "queued" && laneOf(j.type) === lane && !this.isHeld(j))
+      .sort(inOrder);
+  }
+
+  /** Jobs waiting for their giver to be resumed. */
+  onHold(): Job[] {
+    return [...this.jobs.values()].filter((j) => this.isHeld(j));
+  }
+
+  unfinished(): Job[] {
+    return [...this.jobs.values()].filter((j) => !FINAL.includes(j.state));
   }
 
   queueLength(): number {
@@ -193,7 +252,7 @@ export class JobQueue {
     if (!job || FINAL.includes(job.state)) return job;
     job.cancelRequested = true;
     await this.save(job);
-    await DBOS.cancelWorkflow(id);
+    if (!job.parked) await DBOS.cancelWorkflow(runId(job));
     const lane = laneOf(job.type);
     if (this.current[lane] === id) {
       if (lane === "card") await this.o.onInterrupt();
@@ -205,9 +264,14 @@ export class JobQueue {
   }
 
   /** The workflow body. Throws only when the service is stopping, which leaves the job for the next start. */
-  private async execute(id: string): Promise<void> {
+  private async execute(id: string, round = 0): Promise<void> {
     const job = this.jobs.get(id);
-    if (!job || FINAL.includes(job.state)) return;
+    if (!job || FINAL.includes(job.state) || round !== (job.round ?? 0)) return;
+    if (this.isHeld(job)) {
+      job.parked = true;
+      return this.save(job);
+    }
+    job.parked = false;
     const lane = laneOf(job.type);
     this.current[lane] = id;
     const resumed = job.state !== "queued";
@@ -285,6 +349,9 @@ export class JobQueue {
     return next;
   }
 }
+
+/** Lower priority first, then the longest in the queue. */
+const inOrder = (a: Job, b: Job) => (a.priority ?? 0) - (b.priority ?? 0) || (a.queuedAt ?? a.createdAt).localeCompare(b.queuedAt ?? b.createdAt);
 
 function explain(e: unknown): string {
   if (e instanceof ComfyUnavailable || e instanceof ComfyJobError) return e.message;

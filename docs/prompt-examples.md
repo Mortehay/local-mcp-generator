@@ -290,7 +290,11 @@ Downloads need the `FORGE_TOKEN` variable, as for uploads above.
 
 ## Queue and status
 
-Tools: `service_status`, `job_list`, `job_get`, `job_cancel`.
+> Add Space Game as a task giver; its asset names start with sg-. Then pause it.
+
+> Resume Space Game.
+
+Tools: `service_status`, `job_list`, `job_get`, `job_cancel`, `queue_givers`, `queue_pause`, `queue_resume`, `queue_giver_set`.
 
 > Is forge-assets working? How much is waiting in the queue?
 

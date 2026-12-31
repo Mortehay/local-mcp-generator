@@ -7,6 +7,7 @@ import { ComfyJobError, ComfyUnavailable } from "./comfy.js";
 import { ConceptChange, ConceptInput, ConceptRefused } from "./concepts.js";
 import { type Forge, UserError } from "./forge.js";
 import { KEYS, MusicRequest, SoundRequest } from "./audio-jobs.js";
+import { GiverId, GiverInput, GiverNotFound } from "./givers.js";
 import { IMAGE_KINDS, ImageRequest } from "./image.js";
 import { ExpandRequest, LoreRequest, SchemaRefused, TextRequest } from "./imagine.js";
 import { LlmUnavailable } from "./llm.js";
@@ -38,7 +39,7 @@ async function guard(tool: string, body: () => Promise<Content[]>) {
     return { content: await body() };
   } catch (e) {
     const known = e instanceof UserError || e instanceof ConceptRefused || e instanceof NotFound || e instanceof NameTaken || e instanceof ComfyUnavailable || e instanceof ComfyJobError ||
-      e instanceof LlmUnavailable || e instanceof LoreNotFound || e instanceof RefReused || e instanceof SchemaRefused || e instanceof SpriteNotFound || e instanceof SpriteRefused;
+      e instanceof LlmUnavailable || e instanceof LoreNotFound || e instanceof RefReused || e instanceof SchemaRefused || e instanceof SpriteNotFound || e instanceof SpriteRefused || e instanceof GiverNotFound;
     if (!known) log("tool.error", { tool, error: e instanceof Error ? e.stack : String(e) });
     return { content: [text(known ? (e as Error).message : `Internal error in ${tool}: ${e instanceof Error ? e.message : String(e)}`)], isError: true };
   }
@@ -62,7 +63,8 @@ export function createMcpServer(forge: Forge): McpServer {
     const v = forge.jobView(job);
     return text({
       jobId: job.id, state: job.state, seed: job.request.seed, queue: v.queue,
-      next: `Call job_get with this jobId until it is done; checking about every ${v.checkAgainInSeconds ?? 5} s is enough.`,
+      ...(v.paused ? { paused: v.paused } : {}),
+      next: v.paused ? `${v.paused.title} is paused by the owner. The job is kept and starts after it is resumed; don't send it again or wait for it now.` : `Call job_get with this jobId until it is done; checking about every ${v.checkAgainInSeconds ?? 5} s is enough.`,
     });
   };
 
@@ -343,6 +345,7 @@ export function createMcpServer(forge: Forge): McpServer {
     description: "State (queued, running, processing, done, failed, cancelled), progress, error, and the versions made so far. " +
       "Other computers share the one graphics card, so a job may wait its turn. While waiting, queue gives its position, the jobs ahead " +
       "and rough estimates in seconds, including model loads; checkAgainInSeconds says how long to wait before asking again. " +
+      "paused means the owner put that task giver on hold: the job is kept, and there is no use in polling. " +
       "A job running when the service restarted is resumed, not lost.",
     inputSchema: z.object({ jobId: z.uuid() }),
     annotations: { readOnlyHint: true },
@@ -369,6 +372,37 @@ export function createMcpServer(forge: Forge): McpServer {
     inputSchema: z.object({ jobId: z.uuid() }),
     annotations: { destructiveHint: false },
   }, async ({ jobId }) => guard("job_cancel", async () => [text(await forge.cancelJob(jobId))]));
+
+  server.registerTool("queue_givers", {
+    title: "List task givers",
+    description: "The projects and people who give this service work, how their jobs are recognised, how many run, wait or are on hold, and who is paused. " +
+      "others is everybody not listed.",
+    inputSchema: z.object({}),
+    annotations: { readOnlyHint: true },
+  }, async () => guard("queue_givers", async () => [text(forge.listGivers())]));
+
+  server.registerTool("queue_pause", {
+    title: "Pause a task giver",
+    description: "Put one task giver's jobs on hold so the others get the graphics card. Waiting jobs and new ones are kept in order until queue_resume; " +
+      "the job already running is finished. Only when the owner asks for it.",
+    inputSchema: GiverId,
+    annotations: { destructiveHint: false, idempotentHint: true },
+  }, async ({ giver }) => guard("queue_pause", async () => [text(await forge.pauseGiver(giver, true))]));
+
+  server.registerTool("queue_resume", {
+    title: "Resume a task giver",
+    description: "Let a paused task giver's jobs run again, in the order they had. Only when the owner asks for it: a pause is the owner's decision, so never lift it to get your own jobs done.",
+    inputSchema: GiverId,
+    annotations: { destructiveHint: false, idempotentHint: true },
+  }, async ({ giver }) => guard("queue_resume", async () => [text(await forge.pauseGiver(giver, false))]));
+
+  server.registerTool("queue_giver_set", {
+    title: "Add or change a task giver",
+    description: "Say how a project's or person's jobs are recognised, by how their asset names start or by whose token asked, so they can be paused as a group. " +
+      "Each task giver also gets its own fair share of the queue. Only when the owner asks for it.",
+    inputSchema: GiverInput,
+    annotations: { destructiveHint: false, idempotentHint: true },
+  }, async (args) => guard("queue_giver_set", async () => [text(await forge.setGiver(args))]));
 
   server.registerTool("asset_list", {
     title: "List assets",

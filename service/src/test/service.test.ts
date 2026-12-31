@@ -370,6 +370,102 @@ describe("jobs", () => {
   });
 });
 
+describe("task givers", () => {
+  const giver = async (c: Client, id: string) => (await call(c, "queue_givers")).data.find((g: any) => g.id === id);
+  const until = async (ok: () => unknown) => { for (let i = 0; !(await ok()); i++) { if (i > 200) throw new Error("never happened"); await new Promise((r) => setTimeout(r, 50)); } };
+  const ask = async (c: Client, name: string) => (await call(c, "generate_image", image(name))).data;
+
+  it("can be paused: waiting and new jobs are held, others run, and resuming keeps the order, over a restart", async () => {
+    let c = await connect();
+    expect((await call(c, "queue_giver_set", { giver: "space-game", title: "Space Game", names: ["sg-"] })).data).toMatchObject({ id: "space-game", paused: false });
+    comfy.delayMs = 500;
+    const running = await ask(c, "sg-zero");
+    await until(async () => (await call(c, "job_get", { jobId: running.jobId })).data.state !== "queued");
+    const held = [await ask(c, "sg-one"), await ask(c, "sg-two")];
+    expect((await call(c, "queue_pause", { giver: "space-game" })).data).toMatchObject({ paused: true, running: 1, waiting: 0, onHold: 2 });
+    held.push(await ask(c, "sg-three"));
+    expect(held[2]).toMatchObject({ state: "queued", paused: { giver: "space-game" }, next: expect.stringMatching(/paused by the owner/) });
+    const other = await ask(c, "brass-owl");
+    expect(other.queue).toMatchObject({ jobsAhead: 1 });
+
+    expect((await waitJob(c, running.jobId)).state).toBe("done");
+    expect((await waitJob(c, other.jobId)).state).toBe("done");
+    await until(() => held.every((j) => svc!.forge.queue.get(j.jobId)!.parked));
+    expect((await call(c, "job_get", { jobId: held[0].jobId })).data).toMatchObject({ state: "queued", paused: { title: "Space Game" }, progress: { step: "on hold: Space Game is paused" } });
+    expect((await call(c, "service_status")).data.queue).toMatchObject({ waiting: 0, onHold: 3, paused: ["Space Game"] });
+    await c.close();
+
+    await svc!.close();
+    svc = await startService(env());
+    c = await connect();
+    expect(await giver(c, "space-game")).toMatchObject({ paused: true, onHold: 3 });
+    expect((await waitJob(c, (await ask(c, "brass-crow")).jobId)).state).toBe("done");
+    expect((await call(c, "job_get", { jobId: held[0].jobId })).data.state).toBe("queued");
+    expect((await call(c, "job_cancel", { jobId: held[1].jobId })).data.state).toBe("cancelled");
+
+    comfy.delayMs = 100;
+    expect((await call(c, "queue_resume", { giver: "space-game" })).data).toMatchObject({ paused: false, onHold: 0 });
+    const [one, three] = [await waitJob(c, held[0].jobId), await waitJob(c, held[2].jobId)];
+    expect([one.state, three.state]).toEqual(["done", "done"]);
+    expect(one.finishedAt <= three.startedAt).toBe(true);
+    expect(one.versions).toHaveLength(1);
+    expect((await call(c, "job_get", { jobId: held[1].jobId })).data.state).toBe("cancelled");
+    await c.close();
+  });
+
+  it("can be paused and resumed in quick turns without losing a job or running it twice", async () => {
+    const c = await connect();
+    await call(c, "queue_giver_set", { giver: "sg", names: ["sg-"] });
+    await call(c, "queue_pause", { giver: "sg" });
+    const jobs = [await ask(c, "sg-one"), await ask(c, "sg-two"), await ask(c, "sg-three")];
+    await until(() => jobs.every((j) => svc!.forge.queue.get(j.jobId)!.parked));
+    for (let i = 0; i < 5; i++) {
+      await Promise.all([svc!.forge.pauseGiver("sg", false), svc!.forge.pauseGiver("sg", true)]);
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    expect(svc!.forge.givers.get("sg").pausedAt).toBeTruthy();
+    await call(c, "queue_resume", { giver: "sg" });
+    for (const j of jobs) expect((await waitJob(c, j.jobId)).versions).toHaveLength(1);
+    await c.close();
+  });
+
+  it("each get their own share of the queue, even from one computer", async () => {
+    const c = await connect();
+    await call(c, "queue_giver_set", { giver: "sg", names: ["sg-"] });
+    comfy.delayMs = 300;
+    const mine = [await ask(c, "sg-one"), await ask(c, "sg-two"), await ask(c, "sg-three")];
+    expect((await ask(c, "brass-owl")).queue).toMatchObject({ jobsAhead: 1 });
+    for (const j of mine) await waitJob(c, j.jobId);
+    await c.close();
+  });
+
+  it("are recognised by token first, then by the longest start of a name; leases are never held", async () => {
+    const { givers } = svc!.forge;
+    await givers.set({ giver: "a", names: ["x-"], people: [] });
+    await givers.set({ giver: "b", names: ["x-big-"], people: ["Anna"] });
+    const of = (name: string, user?: string) => givers.of({ request: { name }, user }).id;
+    expect([of("x-owl"), of("x-big-owl"), of("x-owl", "anna"), of("owl")]).toEqual(["a", "b", "b", "others"]);
+    await givers.pause("others", true);
+    expect(givers.holding({ type: "image", request: { name: "owl" } })?.id).toBe("others");
+    expect(givers.holding({ type: "vision", request: { name: "camera" } })).toBeUndefined();
+  });
+
+  it("are managed from the web page too, with plain refusals", async () => {
+    const web = async (method: string, p: string, body?: unknown) => {
+      const r = await fetch(`${base()}/api/givers${p}`, { method, headers: { ...auth, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+      return { status: r.status, data: await r.json() as any };
+    };
+    expect((await web("PUT", "/sg", { title: "SG", names: ["sg-"] })).data).toMatchObject({ id: "sg", title: "SG" });
+    expect((await web("POST", "/sg/pause")).data.paused).toBe(true);
+    expect((await web("PUT", "/sg", { names: ["sg-", "sgx-"] })).data).toMatchObject({ title: "SG", paused: true });
+    expect((await web("POST", "/nobody/pause"))).toMatchObject({ status: 404, data: { error: expect.stringMatching(/There are: sg, others/) } });
+    expect((await web("PUT", "/sg", { names: [] })).status).toBe(400);
+    expect((await web("PUT", "/others", { names: ["x"] })).status).toBe(400);
+    expect((await web("DELETE", "/others")).status).toBe(404);
+    expect((await web("DELETE", "/sg")).data.map((g: any) => g.id)).toEqual(["others"]);
+  });
+});
+
 describe("queue estimates", () => {
   const job = (id: string, type: Job["type"], request: Record<string, unknown> = {}): Job =>
     ({ id, type, state: "queued", request, progress: { done: 0, total: 1, step: "" }, versions: [], createdAt: new Date(0).toISOString() });
@@ -1120,7 +1216,7 @@ describe("concepts", () => {
 
   it("shows a preview picture for every preset", async () => {
     const presets = (await concepts("GET")).data.concepts.filter((x: any) => x.preset);
-    expect(presets.length).toBe(24);
+    expect(presets.length).toBe(54);
     for (const { id } of presets) {
       const r = await fetch(`${base()}/ui/concept-${id}.webp`);
       expect([id, r.status, r.headers.get("content-type")]).toEqual([id, 200, "image/webp"]);

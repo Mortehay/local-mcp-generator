@@ -182,5 +182,245 @@
     "figures": "three-quarter view from slightly above, full body in frame, limbs separate from the body, plain flat light grey background",
     "maps": "isometric miniature landscape model, neat toy-like terrain, smooth plastic and painted wood, soft pastel colours, clear readable shapes",
     "models": "toy-like miniature game asset, neat simplified proportions, smooth plastic and painted wood, soft pastel colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "stained-glass": {
+    "title": "Stained glass",
+    "world": "a solemn, luminous world of old legends, told as windows in a great hall",
+    "image": "leaded glass panel design, flat two-dimensional, the subject itself cut from pieces of coloured glass, thick black lead lines around every piece and across the subject, each piece one flat glowing colour, ruby, cobalt, emerald and amber, background of large pale glass pieces, no perspective, no shading, no photograph, no text, no logo",
+    "figures": "drawn as a flat stained glass window figure made of coloured glass pieces with thick black lead lines, whole figure facing forward, clear simple pose, pale glass background",
+    "maps": "stained glass map, thick black lead lines, land and water as flat glowing panes of green, amber and cobalt glass, clear readable shapes",
+    "models": "faceted coloured glass game asset, simple solid shapes, dark lead seams between bold panels of colour, even neutral light, no cast shadow, no text, no logo"
+  },
+  "mosaic": {
+    "title": "Ancient mosaic",
+    "world": "an ancient seaside empire of myths, markets, gods and voyages",
+    "image": "the entire picture is a flat ancient Roman mosaic, everything in it, subject and background, made of thousands of tiny square stone tiles with visible gaps, not a photograph of a real scene, tiles following the contours, terracotta, ochre, deep blue and cream, touches of gold, no text, no logo",
+    "figures": "drawn as a flat ancient mosaic figure made of tiny stone tiles, whole figure in frame, plain cream tile background",
+    "maps": "ancient mosaic floor map, small stone tiles, terracotta land, deep blue tile sea, cream borders, clear readable shapes",
+    "models": "game asset covered in small mosaic tiles, simple solid shapes, terracotta, deep blue, cream and gold, even neutral light, no cast shadow, no text, no logo"
+  },
+  "illuminated-manuscript": {
+    "title": "Illuminated manuscript",
+    "world": "a medieval world of saints, knights, strange beasts and long journeys, as monks would tell it",
+    "image": "medieval illuminated manuscript miniature, egg tempera on vellum, fine dark pen outlines, flat figures, lapis blue, vermilion and leaf green, burnished gold leaf details, no text, no logo",
+    "figures": "whole figure, full body in frame, slightly naive proportions, plain aged vellum background",
+    "maps": "medieval illuminated map on vellum, fine pen outlines, lapis blue water, muted green land, gold leaf details, clear readable shapes",
+    "models": "medieval painted wood game asset, simple solid shapes, lapis blue, vermilion and gold leaf, matt tempera surface, even neutral light, no cast shadow, no text, no logo"
+  },
+  "ink-wash": {
+    "title": "Ink wash painting",
+    "world": "a quiet world of misty mountains, wandering masters and patient spirits",
+    "image": "East Asian ink wash painting, very few loose wet brush strokes, details left out, black ink bleeding into pale grey, soft wet edges, most of the rice paper empty, monochrome, no text, no logo",
+    "figures": "painted with a few loose wet ink brush strokes, details left out, full body in frame, plain rice paper background",
+    "maps": "ink wash landscape map seen from above, black and grey brush strokes on rice paper, pale mist between the land, clear readable shapes",
+    "models": "game asset with flowing brush-stroke shapes, matt black, grey and paper white, one muted red accent, even neutral light, no cast shadow, no text, no logo"
+  },
+  "art-nouveau": {
+    "title": "Art Nouveau",
+    "world": "an elegant turn-of-the-century world where nature grows through everything people make",
+    "image": "Art Nouveau lithograph illustration, long flowing organic curves, strong even contour lines, flat muted olive, gold, rose and cream, ornamental plant motifs, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "Art Nouveau decorative map, flowing contour lines, flat muted olive, gold and soft blue, plant-like borders, clear readable shapes",
+    "models": "Art Nouveau game asset, flowing organic curves, plant-like ornament, patinated bronze, enamel and carved wood, even neutral light, no cast shadow, no text, no logo"
+  },
+  "art-deco": {
+    "title": "Art Deco",
+    "world": "a glamorous city of the 1920s with towers, ocean liners, jazz and secrets",
+    "image": "Art Deco illustration, bold symmetrical geometry, stepped shapes and sunburst lines, black, gold, ivory and deep emerald, smooth airbrushed shading, sleek highlights, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "Art Deco map, bold geometric shapes, gold lines on black and deep emerald, ivory land, clear readable shapes",
+    "models": "Art Deco game asset, streamlined stepped geometry, black lacquer, polished gold and ivory, even neutral light, no cast shadow, no text, no logo"
+  },
+  "impressionist": {
+    "title": "Impressionist painting",
+    "world": "a gentle countryside world of gardens, rivers, small towns and changing light",
+    "image": "Impressionist oil painting, short broken dabs of pure colour, no hard outlines, shimmering outdoor light, violet and blue shadows, fresh bright palette, no text, no logo",
+    "figures": "full body in frame, limbs separate from the body, softly dabbed light background",
+    "maps": "Impressionist painted map seen from above, short dabs of fresh green, blue and gold, soft edges, clear readable shapes",
+    "models": "game asset with a hand-painted surface of short colour dabs, simple solid shapes, fresh bright palette, even neutral light, no cast shadow, no text, no logo"
+  },
+  "cubist": {
+    "title": "Cubist painting",
+    "world": "a fractured modern world where every place is seen from many sides at once",
+    "image": "early 20th-century Cubist oil painting, the subject itself shattered into angular overlapping planes and shifted fragments, front and side seen at once, distorted flattened geometry, no realistic perspective, ochre, slate grey, umber and muted teal, dry brush texture, no text, no logo",
+    "figures": "drawn as a Cubist figure broken into angular planes, face seen from front and side at once, whole figure in frame, plain muted background",
+    "maps": "Cubist map seen from above, land as angular overlapping planes in ochre, slate and muted teal, clear readable shapes",
+    "models": "Cubist sculpture game asset, bold angular planes, ochre, slate grey and muted teal, matt painted surface, even neutral light, no cast shadow, no text, no logo"
+  },
+  "pop-art": {
+    "title": "Pop art",
+    "world": "a loud, playful world of shops, stars, gadgets and everyday things made huge",
+    "image": "1960s pop art screen print, flat blocks of hot pink, yellow, cyan and red, bold clean outlines, large even dots, slightly misaligned ink layers, no text, no logo",
+    "figures": "full body in frame, limbs separate from the body, plain single bright colour background",
+    "maps": "pop art map, flat blocks of hot pink, yellow and cyan, bold outlines, large even dots, clear readable shapes",
+    "models": "pop art game asset, simple bold shapes, glossy flat hot pink, yellow, cyan and red plastic, even neutral light, no cast shadow, no text, no logo"
+  },
+  "travel-poster": {
+    "title": "Vintage travel poster",
+    "world": "a hopeful world of railways, coasts, mountains and far-off places worth the journey",
+    "image": "1930s travel poster lithograph, simplified large shapes, flat layered colours with soft gradients, warm sunset orange, teal and cream, long clean shadows, light paper grain, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "vintage tourist map, simplified flat shapes, warm cream land, teal sea, soft orange accents, light paper grain, clear readable shapes",
+    "models": "game asset with simplified smooth shapes, matt warm cream, teal and sunset orange paint, even neutral light, no cast shadow, no text, no logo"
+  },
+  "folk-art": {
+    "title": "Folk art",
+    "world": "a village world of festivals, talking animals, harvests and grandmothers' tales",
+    "image": "Eastern European folk art painting, flat decorative shapes, symmetrical floral ornament, bright red, leaf green, yellow and cobalt, fine white brush details, no text, no logo",
+    "figures": "whole figure, full body in frame, simple decorative pose, plain light background",
+    "maps": "folk art map, flat decorative shapes, floral ornament, bright green land, cobalt water, red details, clear readable shapes",
+    "models": "painted wooden folk toy game asset, rounded simple shapes, glossy red, green, yellow and cobalt floral ornament, even neutral light, no cast shadow, no text, no logo"
+  },
+  "vintage-cartoon": {
+    "title": "1930s cartoon",
+    "world": "a bouncy, mischievous world where everything can dance, even the furniture",
+    "image": "1930s rubber hose cartoon still, black and white, bendy tube limbs, pie-cut eyes on living characters, bold round ink outlines, soft grey washes, light film grain, no text, no logo",
+    "figures": "full body in frame, bouncy pose, limbs separate from the body, plain light grey background",
+    "maps": "1930s cartoon map, black, white and soft grey, bold round ink outlines, bouncy simple shapes, clear readable shapes",
+    "models": "1930s cartoon game asset, bouncy rounded shapes, smooth black, white and grey rubber, even neutral light, no cast shadow, no text, no logo"
+  },
+  "animated-film": {
+    "title": "3D animated film",
+    "world": "a warm family adventure with big feelings, brave heroes and funny companions",
+    "image": "modern 3D animated film render, appealing exaggerated shapes, soft skin and cloth detail, rich saturated colours, warm bounce light, gentle rim light, shallow depth of field, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "3D animated film style map seen from above, soft sculpted hills, rich greens and blues, warm light, clear readable shapes",
+    "models": "3D animated film asset, appealing exaggerated rounded shapes, clean detailed materials, rich saturated colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "manga": {
+    "title": "Manga, black and white",
+    "world": "a fast, dramatic world of rivals, promises and impossible battles",
+    "image": "black and white Japanese manga page art, sharp varied pen lines, solid black areas, grey screentone dots, speed lines, strong contrast, no text, no logo",
+    "figures": "dynamic three-quarter view, full body in frame, limbs separate from the body, plain white background",
+    "maps": "black and white manga style map, sharp pen lines, grey screentone water, white land, clear readable shapes",
+    "models": "game asset in clean black, white and grey, crisp edges, simple readable shapes, matt surface, even neutral light, no cast shadow, no text, no logo"
+  },
+  "colouring-book": {
+    "title": "Colouring book",
+    "world": "a friendly world for children to colour in, full of animals, vehicles and small adventures",
+    "image": "children's colouring book page, clean even black outlines on pure white, no shading, no grey, no colour, large open areas, simple friendly shapes, no text, no logo",
+    "figures": "whole figure in frame, simple friendly pose, limbs separate from the body, plain white background",
+    "maps": "colouring book map, clean even black outlines on pure white, no shading, large open areas, clear readable shapes",
+    "models": "plain matt white game asset, simple friendly rounded shapes, clear edges, no colour, even neutral light, no cast shadow, no text, no logo"
+  },
+  "crayon": {
+    "title": "Child's crayon drawing",
+    "world": "a world imagined by a six-year-old, where anything may happen before bedtime",
+    "image": "child's wax crayon drawing on white paper, wobbly uneven lines, scribbled colouring outside the edges, bright primary colours, naive proportions, waxy texture, no text, no logo",
+    "figures": "whole figure in frame, simple childlike pose, plain white paper background",
+    "maps": "child's crayon map on white paper, wobbly lines, scribbled green land and blue water, clear readable shapes",
+    "models": "wobbly handmade game asset, naive childlike shapes, waxy bright primary colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "chalkboard": {
+    "title": "Chalkboard",
+    "world": "a clever, curious world of lessons, inventions and big ideas explained simply",
+    "image": "chalk drawing on a dark green-black chalkboard, dusty white lines, a few pastel chalk colours, smudged shading, visible chalk grain, no text, no logo",
+    "figures": "whole figure in frame, limbs separate from the body, plain dark chalkboard background",
+    "maps": "chalk map on a dark chalkboard, dusty white outlines, pastel green land and blue water, clear readable shapes",
+    "models": "game asset with a dusty matt chalk surface, simple shapes, off-white and pastel colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "blueprint": {
+    "title": "Blueprint",
+    "world": "a world of engineers and explorers who plan every wonder before they build it",
+    "image": "technical blueprint drawing, thin precise white lines on deep blue paper, construction lines, simple hatching, no labels, no numbers, no text, no logo",
+    "figures": "whole figure in frame, neutral upright pose, plain deep blue background",
+    "maps": "blueprint plan seen from above, thin precise white lines on deep blue, simple hatching, no labels, clear readable shapes",
+    "models": "precise engineered game asset, clean hard edges, matt deep blue with thin white panel lines, even neutral light, no cast shadow, no text, no logo"
+  },
+  "embroidery": {
+    "title": "Embroidery",
+    "world": "a soft, homely world stitched together from family stories and old songs",
+    "image": "the entire picture is hand embroidery on linen, everything in it, subject and background, filled with dense raised satin stitches in thick coloured thread, stitch direction clearly visible, no printed or drawn areas, warm red, moss green, mustard and navy, no text, no logo",
+    "figures": "stitched as an embroidered figure in thick coloured thread, whole figure in frame, simple clear pose, plain natural linen background",
+    "maps": "embroidered map on linen, stitched coastlines, moss green thread land, navy thread water, clear readable shapes",
+    "models": "stitched cloth game asset, soft padded shapes, visible coloured threads and seams, warm red, moss green and mustard, even neutral light, no cast shadow, no text, no logo"
+  },
+  "felted-wool": {
+    "title": "Felted wool",
+    "world": "a small, snug world of woolly friends, mushrooms and winter evenings",
+    "image": "needle-felted wool miniature, fuzzy soft fibres, rounded handmade shapes, gentle heathered colours, soft window light, shallow depth of field, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "needle-felted wool map seen from above, fuzzy soft hills, heathered greens and blues, clear readable shapes",
+    "models": "needle-felted wool game asset, chunky rounded shapes, fuzzy fibres, gentle heathered colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "origami": {
+    "title": "Origami",
+    "world": "a delicate world where everything is folded from paper and rain is the great danger",
+    "image": "origami, everything in the picture folded from sheets of coloured paper, sharp creases, pointed folded corners, triangular flaps and flat facets, simplified abstract folded shapes, visible paper texture, soft studio light, clean pastel palette, no text, no logo",
+    "figures": "origami figure folded from one sheet of paper with pointed corners and creased flaps, faceless, three-quarter view, full body in frame, plain flat background",
+    "maps": "origami map seen from above, folded paper hills and creased paper water, soft pastel colours, clear readable shapes",
+    "models": "folded paper game asset, sharp creases, flat facets, crisp pastel paper, even neutral light, no cast shadow, no text, no logo"
+  },
+  "toy-bricks": {
+    "title": "Toy building bricks",
+    "world": "a cheerful world that can be taken apart and built again every day",
+    "image": "photograph of a model built from small interlocking plastic toy bricks, visible round studs, glossy primary colours, clean bright studio light, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "map built from plastic toy bricks seen from above, visible round studs, green land, blue water, clear readable shapes",
+    "models": "game asset built from interlocking plastic toy bricks, visible round studs, glossy primary colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "voxel": {
+    "title": "Voxel blocks",
+    "world": "a blocky world to dig, build and explore, with something new under every hill",
+    "image": "voxel art, everything in the picture built only from large visible equal cubes, coarse stair-stepped edges, no smooth curves, no round parts, bright flat colour per cube, soft ambient shadows, isometric 3D render, clean daylight, no text, no logo",
+    "figures": "voxel figure built from large visible cubes, blocky head, body and limbs, three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "voxel map seen from above, stepped cube terrain, bright green land, blue water, clear readable shapes",
+    "models": "voxel game asset, built from small equal cubes, stepped edges, bright flat colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "synthwave": {
+    "title": "Synthwave",
+    "world": "an endless summer night of fast roads, arcade machines and distant glowing cities",
+    "image": "1980s synthwave digital art, hot pink, violet and electric blue glow, smooth chrome gradients, sunset haze, glowing grid lines, sharp silhouettes, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "synthwave map seen from above, dark violet land, glowing pink and blue grid lines, clear readable shapes",
+    "models": "synthwave game asset, sleek 1980s shapes, chrome, deep violet and hot pink glossy surfaces, even neutral light, no cast shadow, no text, no logo"
+  },
+  "high-fantasy": {
+    "title": "High fantasy",
+    "world": "an epic world of old kingdoms, dragons, elves and quests against a returning darkness",
+    "image": "epic high-fantasy digital painting, majestic mood, detailed armour and cloth, rich blues, greens and gold, soft sunbeams, painterly brushwork, fine detail, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "high-fantasy painted map, detailed mountains and forests, rich greens and blues, warm parchment tones, clear readable shapes",
+    "models": "high-fantasy game asset, strong readable shapes, engraved steel, gold trim, leather and rich cloth, even neutral light, no cast shadow, no text, no logo"
+  },
+  "wild-west": {
+    "title": "Wild West",
+    "world": "a frontier of dusty towns, outlaws, railways and wide empty land",
+    "image": "Wild West frontier painting, sun-baked ochre, burnt orange and faded denim blue, dusty air, low golden sun, long shadows, rough painterly brushwork, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "old frontier map, sun-baked ochre land, burnt orange canyons, faded blue rivers, worn paper, clear readable shapes",
+    "models": "Wild West game asset, rough timber, worn leather, iron and faded denim, dusty matt surfaces, even neutral light, no cast shadow, no text, no logo"
+  },
+  "solarpunk": {
+    "title": "Solarpunk",
+    "world": "a hopeful near future where cities are gardens and technology works with nature",
+    "image": "solarpunk concept art, lush green plants woven into clean white and brass technology, curved glass and solar panels, bright morning light, fresh airy colours, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "solarpunk map seen from above, lush green land, clear blue water, white and brass details, clear readable shapes",
+    "models": "solarpunk game asset, smooth curved shapes, white ceramic, brass, light wood and green plants, even neutral light, no cast shadow, no text, no logo"
+  },
+  "cosmic-horror": {
+    "title": "Cosmic horror",
+    "world": "a lonely coast where something vast and old is waking, and nobody is sure what they saw",
+    "image": "cosmic horror painting, sickly green and deep violet light, heavy fog, murky ink-black shadows, wet organic textures, unsettling scale, muted grainy finish, no text, no logo",
+    "figures": "three-quarter view, full body in frame, limbs separate from the body, plain flat background",
+    "maps": "cosmic horror map, murky black and sea-green water, pale foggy land, sickly violet accents, clear readable shapes",
+    "models": "cosmic horror game asset, twisted organic shapes, wet dark stone and barnacles, sickly green and violet, even neutral light, no cast shadow, no text, no logo"
+  },
+  "surreal-dream": {
+    "title": "Surreal dream",
+    "world": "a dream where the rules change quietly and every door opens somewhere impossible",
+    "image": "surrealist dream painting, the subject itself impossibly stretched and softly melting, floating above the ground, giant everyday objects and tiny doors drifting in an empty sky, long shadows, pale far horizon, smooth precise brushwork, dusty pink, sky blue and sand, no text, no logo",
+    "figures": "surreal figure with an impossible dreamlike body, small clouds passing through it, full body in frame, plain pale background",
+    "maps": "surreal dream map seen from above, soft melting coastlines, dusty pink land, pale blue water, clear readable shapes",
+    "models": "surreal game asset, smooth soft melting shapes, dusty pink, sky blue and sand, polished surface, even neutral light, no cast shadow, no text, no logo"
+  },
+  "marble-statue": {
+    "title": "Marble and bronze",
+    "world": "a silent world of heroes and gods turned to stone, waiting to be remembered",
+    "image": "the subject and everything around it is a carved white marble sculpture, solid stone with fine grey veins, no real materials, no paint, polished dark bronze details, crisp chiselled folds, plain dark museum background, soft gallery light, no text, no logo",
+    "figures": "white marble statue on a low plinth, blank stone eyes, entirely carved from stone, three-quarter view, full body in frame, plain flat background",
+    "maps": "map carved as a marble relief seen from above, white marble land, polished dark bronze water, clear readable shapes",
+    "models": "classical sculpture game asset, carved white marble with grey veins, dark bronze details, crisp chiselled shapes, even neutral light, no cast shadow, no text, no logo"
   }
 }

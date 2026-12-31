@@ -274,11 +274,29 @@
           <div id="timeline" class="timeline"></div>
           <p class="hint">One row per computer; jobs that overlap get extra rows. "ComfyUI direct" is work sent past the service. The Card row shows what the graphics card was doing. Hover a bar for details, click it to open its first result.</p>
         </div>
+        <h2 class="sub">Task givers</h2>
+        <p class="hint">Pause one to leave the graphics card to the others. Its waiting jobs and new ones are kept until you resume it; a job already running is finished.</p>
+        <div class="scroll"><table class="jobs">
+          <thead><tr><th>Who</th><th>Recognised by</th><th>Running</th><th>Waiting</th><th>On hold</th><th></th></tr></thead>
+          <tbody id="givers"></tbody>
+        </table></div>
+        <details class="panel">
+          <summary>Add or change a task giver</summary>
+          <form id="giver-form">
+            <div class="row">
+              <label>Name <input name="title" required maxlength="60" placeholder="Space Game"></label>
+              <label title="Several can be given, with commas between them">Asset names start with <input name="names" placeholder="sg-"></label>
+              <label title="The name of a personal token from the Admin tab. Several can be given, with commas between them">Or a person's token <input name="people" placeholder="Anna"></label>
+            </div>
+            <button type="submit">Save</button>
+          </form>
+        </details>
+        <p id="giver-result" class="result" role="status"></p>
         <h2 class="sub">In line now</h2>
-        <table class="jobs">
+        <div class="scroll"><table class="jobs">
           <thead><tr><th>#</th><th>Computer</th><th>Type</th><th>Name</th><th>State</th><th>When</th></tr></thead>
           <tbody id="inline"></tbody>
-        </table>
+        </table></div>
       </section>
 
       <section id="tab-actions" class="tab" hidden>
