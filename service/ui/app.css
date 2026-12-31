@@ -149,6 +149,10 @@ dialog .close button { background: none; color: var(--muted); font-size: 1.4rem;
 #concept-preview-note:empty { display: none; }
 .concept-bar button { flex: none; }
 .concept-form h3 { margin: .8rem 0 .4rem; font-size: .95rem; }
+.concept-find { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; margin: .6rem 0; }
+.concept-find input { flex: 1 1 16rem; max-width: 26rem; }
+.concept-find select { flex: 0 1 15rem; width: auto; }
+#concept-dialog-find { position: sticky; top: -1.2rem; z-index: 1; padding: .5rem 0; background: var(--panel); }
 .concept-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .7rem; }
 .concept-card { position: relative; border: 2px solid var(--line); border-radius: 6px; overflow: hidden; cursor: pointer; color: var(--text); }
 .concept-card:hover { border-color: var(--muted); }

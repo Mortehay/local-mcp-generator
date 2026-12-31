@@ -4,7 +4,7 @@
 
 A local service that makes pictures, maps, sprites, 3D models, sound, music, speech and story shows for games, apps, websites and other projects. It runs on one computer with a graphics card, the *asset computer* (here an RTX 3060 12 GB), and generates through ComfyUI. Claude Code on your other computers calls it over MCP. A web page offers nearly all the same actions.
 
-**You choose the style.** Pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and look. There are 83 ready-made ones, such as anime, comic book, steampunk, stained glass, low poly and realistic photo, plus Blank, which adds nothing.
+**You choose the style.** Pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and look. There are 83 ready-made ones in nine groups, such as anime, comic book, steampunk, stained glass, low poly and realistic photo, plus Blank, which adds nothing.
 
 - **For everyone:** click a preview picture in the web page's **Settings** tab, then **Use this concept**. It works at once.
 - **For one form or one request:** pick another concept in the image, map or 3D model form, or name it to Claude: *"with the anime concept"*. Nobody else is affected.
@@ -22,7 +22,7 @@ All made by this service on the RTX 3060. The first two sections show different 
 
 The preview pictures from the web page: the same two prompts, "a delivery courier carrying a backpack" and "a small delivery van parked on a street", with the same seed. Only the concept differs. These are test pictures, not reviewed by the owner.
 
-![A courier and a van drawn in each of the 84 concepts, from Blank to Glossy 3D icon](docs/examples/concept-presets.webp)
+![A courier and a van drawn in each of the 84 concepts, from Blank to Old photograph](docs/examples/concept-presets.webp)
 
 ### A style of your own, from one sentence
 

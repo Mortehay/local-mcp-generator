@@ -152,9 +152,52 @@ function conceptPicture(path) {
 }
 const conceptFace = (c, active) => [conceptPicture(c.picture),
   h("span", {}, c.title, c.id === active ? h("b", {}, " (in use)") : "", c.pictureOld ? " (changed since this preview)" : "")];
-/** The owner's concepts, then the presets, each drawn by `card`. */
-const conceptGroups = (data, card) => [["Your own", data.concepts.filter((c) => !c.preset)], ["Presets", data.concepts.filter((c) => c.preset)]]
-  .flatMap(([label, list]) => list.length ? [h("h3", {}, label), h("div", { class: "concept-grid" }, ...list.map(card))] : []);
+/** The owner's concepts, Blank, then the presets by group, each drawn by `card`. */
+function conceptGroups(data, card) {
+  const groups = [["Your own", (c) => !c.preset], ["No style", (c) => c.id === "blank"], ...data.groups.map((g) => [g, (c) => c.group === g])];
+  return groups.map(([label, belongs]) => [label, data.concepts.filter(belongs)]).filter(([, list]) => list.length).map(([label, list]) => {
+    const cards = list.map((c) => {
+      const el = card(c);
+      el.dataset.words = [c.title, c.id, label, c.world, c.image].join(" ").toLowerCase();
+      return el;
+    });
+    const section = h("section", {}, h("h3", {}, label), h("div", { class: "concept-grid" }, ...cards));
+    section.dataset.group = label;
+    return section;
+  });
+}
+/** A search box and a list of groups above the cards in `list`. Gives back what to run after the cards are drawn. */
+function conceptFinder(place, list) {
+  const search = h("input", { type: "search", placeholder: "Search styles, such as paper or horror", "aria-label": "Search styles" });
+  const group = h("select", { "aria-label": "Group of styles" });
+  const found = h("span", { class: "hint", role: "status" });
+  const apply = () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const section of list.querySelectorAll("section")) {
+      let here = 0;
+      for (const el of section.querySelectorAll(".concept-card")) {
+        el.hidden = (group.value && group.value !== section.dataset.group) || !words.every((w) => el.dataset.words.includes(w));
+        if (!el.hidden) here++;
+      }
+      section.hidden = !here;
+      shown += here;
+    }
+    found.textContent = !words.length && !group.value ? "" : shown ? `${shown} found` : "No style found. Try another word or group.";
+  };
+  search.addEventListener("input", apply);
+  // In Settings the box is inside the form that saves the texts.
+  search.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+  group.addEventListener("change", apply);
+  place.replaceChildren(search, group, found);
+  return (fresh) => {
+    const labels = [...list.querySelectorAll("section")].map((s) => s.dataset.group), now = fresh ? "" : group.value;
+    if (fresh) search.value = "";
+    group.replaceChildren(h("option", { value: "" }, "All groups"), ...labels.map((g) => h("option", { value: g }, g)));
+    group.value = labels.includes(now) ? now : "";
+    apply();
+  };
+}
 
 /** What each form was told to use; a form not in here follows the concept in use. */
 const formConcept = new Map(), conceptButtons = new Map();
@@ -173,6 +216,7 @@ function drawConceptLabel(inUse) {
 }
 const inUseOf = ({ active, concepts }) => { const { title, picture } = concepts.find((c) => c.id === active); return { active, title, picture }; };
 const conceptDialog = $("#concept-dialog");
+const findInDialog = conceptFinder($("#concept-dialog-find"), $("#concept-dialog-list"));
 conceptDialog.querySelector(".close button").addEventListener("click", () => conceptDialog.close());
 async function chooseConcept(form) {
   const list = $("#concept-dialog-list");
@@ -189,6 +233,7 @@ async function chooseConcept(form) {
     list.replaceChildren(
       h("button", { type: "button", class: "secondary", "aria-pressed": String(!now), onclick: choose() }, `Follow the concept in use (${conceptInUse.title} now)`),
       ...conceptGroups(data, (c) => h("button", { type: "button", class: "concept-card", "aria-pressed": String(c.id === now), onclick: choose(c) }, ...conceptFace(c, data.active))));
+    findInDialog(true);
   } catch (e) { list.replaceChildren(h("p", { class: "error" }, e.message)); }
 }
 for (const form of ["#image-form", "#map-form", "#model-form"].map((id) => $(id))) {
@@ -1466,6 +1511,7 @@ $("#fw-form").addEventListener("submit", async (e) => {
 const CONCEPT_TEXTS = ["title", "world", "image", "figures", "maps", "models"];
 const conceptForm = $("#concept-form");
 let conceptData, shownConcept;
+const findInSettings = conceptFinder($("#concept-find"), $("#concept-pick"));
 const picked = () => conceptData.concepts.find((c) => c.id === shownConcept);
 const conceptTexts = () => Object.fromEntries(CONCEPT_TEXTS.map((k) => [k, conceptForm.elements[k].value]));
 const conceptEdited = () => CONCEPT_TEXTS.some((k) => conceptForm.elements[k].value !== picked()[k]);
@@ -1490,6 +1536,7 @@ function drawConcept() {
 function drawConceptCards(data) {
   conceptData = data;
   $("#concept-pick").replaceChildren(...conceptGroups(data, (c) => h("label", { class: "concept-card" }, h("input", { type: "radio", name: "concept", value: c.id }), ...conceptFace(c, data.active))));
+  findInSettings();
   for (const [form, { id }] of formConcept) {
     const c = data.concepts.find((x) => x.id === id);
     if (c) formConcept.set(form, c); else formConcept.delete(form);

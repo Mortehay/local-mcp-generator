@@ -27,6 +27,10 @@ export const ConceptInput = z.strictObject({
   maps: text("maps"),
   models: text("models"),
 });
+/** The headings presets are shown under, in this order. */
+export const PRESET_GROUPS = ["Worlds and stories", "Cartoon and comics", "Games and apps", "Painting", "Drawing", "Print and posters", "Ancient and traditional", "Handmade and toys", "Photo and light"] as const;
+export const Preset = ConceptInput.extend({ group: z.enum(PRESET_GROUPS) });
+
 /** Only the texts given are changed. */
 export const ConceptChange = z.strictObject({
   concept: Name.describe("The concept's id, from concept_list"),
@@ -52,6 +56,7 @@ export const conceptField = {
 export class Concepts {
   private pool: pg.Pool;
   private presets = new Map<string, Concept>();
+  private groups = new Map<string, string>();
   private own = new Map<string, Concept>();
   private previews = new Map<string, Preview>();
   private activeId = BLANK.id;
@@ -62,8 +67,11 @@ export class Concepts {
   }
 
   async start(): Promise<void> {
-    const presets = z.record(Name, ConceptInput).parse(JSON.parse(await fs.readFile(this.presetFile, "utf8")));
-    for (const [id, c] of Object.entries(presets)) this.presets.set(id, { id, ...c });
+    const presets = z.record(Name, Preset).parse(JSON.parse(await fs.readFile(this.presetFile, "utf8")));
+    for (const [id, { group, ...c }] of Object.entries(presets)) {
+      this.presets.set(id, { id, ...c });
+      this.groups.set(id, group);
+    }
     try {
       await this.createDatabase();
       await this.pool.query(`CREATE SCHEMA IF NOT EXISTS forge;
@@ -125,8 +133,8 @@ export class Concepts {
   /** For the Settings tab: every concept with its texts, and whether it is a preset and has been changed. */
   view() {
     return {
-      active: this.activeId,
-      concepts: this.list().map((c) => ({ ...c, preset: this.isPreset(c.id), changed: this.presets.has(c.id) && this.own.has(c.id), ...this.picture(c.id) })),
+      active: this.activeId, groups: PRESET_GROUPS,
+      concepts: this.list().map((c) => ({ ...c, group: this.groups.get(c.id), preset: this.isPreset(c.id), changed: this.presets.has(c.id) && this.own.has(c.id), ...this.picture(c.id) })),
     };
   }
 

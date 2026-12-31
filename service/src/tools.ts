@@ -217,12 +217,12 @@ export function createMcpServer(forge: Forge): McpServer {
   const { concepts } = forge.engine;
   server.registerTool("concept_list", {
     title: "List concepts",
-    description: "Every concept (the style and world of a project): id, title, whether it is in use, and whether it is a preset or the owner's own.",
+    description: "Every concept (the style and world of a project): id, title, whether it is in use, whether it is a preset or the owner's own, and a preset's group, such as Painting.",
     inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
   }, async () => guard("concept_list", async () => {
     const { active, concepts: all } = concepts.view();
-    return [text(all.map(({ id, title, preset }) => ({ id, title, inUse: id === active, preset })))];
+    return [text(all.map(({ id, title, preset, group }) => ({ id, title, inUse: id === active, preset, group })))];
   }));
 
   server.registerTool("concept_get", {

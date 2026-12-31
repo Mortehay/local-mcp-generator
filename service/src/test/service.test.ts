@@ -1332,7 +1332,7 @@ describe("concepts", () => {
   it("give a changed preset its own preview until it is put back, and fail plainly when deleted meanwhile", async () => {
     const c = await connect();
     const anime = async () => (await concepts("GET")).data.concepts.find((x: any) => x.id === "anime");
-    const { id: _, preset: _p, changed: _c, picture: original, pictureOld: _o, ...now } = await anime();
+    const { id: _, preset: _p, group: _g, changed: _c, picture: original, pictureOld: _o, ...now } = await anime();
     await concepts("PUT", "/anime", { ...now, image: "ink" });
     expect(await anime()).toMatchObject({ picture: original, pictureOld: true });
     await waitJob(c, (await concepts("POST", "/anime/preview", {})).data.id);
@@ -1355,7 +1355,7 @@ describe("concepts", () => {
     expect((await call(c, "concept_get", { concept: "mole-quest" })).data).toMatchObject({ image: "ink drawing", figures: "side view" });
     expect((await call(c, "concept_get")).data.id).toBe("blank");
     expect((await call(c, "concept_list")).data).toEqual(expect.arrayContaining([
-      { id: "blank", title: "Blank", inUse: true, preset: true }, { id: "mole-quest", title: "Mole Quest!", inUse: false, preset: false }]));
+      { id: "blank", title: "Blank", inUse: true, preset: true }, { id: "anime", title: "Anime", inUse: false, preset: true, group: "Cartoon and comics" }, { id: "mole-quest", title: "Mole Quest!", inUse: false, preset: false }]));
     for (const id of ["anime", "blank"]) expect((await call(c, "concept_update", { concept: id, image: "x" })).data).toMatch(/is a preset/);
     expect((await call(c, "concept_update", { concept: "nowhere", image: "x" })).data).toMatch(/no concept named/);
     expect((await c.listTools()).tools.map((t) => t.name).filter((n) => n.startsWith("concept_")).sort()).toEqual(["concept_create", "concept_get", "concept_list", "concept_update"]);

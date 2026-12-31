@@ -7,99 +7,144 @@ A new installation starts with **Blank**, which adds nothing: your prompts are u
 ## Choose a concept
 
 1. Open the web page on any computer that may use it, sign in as usual, and go to the **Settings** tab. It needs no admin password.
-2. Under **Concept**, click a picture to pick that concept. Its texts show below. Presets have a preview picture; for your own concepts, press [**Draw a preview**](#draw-a-preview).
+2. Under **Concept**, click a picture to pick that concept. The search box and the list of groups above the pictures help to find one; the search also looks at the style's own texts, so *paper* or *horror* works. Its texts show below. Presets have a preview picture; for your own concepts, press [**Draw a preview**](#draw-a-preview).
 3. Press **Use this concept**.
 
 It works at once, **for everyone**, without a restart. The **Actions** tab shows who changed it. Jobs already waiting keep the concept they were asked with.
 
-The presets:
+The presets, in the same groups as in the web page:
 
 | Preset | Name for Claude | Good for |
 |---|---|---|
 | Blank | `blank` | No style: only your own prompt |
+
+**Worlds and stories**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
 | Forge & Fender | `forge-and-fender` | Dark fantasy with ink lines, brass and glowing runes |
-| Cosy cartoon | `cosy-cartoon` | Friendly games for all ages |
 | Space science fiction | `space-science-fiction` | Realistic ships, stations and crews |
 | Neon city | `neon-city` | Cyberpunk |
-| Retro pixel art | `retro-pixel` | A 16-bit look |
-| Anime | `anime` | Clean lines and flat shading |
-| Storybook watercolour | `storybook-watercolour` | Children's books and soft illustrations |
-| Low poly | `low-poly` | Simple 3D shapes |
-| Flat vector | `flat-vector` | Apps, websites and presentations |
-| Realistic photo | `realistic-photo` | Products, articles and presentations |
-| Comic book | `comic-book` | Superheroes and action: black ink, dots, strong colours |
-| Clay animation | `clay-animation` | A handmade stop-motion look |
-| Classic oil painting | `oil-painting` | Heroic fantasy and history |
 | Gothic horror | `gothic-horror` | Ink etching in black, bone white and a little red |
 | Steampunk | `steampunk` | Brass, gears and dark wood |
 | Wasteland | `wasteland` | Rust, dust and scrap after the collapse |
-| Paper cut-out | `paper-cutout` | Layers of cut paper |
-| Japanese woodblock print | `japanese-woodblock` | Old Japanese prints |
-| Cute chibi | `cute-chibi` | Small, round, candy-coloured characters, seen from the front |
-| Pencil sketch | `pencil-sketch` | Concept sketches and studies |
-| Film noir | `film-noir` | Black-and-white 1940s detective stories |
 | Retro-futurism | `retro-futurism` | The future as the 1950s saw it |
-| Isometric miniature | `isometric-miniature` | Building games and tabletop models |
-| Stained glass | `stained-glass` | Flat pieces of glowing glass with black lead lines |
-| Ancient mosaic | `mosaic` | Small stone tiles, like a Roman floor |
-| Illuminated manuscript | `illuminated-manuscript` | Medieval book pictures with gold leaf |
-| Ink wash painting | `ink-wash` | Loose black brush strokes on rice paper |
-| Art Nouveau | `art-nouveau` | Flowing lines and plant ornament |
-| Art Deco | `art-deco` | 1920s glamour in black, gold and emerald |
-| Impressionist painting | `impressionist` | Dabs of bright colour and changing light |
-| Cubist painting | `cubist` | Shapes broken into angular planes |
-| Pop art | `pop-art` | Hot pink, yellow and cyan with bold outlines |
-| Vintage travel poster | `travel-poster` | Simple flat shapes, sunset orange and teal |
-| Folk art | `folk-art` | Bright floral ornament and village tales |
-| 1930s cartoon | `vintage-cartoon` | Black-and-white cartoons with bendy limbs |
-| 3D animated film | `animated-film` | Family films with appealing 3D characters |
-| Manga, black and white | `manga` | Black-and-white pages with sharp ink lines |
-| Colouring book | `colouring-book` | Clean outlines for children to colour in |
-| Child's crayon drawing | `crayon` | A small child's drawing |
-| Chalkboard | `chalkboard` | Lessons and explanations in chalk |
-| Blueprint | `blueprint` | White technical lines on deep blue |
-| Embroidery | `embroidery` | Coloured thread stitched on linen |
-| Felted wool | `felted-wool` | Small fuzzy handmade toys |
-| Origami | `origami` | Folded paper with sharp creases |
-| Toy building bricks | `toy-bricks` | Models built from plastic bricks |
-| Voxel blocks | `voxel` | Blocky building and digging games |
-| Synthwave | `synthwave` | 1980s neon sunsets and arcade nights |
 | High fantasy | `high-fantasy` | Epic quests, armour and old kingdoms |
 | Wild West | `wild-west` | Dusty towns and low golden sun |
 | Solarpunk | `solarpunk` | A hopeful green future |
 | Cosmic horror | `cosmic-horror` | Fog, sickly green and something vast |
+| Synthwave | `synthwave` | 1980s neon sunsets and arcade nights |
+| Deep sea | `deep-sea` | Glowing life in dark water |
+| Dark fairy tale | `dark-fairy-tale` | Crooked woods and old warnings |
+| Dieselpunk | `dieselpunk` | 1940s machines, smoke and heavy steel |
+
+**Cartoon and comics**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Cosy cartoon | `cosy-cartoon` | Friendly games for all ages |
+| Anime | `anime` | Clean lines and flat shading |
+| Comic book | `comic-book` | Superheroes and action: black ink, dots, strong colours |
+| Cute chibi | `cute-chibi` | Small, round, candy-coloured characters, seen from the front |
+| Manga, black and white | `manga` | Black-and-white pages with sharp ink lines |
+| 1930s cartoon | `vintage-cartoon` | Black-and-white cartoons with bendy limbs |
+| 3D animated film | `animated-film` | Family films with appealing 3D characters |
+| Gouache adventure | `gouache-adventure` | Painted backgrounds from classic animation |
+| Sticker sheet | `sticker` | Chats, apps and small icons |
+| Street graffiti | `graffiti` | Spray paint on city walls |
+
+**Games and apps**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Retro pixel art | `retro-pixel` | A 16-bit look |
+| Low poly | `low-poly` | Simple 3D shapes |
+| Flat vector | `flat-vector` | Apps, websites and presentations |
+| Isometric miniature | `isometric-miniature` | Building games and tabletop models |
+| Voxel blocks | `voxel` | Blocky building and digging games |
+| Pocket console, four greens | `pocket-console` | Early handheld game screens |
+| Early 3D game | `early-3d` | 1990s console graphics |
+| Glossy 3D icon | `glossy-icon` | App icons and website pictures |
+
+**Painting**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Storybook watercolour | `storybook-watercolour` | Children's books and soft illustrations |
+| Classic oil painting | `oil-painting` | Heroic fantasy and history |
+| Impressionist painting | `impressionist` | Dabs of bright colour and changing light |
+| Cubist painting | `cubist` | Shapes broken into angular planes |
 | Surreal dream | `surreal-dream` | Melting shapes and impossible scale |
-| Marble and bronze | `marble-statue` | Carved white stone with bronze details |
+| Ink wash painting | `ink-wash` | Loose black brush strokes on rice paper |
+
+**Drawing**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Pencil sketch | `pencil-sketch` | Concept sketches and studies |
+| Colouring book | `colouring-book` | Clean outlines for children to colour in |
+| Child's crayon drawing | `crayon` | A small child's drawing |
+| Chalkboard | `chalkboard` | Lessons and explanations in chalk |
+| Blueprint | `blueprint` | White technical lines on deep blue |
+| Natural history plate | `natural-history` | Museum drawings of plants and animals |
+
+**Print and posters**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Japanese woodblock print | `japanese-woodblock` | Old Japanese prints |
+| Art Nouveau | `art-nouveau` | Flowing lines and plant ornament |
+| Art Deco | `art-deco` | 1920s glamour in black, gold and emerald |
+| Pop art | `pop-art` | Hot pink, yellow and cyan with bold outlines |
+| Vintage travel poster | `travel-poster` | Simple flat shapes, sunset orange and teal |
+| Linocut print | `linocut` | Bold hand-cut prints in few inks |
+| Constructivist poster | `constructivist` | 1920s posters with sharp diagonals |
+| Bauhaus | `bauhaus` | Circles, squares and primary colours |
+| Psychedelic poster | `psychedelic-poster` | Swirling 1960s colours |
+| Tarot card | `tarot-card` | Mystic cards with borders and symbols |
+
+**Ancient and traditional**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Stained glass | `stained-glass` | Flat pieces of glowing glass with black lead lines |
+| Ancient mosaic | `mosaic` | Small stone tiles, like a Roman floor |
+| Illuminated manuscript | `illuminated-manuscript` | Medieval book pictures with gold leaf |
+| Folk art | `folk-art` | Bright floral ornament and village tales |
 | Greek vase painting | `greek-vase` | Black figures on orange clay |
 | Egyptian wall painting | `egyptian-painting` | Flat figures in profile, like in a tomb |
 | Cave painting | `cave-painting` | The first pictures people ever made |
 | Aztec codex | `aztec-codex` | Bold flat figures of old Mexico |
 | Persian miniature | `persian-miniature` | Jewel colours and fine ornament |
+
+**Handmade and toys**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Clay animation | `clay-animation` | A handmade stop-motion look |
+| Paper cut-out | `paper-cutout` | Layers of cut paper |
+| Embroidery | `embroidery` | Coloured thread stitched on linen |
+| Felted wool | `felted-wool` | Small fuzzy handmade toys |
+| Origami | `origami` | Folded paper with sharp creases |
+| Toy building bricks | `toy-bricks` | Models built from plastic bricks |
 | Carved wood | `carved-wood` | Chiselled figures in warm timber |
-| Linocut print | `linocut` | Bold hand-cut prints in few inks |
-| Constructivist poster | `constructivist` | 1920s posters with sharp diagonals |
-| Bauhaus | `bauhaus` | Circles, squares and primary colours |
-| Psychedelic poster | `psychedelic-poster` | Swirling 1960s colours |
-| Street graffiti | `graffiti` | Spray paint on city walls |
-| Sticker sheet | `sticker` | Chats, apps and small icons |
-| Gouache adventure | `gouache-adventure` | Painted backgrounds from classic animation |
-| Natural history plate | `natural-history` | Museum drawings of plants and animals |
-| Pocket console, four greens | `pocket-console` | Early handheld game screens |
-| Early 3D game | `early-3d` | 1990s console graphics |
 | Puppet theatre | `puppet-theatre` | Wooden marionettes on a small stage |
 | Blue and white porcelain | `porcelain` | Cobalt brushwork on white glaze |
 | Candy world | `candy-world` | Everything made of sweets |
 | Balloon art | `balloon-art` | Shiny twisted balloons |
+| Vintage tin toy | `tin-toy` | Wind-up toys with printed metal |
+| Marble and bronze | `marble-statue` | Carved white stone with bronze details |
+
+**Photo and light**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Realistic photo | `realistic-photo` | Products, articles and presentations |
+| Film noir | `film-noir` | Black-and-white 1940s detective stories |
 | Neon tubes | `neon-tubes` | Glowing glass signs in the dark |
 | X-ray | `x-ray` | See-through pictures of the inside |
 | Shadow theatre | `shadow-theatre` | Black silhouettes on glowing paper |
-| Tarot card | `tarot-card` | Mystic cards with borders and symbols |
-| Deep sea | `deep-sea` | Glowing life in dark water |
-| Dark fairy tale | `dark-fairy-tale` | Crooked woods and old warnings |
-| Dieselpunk | `dieselpunk` | 1940s machines, smoke and heavy steel |
 | Old photograph | `old-photograph` | Faded sepia from the 1880s |
-| Vintage tin toy | `tin-toy` | Wind-up toys with printed metal |
-| Glossy 3D icon | `glossy-icon` | App icons and website pictures |
 
 The same two prompts in each of them:
 
@@ -197,7 +242,7 @@ Lore is shared by all concepts. If you keep lore for two projects, only turn on 
 ## Where it is kept
 
 - Your concepts with their previews, your changes to presets, and the choice of the one in use are in the Postgres database, in `data/postgres/`.
-- The original presets are in [config/concepts.json](../config/concepts.json). To add a preset for every installation, add it there and run `make forge-restart`. For its preview, put a 480×240 picture in `service/ui/concept-<name>.webp`; without one the page says "No preview".
+- The original presets are in [config/concepts.json](../config/concepts.json). To add a preset for every installation, add it there, with one of the existing groups as `group`, and run `make forge-restart`. For its preview, put a 480×240 picture in `service/ui/concept-<name>.webp`; without one the page says "No preview".
 
 Back up and restore your own concepts:
 
