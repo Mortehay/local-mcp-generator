@@ -173,6 +173,59 @@ The same two prompts in each of them:
 
 Retro pixel art only looks like pixel art. The squares don't sit on an exact grid, so scale the picture down in an image editor if your game needs real pixels.
 
+## Ask for a specific concept
+
+The concept in use is the default for everyone. Any request can name another one, and then switching in the Settings tab doesn't affect it. Use the short name from the tables above (**Name for Claude**), or the name of a concept of your own, such as `lighthouse-keeper`.
+
+### Through Claude
+
+For one request, say it in the request:
+
+> Generate a character named ember-knight: a knight with a burning sword, 768 × 1024, with the forge-assets concept card-fantasy-battle.
+
+For a whole project, put this line in that project's `CLAUDE.md`, so that Claude always knows:
+
+```markdown
+Use the forge-assets concept card-fantasy-battle in every forge-assets request that takes a concept.
+```
+
+If you don't know the name, ask *"List the forge-assets concepts for card games"* or *"Which forge-assets concept fits a calm game about paper boats?"* Claude sees the names, titles and groups with `concept_list`, and the texts with `concept_get`.
+
+### On the web page
+
+The image, map and 3D model forms show the concept they will use, with its preview. Click it to choose another for that form only. The choice stays until you change it or reload the page; **Follow the concept in use** undoes it.
+
+### From your own program
+
+Send `concept` with the request. Over MCP it is an argument of the tool; over HTTP it goes into the JSON:
+
+```bash
+curl -X POST http://FORGE_HOST:8765/api/jobs/image \
+  -H "Authorization: Bearer $FORGE_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "name": "ember-knight", "kind": "character", "prompt": "a knight with a burning sword",
+        "width": 768, "height": 1024, "concept": "card-fantasy-battle" }'
+```
+
+The address of the program's computer must be allowed, as in [mcp-connect.md](mcp-connect.md).
+
+### What takes a concept
+
+| Takes `concept` | Doesn't |
+|---|---|
+| `generate_image`, `generate_map`, `generate_model` | Sprites: they copy the look of the picture they start from, so choose the concept when you make that picture |
+| `expand_prompt`, `lore_imagine`: the world of the concept | `generate_speech`, `audio_mix`, `show_create` |
+| `generate_sound`, `generate_music`: only when a text model writes the prompt | |
+
+- **No concept named:** the one in use now. A job already waiting keeps the concept it was asked with.
+- **A name that doesn't exist:** the request is refused with the list of names, and nothing is made.
+- **No style at all:** name `blank`. Or keep the concept and leave its style out of one request: untick **Add the concept's style** in the form, or ask Claude for `useHouseStyle: false`.
+
+### Two projects at the same time
+
+Give each project its own line in its `CLAUDE.md`, as above. Both can then work at once, whichever concept is in use.
+
+Lore is shared by all concepts. If you keep lore for two projects, only turn on "Use lore" for the project it belongs to.
+
 ## Make your own with the text model
 
 1. In the Concept section, describe your project in your own words, in any language. For example: *a calm puzzle game about lighthouses, painted in gouache, muted blues*.
@@ -245,20 +298,6 @@ Not affected: sound and music get no style text, so put the style in their promp
 - **Save changes** saves the texts of the concept you picked. You can change presets too; **Put back the preset** restores the original texts.
 - **Delete** removes a concept of your own. The one in use can't be deleted: choose another first.
 - Blank always stays empty.
-
-## Two projects at the same time
-
-The concept in use is the default for everyone. A project can name its own instead, and then switching in the Settings tab doesn't affect it. Tell Claude in that project:
-
-> Use the forge-assets concept forge-and-fender in every request.
-
-Better, put that line in the project's `CLAUDE.md`, so that Claude always knows. Claude sees the names with `concept_list`. If a request names a concept that doesn't exist, it is refused with the list of names.
-
-On the web page, the image, map and 3D model forms show the concept they will use, with its preview. Click it to choose another for that form only. The choice stays until you change it or reload the page; **Follow the concept in use** undoes it.
-
-To leave the style out of a single request, untick **Add the concept's style** in the form, or ask Claude for `useHouseStyle: false`.
-
-Lore is shared by all concepts. If you keep lore for two projects, only turn on "Use lore" for the project it belongs to.
 
 ## Where it is kept
 

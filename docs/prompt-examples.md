@@ -30,7 +30,11 @@ Things you can type in Claude Code on any connected computer once `forge-assets`
 
 ## Images
 
-Tool: `generate_image`. Kinds: character, creature, prop, vehicle, icon, background, story-panel, portrait. The style of the [concept](concepts.md) in use is added unless you turn it off, or name another concept: *"…with the forge-assets concept anime"*.
+Tool: `generate_image`. Kinds: character, creature, prop, vehicle, icon, background, story-panel, portrait. The style of the [concept](concepts.md) in use is added unless you turn it off, or name another concept: *"…with the forge-assets concept anime"*. How to name one for a request or a whole project: [Ask for a specific concept](concepts.md#ask-for-a-specific-concept).
+
+> List the forge-assets concepts for card games.
+
+> Generate a creature named moss-fox: a small fox with moss on its back, 768 × 1024, with the forge-assets concept card-creature. Leave the panel empty.
 
 > With forge-assets, generate a creature named rivet-beetle: a dog-sized beetle built from riveted brass plates, facing left, transparent background. Show me the preview when it's done.
 

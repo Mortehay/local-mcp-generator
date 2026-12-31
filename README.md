@@ -4,13 +4,26 @@
 
 A local service that makes pictures, maps, sprites, 3D models, sound, music, speech and story shows for games, apps, websites and other projects. It runs on one computer with a graphics card, the *asset computer* (here an RTX 3060 12 GB), and generates through ComfyUI. Claude Code on your other computers calls it over MCP. A web page offers nearly all the same actions.
 
-**You choose the style.** Pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and look. There are 97 ready-made ones in ten groups, such as anime, comic book, steampunk, stained glass, low poly and realistic photo, plus Blank, which adds nothing.
+**You choose the style.** Pictures, maps and 3D models follow a **concept**: a set of short texts for the project's world and look. There are 97 ready-made ones in ten groups, such as anime, comic book, steampunk, stained glass, low poly, realistic photo and card games, plus Blank, which adds nothing.
 
 - **For everyone:** click a preview picture in the web page's **Settings** tab, then **Use this concept**. It works at once.
-- **For one form or one request:** pick another concept in the image, map or 3D model form, or name it to Claude: *"with the anime concept"*. Nobody else is affected.
+- **For one form, one request or one project:** pick another concept in the image, map or 3D model form, or name it to Claude: *"with the anime concept"*. Nobody else is affected. See [Ask for a specific concept](#ask-for-a-specific-concept).
 - **Your own:** write one in Settings, let a text model draft it from a sentence, or ask Claude to create it. The presets themselves are in [config/concepts.json](config/concepts.json).
 
 The guide is [docs/concepts.md](docs/concepts.md).
+
+### Ask for a specific concept
+
+A request that names no concept gets the one in use for everyone. To get another one, name it by its short name, such as `card-fantasy-battle`:
+
+| Where | How |
+|---|---|
+| **Claude, one request** | *"Generate a character named ember-knight, 768 × 1024, with the forge-assets concept card-fantasy-battle."* |
+| **Claude, a whole project** | Put this line in the project's `CLAUDE.md`: `Use the forge-assets concept card-fantasy-battle in every forge-assets request that takes a concept.` |
+| **Web page** | In the image, map or 3D model form, click the concept above the prompt and pick another. It counts for that form only. |
+| **Your own program** | Send `"concept": "card-fantasy-battle"` with the request ([example](docs/concepts.md#from-your-own-program)). |
+
+The short names are in [docs/concepts.md](docs/concepts.md#choose-a-concept), or ask Claude: *"List the forge-assets concepts for card games."* A name that doesn't exist is refused with the list of names, so a typing mistake never gives you the wrong style. Sprites, speech, mixes and shows take no concept: a sprite looks like the picture it starts from.
 
 Everything runs in Docker. Nothing is installed on the host apart from Docker and the NVIDIA container toolkit.
 
@@ -18,7 +31,7 @@ Everything runs in Docker. Nothing is installed on the host apart from Docker an
 
 All made by this service on the RTX 3060. The first two sections show different concepts; the rest were made for a dark-fantasy game, with its preset. The pictures under Images are versions the owner approved, shown at 256 px; the originals are 1024 px.
 
-### One prompt, 24 styles
+### One prompt, 98 styles
 
 The preview pictures from the web page: the same two prompts, "a delivery courier carrying a backpack" and "a small delivery van parked on a street", with the same seed. Only the concept differs. These are test pictures, not reviewed by the owner.
 
@@ -128,7 +141,7 @@ The web page at `http://FORGE_HOST:8765/ui/` does the same things with the same 
 
 Generating can take minutes, so the generate tools answer at once with a job id. Claude then checks with `job_get`, which says how long to wait before asking again.
 
-The `generate_*` tools, `expand_prompt` and `lore_imagine` take an optional `concept`, to work in another style than the one in use. For sound and music it matters only when a text model writes the prompt.
+The `generate_*` tools, `expand_prompt` and `lore_imagine` take an optional `concept`, to work in another style than the one in use ([how to ask for one](#ask-for-a-specific-concept)). For sound and music it matters only when a text model writes the prompt.
 
 | Group | Tool | What it does |
 |---|---|---|
@@ -144,7 +157,7 @@ The `generate_*` tools, `expand_prompt` and `lore_imagine` take an optional `con
 | | `asset_mirror` | The next version of an image as a left-right flip, in about a second. |
 | Prompts | `expand_prompt` | Turns a short idea into 1–3 detailed prompts to pick from. Nothing is queued. |
 | | `text_generate` | Follows your own instruction and answers as JSON in the shape you give: sorting, pulling out facts, texts in a set form. |
-| Concepts | `concept_list`, `concept_get` | The concepts, which one is in use, and their texts. |
+| Concepts | `concept_list`, `concept_get` | The concepts with their groups, which one is in use, and their texts. |
 | | `concept_create`, `concept_update` | Add a concept, or change one of your own. Presets, deleting and choosing the one in use stay in the Settings tab. |
 | Lore | `lore_list`, `lore_get`, `lore_write` | Read and store your project's world: places, characters, factions, stories. |
 | | `lore_imagine` | The big text model writes a new lore entry that fits the rest. |
@@ -171,6 +184,7 @@ What to ask Claude, for example (many more, for every part of the service, in [d
 - *"Generate a creature named rivet-beetle: a dog-sized beetle of riveted brass plates, facing left, transparent background. Show me the preview."*
 - *"Give me three long prompts for a rusty steam truck, then make two versions of the one I pick."*
 - *"Generate a prop named tea-stall: a small street tea stall, with the japanese-woodblock concept."*
+- *"Generate a creature named moss-fox, 768 × 1024, with the card-creature concept."*
 - *"Create a concept named Lighthouse Keeper: a calm puzzle game on a cold coast, gouache, muted blues."*
 - *"Make a 60 s calm garage loop at 90 bpm."*
 - *"Make a 3D model named grimli-3d from grimli@v001."*
@@ -185,7 +199,7 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 | **Generate** | Make an image (name, kind, prompt, leave out, references, width, height, 1–8 versions, seed, transparent background). Make a map from a JSON layout of areas, places and paths. Both forms show the concept they will use, with a preview: click it to pick another for that form only, or untick **Add the concept's style**. Upload a reference picture to use in References. Under every prompt, but not under speech: **Expand** writes 1–3 long prompts, and **Use this** puts one in the box; **Imagine a new prompt for each version** and **Use lore** change how the job writes prompts. |
 | **Audio** | Four forms, one button each. **Voice:** read an English text aloud, in a new voice you describe or in the voice of an earlier version (**Whose voice**, or **Use this voice** in a speech version). **Sound effect:** 0.2–30 s, optional seamless loop. **Music:** 10–240 s, BPM, key, 1–4 versions, optional loop. **Mixer:** a speech with music and sounds: choose each sound's level and the paragraph it plays at, and **Use this mix again** for the next one. |
 | **Shows** | Make a story show from a mix or a voice and library pictures: choose each picture, the paragraph it appears at and how the camera moves, or **Add one for every paragraph**. Watch the finished shows with subtitles, and **Change this show** to make the next version. |
-| **Queue** | A live timeline of the last 15 minutes to 7 days: one row per computer and a Card row, with estimated start and finish for waiting jobs. Below it, the jobs running and waiting now. |
+| **Queue** | A live timeline of the last 15 minutes to 7 days: one row per computer and a Card row, with estimated start and finish for waiting jobs. Below it, **Task givers**: **Pause** one project's jobs and **Resume** them later. Then the jobs running, waiting and on hold now. |
 | **Actions** | Everything that made or changed something, with where it came from (MCP, web page, script, direct to ComfyUI). Search, filter by source, choose the time span, page through. |
 | **History** | Every job with its state, progress, place in line and results. Search, filter by state, **Cancel** a waiting or running job, open a result, or jump to its sprite set or lore entry. |
 | **Library** | Every asset as a card with its review status and check verdict. Search, filter by type, status and check. Open a version to see its prompt, seed, size, sound details, models and check result, then: download any of its files, **Approve** or **Reject** with a note, and for images **Mirror** or **Make 3D**. |
@@ -193,7 +207,7 @@ Open `http://FORGE_HOST:8765/ui/` and sign in with a token. **Sign out** is at t
 | **Sprites** | **New sprite set** from a library picture or an uploaded one, with a description and a height in pixels. In a set: a grid of actions × directions; click a picture to review it, or an empty cell to fill it. **Make** views or an action in chosen directions, 4–8 frames, 1–3 versions each, with a correction note. In a version: **Approve**, **Reject**, **Make version with these** frames, **Redo with a correction**. Per action: download the **Sheet** (PNG) and its **JSON**. |
 | **Lore** | List, read, write and **Delete** entries (name, title, kind, text). **Imagine a new entry**: the big text model writes one that fits the rest, as a queued job. |
 | **Usage** | Card time for the last day, week, month or everything: by model, by computer, and a chart per day, or per hour of one day. |
-| **Settings** | **Concept:** pick the style and world for everyone by its preview picture, edit the texts, save your own, **Draw a preview** of it, or let a text model write one ([guide](docs/concepts.md)). It needs no admin password, only the normal token. |
+| **Settings** | **Concept:** pick the style and world for everyone by its preview picture, with a search box and groups to find it, edit the texts, save your own, **Draw a preview** of it, or let a text model write one ([guide](docs/concepts.md)). It needs no admin password, only the normal token. |
 | **Admin** | Only on the asset computer, with the admin password. **Create token** for a person (MCP and web page, or web page only), then **Copy** it, **Regenerate** or **Revoke** it later. **Let in a computer** by IP address or name, to one of three lists, and **Remove** it. **Firewall:** turn it on or off, and choose who may reach the service, the fake camera, SSH and vision-service, then **Save**. Without the firewall helper, each list change shows the `make firewall-…` command to run instead. Edit the automatic check's limits and texts, **Save**, or **Set default**. |
 
 ### Only on one side
