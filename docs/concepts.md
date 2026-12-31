@@ -70,10 +70,40 @@ The presets:
 | Cosmic horror | `cosmic-horror` | Fog, sickly green and something vast |
 | Surreal dream | `surreal-dream` | Melting shapes and impossible scale |
 | Marble and bronze | `marble-statue` | Carved white stone with bronze details |
+| Greek vase painting | `greek-vase` | Black figures on orange clay |
+| Egyptian wall painting | `egyptian-painting` | Flat figures in profile, like in a tomb |
+| Cave painting | `cave-painting` | The first pictures people ever made |
+| Aztec codex | `aztec-codex` | Bold flat figures of old Mexico |
+| Persian miniature | `persian-miniature` | Jewel colours and fine ornament |
+| Carved wood | `carved-wood` | Chiselled figures in warm timber |
+| Linocut print | `linocut` | Bold hand-cut prints in few inks |
+| Constructivist poster | `constructivist` | 1920s posters with sharp diagonals |
+| Bauhaus | `bauhaus` | Circles, squares and primary colours |
+| Psychedelic poster | `psychedelic-poster` | Swirling 1960s colours |
+| Street graffiti | `graffiti` | Spray paint on city walls |
+| Sticker sheet | `sticker` | Chats, apps and small icons |
+| Gouache adventure | `gouache-adventure` | Painted backgrounds from classic animation |
+| Natural history plate | `natural-history` | Museum drawings of plants and animals |
+| Pocket console, four greens | `pocket-console` | Early handheld game screens |
+| Early 3D game | `early-3d` | 1990s console graphics |
+| Puppet theatre | `puppet-theatre` | Wooden marionettes on a small stage |
+| Blue and white porcelain | `porcelain` | Cobalt brushwork on white glaze |
+| Candy world | `candy-world` | Everything made of sweets |
+| Balloon art | `balloon-art` | Shiny twisted balloons |
+| Neon tubes | `neon-tubes` | Glowing glass signs in the dark |
+| X-ray | `x-ray` | See-through pictures of the inside |
+| Shadow theatre | `shadow-theatre` | Black silhouettes on glowing paper |
+| Tarot card | `tarot-card` | Mystic cards with borders and symbols |
+| Deep sea | `deep-sea` | Glowing life in dark water |
+| Dark fairy tale | `dark-fairy-tale` | Crooked woods and old warnings |
+| Dieselpunk | `dieselpunk` | 1940s machines, smoke and heavy steel |
+| Old photograph | `old-photograph` | Faded sepia from the 1880s |
+| Vintage tin toy | `tin-toy` | Wind-up toys with printed metal |
+| Glossy 3D icon | `glossy-icon` | App icons and website pictures |
 
 The same two prompts in each of them:
 
-![A courier and a van drawn in each of the 54 concepts](examples/concept-presets.webp)
+![A courier and a van drawn in each of the 84 concepts](examples/concept-presets.webp)
 
 Retro pixel art only looks like pixel art. The squares don't sit on an exact grid, so scale the picture down in an image editor if your game needs real pixels.
 
