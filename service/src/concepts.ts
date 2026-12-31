@@ -28,7 +28,7 @@ export const ConceptInput = z.strictObject({
   models: text("models"),
 });
 /** The headings presets are shown under, in this order. */
-export const PRESET_GROUPS = ["Worlds and stories", "Cartoon and comics", "Games and apps", "Painting", "Drawing", "Print and posters", "Ancient and traditional", "Handmade and toys", "Photo and light"] as const;
+export const PRESET_GROUPS = ["Worlds and stories", "Cartoon and comics", "Games and apps", "Painting", "Drawing", "Print and posters", "Ancient and traditional", "Handmade and toys", "Photo and light", "Card games"] as const;
 export const Preset = ConceptInput.extend({ group: z.enum(PRESET_GROUPS) });
 
 /** Only the texts given are changed. */

@@ -1216,7 +1216,7 @@ describe("concepts", () => {
 
   it("shows a preview picture for every preset", async () => {
     const presets = (await concepts("GET")).data.concepts.filter((x: any) => x.preset);
-    expect(presets.length).toBe(84);
+    expect(presets.length).toBe(98);
     for (const { id } of presets) {
       const r = await fetch(`${base()}/ui/concept-${id}.webp`);
       expect([id, r.status, r.headers.get("content-type")]).toEqual([id, 200, "image/webp"]);

@@ -101,7 +101,6 @@ The presets, in the same groups as in the web page:
 | Constructivist poster | `constructivist` | 1920s posters with sharp diagonals |
 | Bauhaus | `bauhaus` | Circles, squares and primary colours |
 | Psychedelic poster | `psychedelic-poster` | Swirling 1960s colours |
-| Tarot card | `tarot-card` | Mystic cards with borders and symbols |
 
 **Ancient and traditional**
 
@@ -146,9 +145,31 @@ The presets, in the same groups as in the web page:
 | Shadow theatre | `shadow-theatre` | Black silhouettes on glowing paper |
 | Old photograph | `old-photograph` | Faded sepia from the 1880s |
 
+**Card games**
+
+| Preset | Name for Claude | Good for |
+|---|---|---|
+| Fantasy battle card | `card-fantasy-battle` | Trading cards with heroes, spells and monsters |
+| Collectible creature card | `card-creature` | Friendly creatures to collect and swap |
+| Anime duel card | `card-anime-duel` | Fast duels with dramatic heroes |
+| Space fleet card | `card-space-fleet` | Ships, crews and planets |
+| Dark dungeon card | `card-dark-dungeon` | Deck-building in grim dungeons |
+| Classic playing card | `card-classic-deck` | Kings, queens and jacks, printed upside down too |
+| Cyber hacker card | `card-cyber-hacker` | Neon networks and secret runs |
+| Family party card | `card-family-party` | Simple bright cards for all ages |
+| Minimal modern card | `card-minimal` | Elegant strategy games and apps |
+| Japanese flower card | `card-flower` | Small bold cards of the seasons |
+| Nature lover's card | `card-nature` | Calm games about animals and plants |
+| Rare foil card | `card-rare-foil` | The shiny card everybody wants |
+| Pixel deck card | `card-pixel-deck` | Retro deck-builders and mobile games |
+| Dream story card | `card-dream-story` | Wordless cards for telling stories |
+| Tarot card | `tarot-card` | Mystic cards with borders and symbols |
+
+These draw a whole card with its frame. Ask for an upright size, such as 768 × 1024. The panels are left empty on purpose: add names, numbers and rules in your game or an image editor, because the picture model draws letters badly.
+
 The same two prompts in each of them:
 
-![A courier and a van drawn in each of the 84 concepts](examples/concept-presets.webp)
+![A courier and a van drawn in each of the 98 concepts](examples/concept-presets.webp)
 
 Retro pixel art only looks like pixel art. The squares don't sit on an exact grid, so scale the picture down in an image editor if your game needs real pixels.
 

@@ -485,15 +485,6 @@
     "maps": "psychedelic map, liquid swirling coastlines, orange and magenta land, purple water, clear readable shapes",
     "models": "game asset with flowing melted shapes, glossy orange, magenta, purple and lime swirls, even neutral light, no cast shadow, no text, no logo"
   },
-  "tarot-card": {
-    "title": "Tarot card",
-    "group": "Print and posters",
-    "world": "a world ruled by omens, secret orders, wandering fools and fate",
-    "image": "antique tarot card illustration, woodcut lines with flat faded colours, mustard yellow, dusty blue and brick red on aged card, symmetrical symbolic composition, sun rays, stars and moons, thin ornate border, no text, no logo",
-    "figures": "solemn symbolic figure facing forward, woodcut lines, flat faded colours, full body in frame, plain mustard background",
-    "maps": "antique mystic map, woodcut lines, faded mustard land, dusty blue water, sun and moon ornament, clear readable shapes",
-    "models": "antique ritual game asset, aged brass, dusty blue and brick red enamel, star and moon ornament, even neutral light, no cast shadow, no text, no logo"
-  },
   "stained-glass": {
     "title": "Stained glass",
     "group": "Ancient and traditional",
@@ -745,5 +736,140 @@
     "figures": "stiff formal 1880s portrait pose, whole figure in frame, sepia tones, plain faded studio backdrop",
     "maps": "faded sepia survey map, stained and creased paper, fine brown lines, clear readable shapes",
     "models": "1880s antique game asset, dark wood, brass and leather, faded sepia brown tones, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-fantasy-battle": {
+    "title": "Fantasy battle card",
+    "group": "Card games",
+    "world": "a fantasy card game where rival mages summon heroes, beasts and spells",
+    "image": "all of this is the artwork printed inside one upright fantasy trading card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, ornate carved stone and gold frame with rounded corners, dramatic detailed oil painting in the upper part, one blank parchment panel below it, rich colours, glowing magic light, empty panels with no letters or numbers, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "painted fantasy board, carved stone border, green, gold and deep blue, game board seen from above, clear readable shapes",
+    "models": "fantasy tabletop miniature, detailed sculpted shapes, painted steel, gold and cloth, small round base, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-creature": {
+    "title": "Collectible creature card",
+    "group": "Card games",
+    "world": "a cheerful world where children find, befriend and trade curious little creatures",
+    "image": "all of this is the artwork printed inside one upright collectible card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, thick smooth mint-green border with rounded corners, bright cel-shaded picture window in the upper part, blank pale panel below it, soft glow and sparkles, cheerful colours, empty panels with no letters or numbers, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "bright cartoon board with winding paths, soft green, sky blue and yellow, game board seen from above, clear readable shapes",
+    "models": "small collectible creature toy, smooth rounded shapes, bright clean colours, glossy plastic, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-anime-duel": {
+    "title": "Anime duel card",
+    "group": "Card games",
+    "world": "a tournament world where duellists call up spirits and rivals become friends",
+    "image": "all of this is the artwork printed inside one upright duel card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, thin metallic violet frame with sharp angled corners, dynamic anime artwork in the upper part bursting with speed lines and energy, blank dark glass panel below it, vivid saturated colours, strong rim light, empty panels with no letters or numbers, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "sleek duel arena board, violet and cyan energy lines, dark metal, game board seen from above, clear readable shapes",
+    "models": "anime figure on a clear round stand, crisp shapes, vivid clean colours, glossy accents, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-space-fleet": {
+    "title": "Space fleet card",
+    "group": "Card games",
+    "world": "a card game of rival fleets, new colonies and risky trade routes",
+    "image": "all of this is the artwork printed inside one upright science-fiction card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, slim brushed-metal frame with cut corners and small orange lights, realistic cinematic painting with stars and planets in the upper part, blank dark translucent panel below it, deep blue shadows, cool light, empty panels with no letters or numbers, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "star map board, dark blue space, thin glowing hexagon grid, small orange markers, game board seen from above, clear readable shapes",
+    "models": "science-fiction tabletop miniature, precise hard-surface shapes, gunmetal, white and orange, clear flight stand, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-dark-dungeon": {
+    "title": "Dark dungeon card",
+    "group": "Card games",
+    "world": "a grim deck-building game of cursed towers, desperate heroes and hard choices",
+    "image": "all of this is the artwork printed inside one upright dungeon card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, rough torn dark parchment border with iron corners, bold inked painting with heavy black shadows in the upper part, blank worn parchment strip at the bottom of the same card, muted colours with one blood-red accent, empty panels with no letters or numbers, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "dungeon board map on dark parchment, rough inked rooms and paths, blood-red marks, game board seen from above, clear readable shapes",
+    "models": "grim tabletop miniature, rough chiselled shapes, dark iron, bone and dull red, small stone base, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-classic-deck": {
+    "title": "Classic playing card",
+    "group": "Card games",
+    "world": "a courtly world of four rival royal houses and their schemes",
+    "image": "all of this is the artwork printed inside one traditional court playing card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, white card with rounded corners and one thin blue inner border, double-ended design, the same subject drawn upright in the top half and again upside down in the bottom half, flat red, blue, yellow and black, fine woodcut line patterns, no corner signs, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "ornamental board in flat red, blue, yellow and black on white, fine woodcut patterns, game board seen from above, clear readable shapes",
+    "models": "carved chess-like game piece, simple solid shape, flat red, blue, yellow and black paint, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-cyber-hacker": {
+    "title": "Cyber hacker card",
+    "group": "Card games",
+    "world": "a card game of hackers, corporations and secrets sold in the dark",
+    "image": "all of this is the artwork printed inside one upright cyberpunk card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, black glass frame with thin glowing cyan and magenta circuit lines, sharp neon digital painting with small glitch blocks in the upper part, blank dark holographic panel below it, empty panels with no letters or numbers, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "network board of glowing nodes and lines, black, cyan and magenta, game board seen from above, clear readable shapes",
+    "models": "cyberpunk game piece, black glass and dark metal, thin cyan and magenta glowing lines, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-family-party": {
+    "title": "Family party card",
+    "group": "Card games",
+    "world": "a quick, silly game for the whole family where luck changes every turn",
+    "image": "all of this is the artwork printed inside one upright party game card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, thick white border with big rounded corners, one bright solid colour inside the border, simple bold flat vector subject in a large tilted white oval in the middle, no outlines, no shading, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "simple bright party game board, big flat coloured spaces in a winding path, game board seen from above, clear readable shapes",
+    "models": "simple chunky party game piece, smooth rounded shapes, one or two bright solid colours, glossy plastic, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-minimal": {
+    "title": "Minimal modern card",
+    "group": "Card games",
+    "world": "a calm, clever strategy game about balance and patience",
+    "image": "all of this is the artwork printed inside one upright minimal modern card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, off-white matt card with rounded corners and a very thin gold line border, small elegant subject in fine dark line art with one muted colour shape behind it, large empty space around it, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "minimal board, off-white, fine dark lines, muted sage and clay shapes, thin gold details, game board seen from above, clear readable shapes",
+    "models": "minimal game piece, simple smooth geometric shape, matt off-white with one muted colour and a thin gold line, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-flower": {
+    "title": "Japanese flower card",
+    "group": "Card games",
+    "world": "a gentle game of seasons, flowers, moonlight and visiting animals",
+    "image": "all of this is the artwork printed inside one small upright Japanese flower card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, thick plain dark red border with square corners, very simplified flat shapes, solid black, vermilion, mustard and off-white, no outlines, no gradients, one large plain sun or moon disc, slight print texture, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "flat Japanese printed board, solid black hills, vermilion sky, off-white water, game board seen from above, clear readable shapes",
+    "models": "small lacquered game piece, simple smooth shapes, black, vermilion, mustard and off-white, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-nature": {
+    "title": "Nature lover's card",
+    "group": "Card games",
+    "world": "a peaceful game about building a home for birds, animals and wild plants",
+    "image": "all of this is the artwork printed inside one upright nature game card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, clean cream card with rounded corners, precise soft watercolour and pencil subject in the middle with only a little scenery, one narrow blank strip along the bottom of the same card, quiet natural colours, empty strip with no letters or numbers, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "soft watercolour habitat board, woodland, meadow and wetland, cream borders, game board seen from above, clear readable shapes",
+    "models": "painted wooden nature game piece, simple natural shapes, quiet true colours, matt surface, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-rare-foil": {
+    "title": "Rare foil card",
+    "group": "Card games",
+    "world": "a collector's world where one shining card can change a life",
+    "image": "all of this is the artwork printed inside one upright rare holographic foil card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, shimmering rainbow foil reflections across the whole card, embossed silver frame with fine star pattern, detailed painted subject, bright light streaks, prismatic sparkle, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "holographic foil board, shimmering rainbow surface, embossed silver paths, game board seen from above, clear readable shapes",
+    "models": "collector's figure, pearlescent rainbow foil finish, embossed silver details, clean solid shapes, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-pixel-deck": {
+    "title": "Pixel deck card",
+    "group": "Card games",
+    "world": "a tiny retro adventure where every card is one more chance to survive",
+    "image": "all of this is the artwork printed inside one upright pixel art game card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, chunky pixel border in dark blue and gold, 16-bit pixel art picture with large visible square pixels in the upper part, blank flat pixel panel below it inside the same border, small limited palette, no blur, empty panel with no letters or numbers, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "16-bit pixel art board, large square pixels, dark blue, green and gold, game board seen from above, clear readable shapes",
+    "models": "simple blocky pixel-like game piece, stepped edges, small limited palette, even neutral light, no cast shadow, no text, no logo"
+  },
+  "card-dream-story": {
+    "title": "Dream story card",
+    "group": "Card games",
+    "world": "a storytelling game where every picture means something different to everyone",
+    "image": "all of this is the artwork printed inside one large upright wordless story card, seen straight from the front on a plain white background, the subject only inside the frame and nothing behind or beside the card, thin plain white border with rounded corners, full-height dreamlike painting, impossible scale and gentle strange details, soft gouache texture, glowing evening colours, no panels, no text, no logo",
+    "figures": "centred inside the card frame, full body visible, clear strong pose",
+    "maps": "dreamlike painted board, floating islands and winding paths, soft evening colours, game board seen from above, clear readable shapes",
+    "models": "dreamlike painted wooden game piece, soft strange shapes, muted evening colours, even neutral light, no cast shadow, no text, no logo"
+  },
+  "tarot-card": {
+    "title": "Tarot card",
+    "group": "Card games",
+    "world": "a world ruled by omens, secret orders, wandering fools and fate",
+    "image": "antique tarot card illustration, woodcut lines with flat faded colours, mustard yellow, dusty blue and brick red on aged card, symmetrical symbolic composition, sun rays, stars and moons, thin ornate border, no text, no logo",
+    "figures": "solemn symbolic figure facing forward, woodcut lines, flat faded colours, full body in frame, plain mustard background",
+    "maps": "antique mystic map, woodcut lines, faded mustard land, dusty blue water, sun and moon ornament, clear readable shapes",
+    "models": "antique ritual game asset, aged brass, dusty blue and brick red enamel, star and moon ornament, even neutral light, no cast shadow, no text, no logo"
   }
 }
